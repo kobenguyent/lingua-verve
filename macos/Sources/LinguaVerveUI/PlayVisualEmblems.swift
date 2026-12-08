@@ -1123,11 +1123,11 @@ public struct CelestialConstellationTrack: View {
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
+        ZStack(alignment: .topLeading) {
+            // 1. Static 72-node Cubic Bézier Filament + Waypoint Stars (rendered ONCE, zero 60fps Canvas redraws!)
             Canvas { context, _ in
                 guard nodeCenters.count >= 2 else { return }
 
-                // 1. Base dashed constellation filament across all nodes
                 let fullPath = Self.cubicSplinePath(through: nodeCenters)
                 let baseColor = colorScheme == .dark
                     ? Color.white.opacity(0.16)
@@ -1138,7 +1138,6 @@ public struct CelestialConstellationTrack: View {
                     style: StrokeStyle(lineWidth: 2.0, lineCap: .round, dash: [4, 7])
                 )
 
-                // 2. Illuminated emerald -> sky filament up to activeNodeIndex
                 let litEnd = min(max(0, activeNodeIndex), nodeCenters.count - 1)
                 if litEnd > 0 {
                     let activePoints = Array(nodeCenters.prefix(litEnd + 1))
@@ -1164,7 +1163,6 @@ public struct CelestialConstellationTrack: View {
                     )
                 }
 
-                // 3. Waypoint stars at exact cubic midpoint of every segment
                 for i in 0..<(nodeCenters.count - 1) {
                     let mid = Self.cubicPoint(from: nodeCenters[i], to: nodeCenters[i + 1], t: 0.5)
                     let isLit = i < litEnd
@@ -1178,50 +1176,45 @@ public struct CelestialConstellationTrack: View {
                         context.fill(Path(ellipseIn: dimRect), with: .color(baseColor))
                     }
                 }
+            }
 
-                // 4. Travelling shooting comet spark (glides along unlocked segments, or gently pulses along 0->1 preview when at step 0)
-                if !reduceMotion {
+            // 2. Ultra-lightweight Comet Spark Overlay (moves 1 tiny SwiftUI Circle — zero full-canvas rasterization!)
+            if !reduceMotion && nodeCenters.count >= 2 {
+                let litEnd = min(max(0, activeNodeIndex), nodeCenters.count - 1)
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                    let tNow = timeline.date.timeIntervalSinceReferenceDate
                     if litEnd > 0 {
                         let cycleSeconds: Double = max(1.8, Double(litEnd) * 0.65)
-                        let rawProgress = timeline.date.timeIntervalSinceReferenceDate
-                            .truncatingRemainder(dividingBy: cycleSeconds) / cycleSeconds
+                        let rawProgress = tNow.truncatingRemainder(dividingBy: cycleSeconds) / cycleSeconds
                         let headDist = rawProgress * Double(litEnd)
+                        let segIdx = min(litEnd - 1, max(0, Int(floor(headDist))))
+                        let localT = CGFloat(headDist - Double(segIdx))
+                        let pt = Self.cubicPoint(from: nodeCenters[segIdx], to: nodeCenters[segIdx + 1], t: localT)
 
-                        let tailOffsets: [(delta: Double, radius: CGFloat, alpha: Double)] = [
-                            (0.11, 1.4, 0.20),
-                            (0.07, 1.9, 0.38),
-                            (0.035, 2.5, 0.65),
-                            (0.0, 3.2, 1.0)
-                        ]
-                        for sample in tailOffsets {
-                            let d = headDist - sample.delta
-                            guard d >= 0 && d <= Double(litEnd) else { continue }
-                            let segIdx = min(litEnd - 1, max(0, Int(floor(d))))
-                            let localT = CGFloat(d - Double(segIdx))
-                            let pt = Self.cubicPoint(from: nodeCenters[segIdx], to: nodeCenters[segIdx + 1], t: localT)
-
-                            if sample.delta == 0.0 {
-                                let glowRect = CGRect(x: pt.x - 8, y: pt.y - 8, width: 16, height: 16)
-                                context.fill(Path(ellipseIn: glowRect), with: .color(accentSky.opacity(0.36)))
-                            }
-                            let r = sample.radius
-                            let dotRect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
-                            context.fill(
-                                Path(ellipseIn: dotRect),
-                                with: .color(Color(red: 0.88, green: 0.96, blue: 1.0).opacity(sample.alpha))
-                            )
+                        ZStack {
+                            Circle()
+                                .fill(accentSky.opacity(0.38))
+                                .frame(width: 16, height: 16)
+                            Circle()
+                                .fill(Color(red: 0.88, green: 0.96, blue: 1.0))
+                                .frame(width: 6.4, height: 6.4)
                         }
+                        .position(x: pt.x, y: pt.y)
                     } else {
-                        // Subtle preview beacon gliding softly from node 0 -> node 1
                         let cycleSeconds: Double = 2.6
-                        let rawT = timeline.date.timeIntervalSinceReferenceDate
-                            .truncatingRemainder(dividingBy: cycleSeconds) / cycleSeconds
+                        let rawT = tNow.truncatingRemainder(dividingBy: cycleSeconds) / cycleSeconds
                         let pt = Self.cubicPoint(from: nodeCenters[0], to: nodeCenters[1], t: CGFloat(rawT))
                         let fade = sin(rawT * .pi)
-                        let glowRect = CGRect(x: pt.x - 6, y: pt.y - 6, width: 12, height: 12)
-                        context.fill(Path(ellipseIn: glowRect), with: .color(accentEmerald.opacity(0.28 * fade)))
-                        let dotRect = CGRect(x: pt.x - 2.2, y: pt.y - 2.2, width: 4.4, height: 4.4)
-                        context.fill(Path(ellipseIn: dotRect), with: .color(accentEmerald.opacity(0.85 * fade)))
+
+                        ZStack {
+                            Circle()
+                                .fill(accentEmerald.opacity(0.28 * fade))
+                                .frame(width: 12, height: 12)
+                            Circle()
+                                .fill(accentEmerald.opacity(0.85 * fade))
+                                .frame(width: 4.4, height: 4.4)
+                        }
+                        .position(x: pt.x, y: pt.y)
                     }
                 }
             }
@@ -1306,6 +1299,16 @@ public struct CelestialOrbitalNodeButton: View {
 
         Button(action: action) {
             ZStack {
+                // Floating bobbing START / CLAIM beacon above the active orb
+                if isActive || isGoldActive {
+                    CelestialStartBeacon(
+                        title: isGoldActive ? "CLAIM" : "START",
+                        accent: isGoldActive ? gold : emerald
+                    )
+                    .offset(y: -58)
+                    .allowsHitTesting(false)
+                }
+
                 // Active twin counter-rotating astrolabe orbital rings + soft volumetric bloom
                 if isActive || isGoldActive {
                     Circle()
@@ -1335,7 +1338,7 @@ public struct CelestialOrbitalNodeButton: View {
                                     (isGoldActive ? gold : sky).opacity(0.60),
                                     style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4.5, 5])
                                 )
-                                .frame(width: 74, height: 74)
+                                .frame(width: 76, height: 76)
                                 .rotationEffect(cwAngle)
 
                             Circle()
@@ -1351,7 +1354,7 @@ public struct CelestialOrbitalNodeButton: View {
                                     ),
                                     style: StrokeStyle(lineWidth: 1.7, lineCap: .round)
                                 )
-                                .frame(width: 88, height: 88)
+                                .frame(width: 90, height: 90)
                                 .rotationEffect(ccwAngle)
 
                             Circle()
@@ -1360,7 +1363,7 @@ public struct CelestialOrbitalNodeButton: View {
                                     (isGoldActive ? gold : sky).opacity(0.48),
                                     style: StrokeStyle(lineWidth: 1.3, lineCap: .round)
                                 )
-                                .frame(width: 88, height: 88)
+                                .frame(width: 90, height: 90)
                                 .rotationEffect(ccwAngle)
                         }
                     }
@@ -1477,27 +1480,32 @@ public struct CelestialOrbitalNodeButton: View {
             }
         } else {
             ZStack {
-                // Opaque-tinted core cleanly masks the dashed line behind locked orbs
+                // Sleek dark-glass 3D-rimmed locked medallion showing the real activity icon
                 Circle()
                     .fill(
                         colorScheme == .dark
-                            ? Color(red: 0.145, green: 0.155, blue: 0.175)
-                            : Color(red: 0.93, green: 0.94, blue: 0.96)
+                            ? Color(red: 0.145, green: 0.160, blue: 0.190)
+                            : Color(red: 0.92, green: 0.94, blue: 0.96)
                     )
                     .overlay(
                         Circle()
                             .strokeBorder(
                                 colorScheme == .dark
-                                    ? Color.white.opacity(0.16)
-                                    : Color.black.opacity(0.16),
-                                lineWidth: 1.15
+                                    ? Color.white.opacity(0.15)
+                                    : Color.black.opacity(0.14),
+                                lineWidth: 1.3
                             )
                     )
-                    .frame(width: 46, height: 46)
+                    .shadow(
+                        color: colorScheme == .dark ? Color.black.opacity(0.50) : Color.black.opacity(0.10),
+                        radius: 0,
+                        y: 3.5
+                    )
+                    .frame(width: 50, height: 50)
 
-                Image(systemName: isUnlocked ? systemIcon : "lock.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.secondary.opacity(0.84))
+                Image(systemName: systemIcon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.secondary.opacity(0.78))
             }
         }
     }
@@ -1516,6 +1524,668 @@ public struct CelestialOrbitalNodeButton: View {
             }
             .frame(height: 22)
         }
+    }
+}
+
+/// Floating bobbing START / CLAIM / JUMP HERE? tooltip pill anchored above an orbital medallion.
+public struct CelestialStartBeacon: View {
+    public let title: String
+    public let accent: Color
+    public let animateFloat: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var floatUp: Bool = false
+
+    public init(title: String, accent: Color, animateFloat: Bool = true) {
+        self.title = title
+        self.accent = accent
+        self.animateFloat = animateFloat
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            Text(title)
+                .scaledFont(size: 10.5, weight: .heavy, design: .rounded)
+                .tracking(1.1)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(accent)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(colorScheme == .dark ? Color(red: 0.08, green: 0.10, blue: 0.13) : Color.white)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(accent.opacity(0.60), lineWidth: 1.3)
+                        )
+                        .shadow(color: accent.opacity(0.28), radius: 10, y: 3)
+                        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.12), radius: 8, y: 4)
+                )
+
+            // Crisp downward pointer triangle
+            BeaconPointerTriangle()
+                .fill(accent.opacity(0.65))
+                .frame(width: 10, height: 5)
+                .offset(y: -0.5)
+        }
+        .offset(y: floatUp ? -4.5 : 0)
+        .onAppear {
+            guard animateFloat && !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                floatUp = true
+            }
+        }
+    }
+}
+
+/// Option B: Glowing in-path Fast-Forward ("JUMP HERE?") checkpoint orb at the start of locked topics.
+public struct CelestialJumpAheadNodeButton: View {
+    public let accentColor: Color
+    public let action: () -> Void
+
+    @State private var isHovered: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(accentColor: Color, action: @escaping () -> Void) {
+        self.accentColor = accentColor
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            ZStack {
+                CelestialStartBeacon(title: "JUMP HERE?", accent: accentColor, animateFloat: false)
+                    .offset(y: -54)
+                    .allowsHitTesting(false)
+
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [accentColor.opacity(colorScheme == .dark ? 0.30 : 0.20), .clear],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: 42
+                        )
+                    )
+                    .frame(width: 84, height: 84)
+                    .allowsHitTesting(false)
+
+                ZStack {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    accentColor.opacity(0.95),
+                                    accentColor.opacity(0.72)
+                                ],
+                                center: UnitPoint(x: 0.32, y: 0.26),
+                                startRadius: 2,
+                                endRadius: 32
+                            )
+                        )
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.white.opacity(0.68), lineWidth: 1.5)
+                        )
+                        .shadow(color: accentColor.opacity(0.48), radius: 14, y: 2)
+                        .shadow(color: Color.black.opacity(0.42), radius: 0, y: 3.5)
+                        .frame(width: 58, height: 58)
+
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .scaleEffect(isHovered ? 1.09 : 1.0)
+                .animation(.spring(response: 0.30, dampingFraction: 0.78), value: isHovered)
+            }
+            .frame(width: 72, height: 72)
+            .contentShape(Circle())
+        }
+        .silkyTactile(pressedScale: 0.93)
+        .onHover { hovering in
+            isHovered = hovering
+            #if os(macOS)
+            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            #endif
+        }
+        .onDisappear {
+            #if os(macOS)
+            if isHovered {
+                isHovered = false
+                NSCursor.pop()
+            }
+            #endif
+        }
+    }
+}
+
+/// Option B: Sticky Apple-Glass Floating Island Header that morphs accent dot, border, and title as you scroll topics.
+public struct CelestialFrostedIslandHeader: View {
+    public let kicker: String
+    public let title: String
+    public let subtitle: String
+    public let progressBadge: String
+    public let accentColor: Color
+    public let progressFraction: Double
+    public let onOpenGuidebook: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(
+        kicker: String,
+        title: String,
+        subtitle: String,
+        progressBadge: String,
+        accentColor: Color,
+        progressFraction: Double,
+        onOpenGuidebook: @escaping () -> Void
+    ) {
+        self.kicker = kicker
+        self.title = title
+        self.subtitle = subtitle
+        self.progressBadge = progressBadge
+        self.accentColor = accentColor
+        self.progressFraction = progressFraction
+        self.onOpenGuidebook = onOpenGuidebook
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                // Glowing morphing topic accent dot
+                ZStack {
+                    Circle()
+                        .fill(accentColor.opacity(0.28))
+                        .frame(width: 22, height: 22)
+                    Circle()
+                        .fill(accentColor)
+                        .frame(width: 10, height: 10)
+                        .shadow(color: accentColor.opacity(0.85), radius: 6)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 7) {
+                        Text(kicker)
+                            .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                            .foregroundStyle(.secondary)
+                        Text(progressBadge)
+                            .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
+                            .foregroundStyle(accentColor)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                Capsule()
+                                    .fill(accentColor.opacity(colorScheme == .dark ? 0.16 : 0.12))
+                            )
+                    }
+
+                    Text(title)
+                        .scaledFont(size: 16, weight: .bold, design: .rounded)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(action: onOpenGuidebook) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "book.closed.fill")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("Guidebook")
+                            .scaledFont(size: 12, weight: .bold, design: .rounded)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.12), lineWidth: 1)
+                            )
+                    )
+                    .silkyHover(cornerRadius: 10, glowColor: accentColor, hoverScale: 1.03)
+                }
+                .silkyTactile(pressedScale: 0.96)
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 12)
+
+            // Hairline topic progress bar at bottom edge of the glass island
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color.primary.opacity(0.06))
+                    Rectangle()
+                        .fill(accentColor)
+                        .frame(width: geo.size.width * max(0, min(1, progressFraction)))
+                }
+            }
+            .frame(height: 2.5)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(
+                    colorScheme == .dark
+                        ? Color(red: 0.09, green: 0.105, blue: 0.13).opacity(0.94)
+                        : Color.white.opacity(0.95)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(accentColor.opacity(colorScheme == .dark ? 0.42 : 0.34), lineWidth: 1.1)
+                )
+        )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.10), radius: 14, y: 5)
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: title)
+        .animation(.easeInOut(duration: 0.35), value: accentColor)
+    }
+}
+
+/// Option B: Luminous Chapter Gate pill bridging topics directly on the unbroken constellation curve.
+public struct CelestialChapterGatePill: View {
+    public let topicNumber: Int
+    public let title: String
+    public let isUnlocked: Bool
+    public let accentColor: Color
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(topicNumber: Int, title: String, isUnlocked: Bool, accentColor: Color) {
+        self.topicNumber = topicNumber
+        self.title = title
+        self.isUnlocked = isUnlocked
+        self.accentColor = accentColor
+    }
+
+    public var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: isUnlocked ? "sparkle" : "lock.fill")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(accentColor)
+
+            Text("TOPIC \(topicNumber)")
+                .scaledFont(size: 10, weight: .bold, design: .monospaced)
+                .foregroundStyle(accentColor)
+
+            Text("·")
+                .foregroundStyle(.secondary)
+
+            Text(title)
+                .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                .foregroundStyle(isUnlocked ? Color.primary : Color.primary.opacity(0.78))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6.5)
+        .background(
+            Capsule()
+                .fill(colorScheme == .dark ? Color(red: 0.095, green: 0.110, blue: 0.138) : Color.white)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(accentColor.opacity(colorScheme == .dark ? 0.42 : 0.35), lineWidth: 1.1)
+                )
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.10), radius: 10, y: 3)
+        )
+    }
+}
+
+// MARK: - Option 1: End-of-Level Celestial Apex Shrine & Imperial CEFR Seal
+
+/// Grand Achievement monument anchored at the bottom of Topic 12 for every CEFR level (A1–C2).
+public struct CelestialLevelFinaleShrine: View {
+    public let level: CEFRLevel
+    public let completedTopics: Int
+    public let totalTopics: Int
+    public let isUnlocked: Bool
+    public let isClaimed: Bool
+    public let nextLevel: CEFRLevel?
+    public let onClaimOrEnterNext: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var floatUp: Bool = false
+
+    public init(
+        level: CEFRLevel,
+        completedTopics: Int,
+        totalTopics: Int = 12,
+        isUnlocked: Bool,
+        isClaimed: Bool,
+        nextLevel: CEFRLevel?,
+        onClaimOrEnterNext: @escaping () -> Void
+    ) {
+        self.level = level
+        self.completedTopics = completedTopics
+        self.totalTopics = totalTopics
+        self.isUnlocked = isUnlocked
+        self.isClaimed = isClaimed
+        self.nextLevel = nextLevel
+        self.onClaimOrEnterNext = onClaimOrEnterNext
+    }
+
+    private var crestTitle: String {
+        switch level {
+        case .A1: return "A1 Foundations Crest"
+        case .A2: return "A2 Wayfarer Crest"
+        case .B1: return "B1 Threshold Crest"
+        case .B2: return "B2 Vantage Crest"
+        case .C1: return "C1 Mastery Crest"
+        case .C2: return "C2 Sovereign Grandmaster"
+        }
+    }
+
+    private var remainingTopics: Int {
+        max(0, totalTopics - completedTopics)
+    }
+
+    public var body: some View {
+        let gold = Color(red: 0.96, green: 0.62, blue: 0.04)
+        let goldBright = Color(red: 0.99, green: 0.88, blue: 0.28)
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        let isGlowing = isUnlocked || isClaimed
+
+        VStack(spacing: 0) {
+            // Vertical luminous connector stem descending from 12.5
+            Rectangle()
+                .fill(
+                    isGlowing
+                        ? AnyShapeStyle(LinearGradient(colors: [emerald, goldBright], startPoint: .top, endPoint: .bottom))
+                        : AnyShapeStyle(Color.primary.opacity(0.14))
+                )
+                .frame(width: isGlowing ? 2.8 : 2, height: 48)
+                .shadow(color: isGlowing ? gold.opacity(0.55) : .clear, radius: 8)
+
+            // Floating Winged Imperial CEFR Seal inside twin counter-rotating golden astrolabe rings
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                gold.opacity(isGlowing ? 0.30 : 0.07),
+                                emerald.opacity(isGlowing ? 0.10 : 0.02),
+                                .clear
+                            ],
+                            center: .center,
+                            startRadius: 16,
+                            endRadius: 86
+                        )
+                    )
+                    .frame(width: 172, height: 172)
+
+                if isGlowing {
+                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
+                        let t = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+                        let cw = Angle.degrees((t * 24).truncatingRemainder(dividingBy: 360))
+                        let ccw = Angle.degrees((-t * 48).truncatingRemainder(dividingBy: 360))
+
+                        ZStack {
+                            Circle()
+                                .stroke(
+                                    goldBright.opacity(0.65),
+                                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4.5, 5.5])
+                                )
+                                .frame(width: 118, height: 118)
+                                .rotationEffect(cw)
+
+                            Circle()
+                                .trim(from: 0.0, to: 0.36)
+                                .stroke(
+                                    LinearGradient(colors: [goldBright, emerald.opacity(0.65)], startPoint: .leading, endPoint: .trailing),
+                                    style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
+                                )
+                                .frame(width: 138, height: 138)
+                                .rotationEffect(ccw)
+
+                            Circle()
+                                .trim(from: 0.56, to: 0.74)
+                                .stroke(
+                                    gold.opacity(0.45),
+                                    style: StrokeStyle(lineWidth: 1.3, lineCap: .round)
+                                )
+                                .frame(width: 138, height: 138)
+                                .rotationEffect(ccw)
+                        }
+                    }
+                } else {
+                    Circle()
+                        .stroke(
+                            Color.primary.opacity(0.14),
+                            style: StrokeStyle(lineWidth: 1.3, lineCap: .round, dash: [4, 6])
+                        )
+                        .frame(width: 116, height: 116)
+                }
+
+                // Winged Crowned Heraldic CEFR Seal
+                ZStack {
+                    HeraldicWingsShape()
+                        .fill(
+                            LinearGradient(
+                                colors: isGlowing
+                                    ? [goldBright, gold]
+                                    : [Color.secondary.opacity(0.32), Color.secondary.opacity(0.18)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: 102, height: 102)
+
+                    HeraldicCrownShape()
+                        .fill(isGlowing ? goldBright : Color.secondary.opacity(0.35))
+                        .frame(width: 102, height: 102)
+
+                    HeraldicShieldShape()
+                        .fill(
+                            LinearGradient(
+                                colors: isGlowing
+                                    ? [goldBright, gold, Color(red: 0.57, green: 0.25, blue: 0.05)]
+                                    : [Color(red: 0.22, green: 0.24, blue: 0.29), Color(red: 0.14, green: 0.16, blue: 0.20)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            HeraldicShieldShape()
+                                .stroke(
+                                    isGlowing ? Color(red: 1.0, green: 0.96, blue: 0.72) : Color.white.opacity(0.18),
+                                    lineWidth: 1.8
+                                )
+                        )
+                        .shadow(color: isGlowing ? gold.opacity(0.50) : Color.black.opacity(0.35), radius: isGlowing ? 16 : 6, y: 3)
+                        .frame(width: 96, height: 96)
+
+                    Text(level.rawValue)
+                        .scaledFont(size: 23, weight: .heavy, design: .rounded)
+                        .foregroundStyle(isGlowing ? .white : Color.secondary.opacity(0.75))
+                        .shadow(color: isGlowing ? Color.black.opacity(0.35) : .clear, radius: 2, y: 1)
+                        .offset(y: 2)
+                }
+                .offset(y: isGlowing && floatUp ? -5 : 0)
+            }
+            .frame(height: 152)
+
+            // Frosted Monument Pedestal Card
+            VStack(spacing: 10) {
+                Text("CEFR \(level.rawValue) FINALE · GRAND ACHIEVEMENT")
+                    .scaledFont(size: 10, weight: .bold, design: .monospaced)
+                    .tracking(0.8)
+                    .foregroundStyle(isGlowing ? goldBright : .secondary)
+
+                Text(crestTitle)
+                    .scaledFont(size: 18, weight: .bold, design: .rounded)
+                    .foregroundStyle(.primary)
+
+                Text(subtitleCopy)
+                    .scaledFont(size: 12.5, weight: .regular, design: .rounded)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                // Reward Pills
+                HStack(spacing: 7) {
+                    rewardPill(
+                        icon: "bolt.fill",
+                        text: "+500 Bonus XP",
+                        tint: isGlowing ? goldBright : .secondary,
+                        highlighted: isGlowing
+                    )
+                    rewardPill(
+                        icon: "seal.fill",
+                        text: "\(level.rawValue) Mastery Seal",
+                        tint: isGlowing ? emerald : .secondary,
+                        highlighted: isGlowing
+                    )
+                    if let nextLevel {
+                        rewardPill(
+                            icon: isGlowing ? "lock.open.fill" : "lock.fill",
+                            text: "Unlocks \(nextLevel.rawValue)",
+                            tint: isGlowing ? PlayPalette.readableSky(for: colorScheme) : .secondary,
+                            highlighted: isGlowing
+                        )
+                    }
+                }
+                .padding(.top, 2)
+
+                // Interactive Action CTA
+                Button(action: onClaimOrEnterNext) {
+                    HStack(spacing: 7) {
+                        if !isUnlocked && !isClaimed {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 11.5, weight: .bold))
+                        } else if isClaimed {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 12.5, weight: .bold))
+                        }
+                        Text(ctaTitle)
+                            .scaledFont(size: 13, weight: .bold, design: .rounded)
+                        if (isUnlocked && !isClaimed) || (isClaimed && nextLevel != nil) {
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 11.5, weight: .bold))
+                        }
+                    }
+                    .foregroundStyle(ctaForeground)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(ctaBackground(gold: gold, goldBright: goldBright, emerald: emerald))
+                }
+                .silkyTactile(pressedScale: 0.97)
+                .disabled(!isUnlocked && !isClaimed)
+                .padding(.top, 4)
+            }
+            .padding(18)
+            .frame(maxWidth: 420)
+            .background(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(
+                        isGlowing
+                            ? AnyShapeStyle(
+                                LinearGradient(
+                                    colors: [gold.opacity(colorScheme == .dark ? 0.13 : 0.09), emerald.opacity(colorScheme == .dark ? 0.07 : 0.04)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            : AnyShapeStyle(Color.primary.opacity(colorScheme == .dark ? 0.035 : 0.025))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(
+                                isGlowing ? goldBright.opacity(0.42) : Color.primary.opacity(0.09),
+                                lineWidth: 1.15
+                            )
+                    )
+            )
+            .shadow(color: isGlowing ? Color.black.opacity(0.32) : .clear, radius: 16, y: 6)
+        }
+        .padding(.horizontal, 20)
+        .onAppear {
+            guard isGlowing && !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
+                floatUp = true
+            }
+        }
+    }
+
+    private var subtitleCopy: String {
+        if isClaimed {
+            if let nextLevel {
+                return "Grand Crest claimed (+500 XP)! Your journey continues in CEFR \(nextLevel.rawValue)."
+            }
+            return "You conquered all 72 German topics from A1 to C2. Sovereign mastery achieved!"
+        }
+        if isUnlocked {
+            if let nextLevel {
+                return "All \(totalTopics) topics mastered! Claim your +500 XP grand bonus and unlock CEFR \(nextLevel.rawValue)."
+            }
+            return "All \(totalTopics) C2 topics mastered! Claim your final +500 XP Sovereign Crest."
+        }
+        return "Master all \(totalTopics) topics in \(level.rawValue) (\(completedTopics)/\(totalTopics) done) to ignite this Grand Crest & earn +500 XP."
+    }
+
+    private var ctaTitle: String {
+        if isClaimed {
+            if let nextLevel { return "Enter CEFR \(nextLevel.rawValue)" }
+            return "C2 Sovereign Achieved"
+        }
+        if isUnlocked {
+            if let nextLevel { return "Claim +500 XP & Enter \(nextLevel.rawValue)" }
+            return "Claim +500 XP Grand Crest"
+        }
+        return "Complete \(remainingTopics) More Topic\(remainingTopics == 1 ? "" : "s")"
+    }
+
+    private var ctaForeground: Color {
+        if isUnlocked && !isClaimed { return Color(red: 0.14, green: 0.08, blue: 0.0) }
+        if isClaimed { return .white }
+        return .secondary
+    }
+
+    @ViewBuilder
+    private func ctaBackground(gold: Color, goldBright: Color, emerald: Color) -> some View {
+        if isUnlocked && !isClaimed {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: [goldBright, gold], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .shadow(color: gold.opacity(0.40), radius: 10, y: 3)
+        } else if isClaimed {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: [emerald, Color(red: 0.02, green: 0.54, blue: 0.42)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        } else {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+        }
+    }
+
+    private func rewardPill(icon: String, text: String, tint: Color, highlighted: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 9.5, weight: .bold))
+            Text(text)
+                .scaledFont(size: 10.5, weight: .bold, design: .rounded)
+        }
+        .foregroundStyle(highlighted ? tint : Color.secondary)
+        .padding(.horizontal, 8.5)
+        .padding(.vertical, 4)
+        .background(
+            Capsule()
+                .fill(highlighted ? tint.opacity(colorScheme == .dark ? 0.16 : 0.12) : Color.primary.opacity(0.055))
+                .overlay(
+                    Capsule()
+                        .strokeBorder(highlighted ? tint.opacity(0.36) : Color.primary.opacity(0.08), lineWidth: 0.9)
+                )
+        )
+    }
+}
+
+private struct BeaconPointerTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        p.closeSubpath()
+        return p
     }
 }
 

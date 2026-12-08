@@ -543,6 +543,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     public var hearts: Int
     public var completedLessonIds: [String]
     public var claimedChestTopicIds: [String]
+    public var claimedLevelFinaleRawValues: [String]
     public var unlockedLevelRawValues: [String]
     public var unlockedTopicIds: [String]
     public var dailyQuests: [DailyQuestProgress]
@@ -571,6 +572,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         hearts: Int = 5,
         completedLessonIds: [String] = [],
         claimedChestTopicIds: [String] = [],
+        claimedLevelFinaleRawValues: [String] = [],
         unlockedLevelRawValues: [String] = [CEFRLevel.A1.rawValue],
         unlockedTopicIds: [String] = [],
         dailyQuests: [DailyQuestProgress] = DailyQuestProgress.defaultQuests(),
@@ -592,6 +594,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.hearts = hearts
         self.completedLessonIds = completedLessonIds
         self.claimedChestTopicIds = claimedChestTopicIds
+        self.claimedLevelFinaleRawValues = claimedLevelFinaleRawValues
         self.unlockedLevelRawValues = unlockedLevelRawValues
         self.unlockedTopicIds = unlockedTopicIds
         self.dailyQuests = dailyQuests
@@ -607,7 +610,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case avatarId, dailyXPGoal, dailyXPEarned, lastPlayDateISO
         case weeklyXP, totalXP, currentStreak, hearts
-        case completedLessonIds, claimedChestTopicIds
+        case completedLessonIds, claimedChestTopicIds, claimedLevelFinaleRawValues
         case unlockedLevelRawValues, unlockedTopicIds
         case dailyQuests, leagueTier, leagueRivals, soundEffectsEnabled
         case cloudLearnerId, cloudWriteToken, cloudRoomCode, cloudSyncEnabled
@@ -625,6 +628,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.hearts = try c.decodeIfPresent(Int.self, forKey: .hearts) ?? 5
         self.completedLessonIds = try c.decodeIfPresent([String].self, forKey: .completedLessonIds) ?? []
         self.claimedChestTopicIds = try c.decodeIfPresent([String].self, forKey: .claimedChestTopicIds) ?? []
+        self.claimedLevelFinaleRawValues = try c.decodeIfPresent([String].self, forKey: .claimedLevelFinaleRawValues) ?? []
         self.unlockedLevelRawValues = try c.decodeIfPresent([String].self, forKey: .unlockedLevelRawValues) ?? [CEFRLevel.A1.rawValue]
         self.unlockedTopicIds = try c.decodeIfPresent([String].self, forKey: .unlockedTopicIds) ?? []
         self.dailyQuests = try c.decodeIfPresent([DailyQuestProgress].self, forKey: .dailyQuests) ?? DailyQuestProgress.defaultQuests()

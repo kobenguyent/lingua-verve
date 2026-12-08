@@ -953,6 +953,48 @@ public final class CurriculumStore {
         return awardPlayXP(50, comboMultiplier: 1, today: today)
     }
 
+    public func completedPlayTopicCount(in level: CEFRLevel) -> Int {
+        GermanPlayCatalog.topics(for: level).filter { isPlayTopicCompleted($0) }.count
+    }
+
+    public func isPlayLevelCompleted(_ level: CEFRLevel) -> Bool {
+        let topics = GermanPlayCatalog.topics(for: level)
+        return !topics.isEmpty && topics.allSatisfy { isPlayTopicCompleted($0) }
+    }
+
+    public func isPlayLevelFinaleClaimed(_ level: CEFRLevel) -> Bool {
+        learnerState.playProfile.claimedLevelFinaleRawValues.contains(level.rawValue)
+    }
+
+    @discardableResult
+    public func claimPlayLevelFinale(for level: CEFRLevel, today: Date = Date()) -> Int {
+        guard isPlayLevelCompleted(level), !isPlayLevelFinaleClaimed(level) else { return 0 }
+        learnerState.playProfile.claimedLevelFinaleRawValues.append(level.rawValue)
+
+        // Ensure next CEFR level + its Topic 1 are unlocked
+        let levels = CEFRLevel.allCases
+        if let idx = levels.firstIndex(of: level), idx + 1 < levels.count {
+            let nextLevel = levels[idx + 1]
+            if !learnerState.playProfile.unlockedLevelRawValues.contains(nextLevel.rawValue) {
+                learnerState.playProfile.unlockedLevelRawValues.append(nextLevel.rawValue)
+            }
+            if let firstNextTopic = GermanPlayCatalog.topics(for: nextLevel).first,
+               !learnerState.playProfile.unlockedTopicIds.contains(firstNextTopic.id) {
+                learnerState.playProfile.unlockedTopicIds.append(firstNextTopic.id)
+            }
+        }
+
+        pendingLessonAttempts.append(
+            CloudLessonAttemptPayload(
+                topicId: "cefr-\(level.rawValue.lowercased())-finale",
+                lessonId: "cefr-\(level.rawValue.lowercased())-finale-crest",
+                kind: "levelFinale",
+                xpEarned: 500
+            )
+        )
+        return awardPlayXP(500, comboMultiplier: 1, today: today)
+    }
+
     public func advanceDailyQuest(questId: String, by delta: Int = 1) {
         guard delta > 0,
               let idx = learnerState.playProfile.dailyQuests.firstIndex(where: { $0.id == questId }),

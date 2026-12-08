@@ -24,6 +24,10 @@ public struct PlayfulPathNativeView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTopicFilter: Int? = nil // nil = All 12 Topics
     @State private var expandedTopicId: String? = nil
+    @State private var visibleTopicNumber: Int = 1
+    @State private var showScrollToActiveButton: Bool = false
+    @State private var showTopicPickerPopover: Bool = false
+    @State private var scrollTargetID: String? = nil
     @State private var guidebookTopic: PlayTopicUnit? = nil
     @State private var activeActivity: PlayActivitySelection? = nil
     @State private var jumpTestTarget: PlayJumpTestTarget? = nil
@@ -99,19 +103,30 @@ public struct PlayfulPathNativeView: View {
             // Unclipped CEFR A1–C2 Pill Switcher + 12-Topic Filter Strip
             levelAndTopicFilterCard
 
-            // Responsive Main Content: Multi-Topic Path + Quests/League Side Rail
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 22) {
-                    multiTopicPathColumn
-                        .frame(maxWidth: .infinity)
-                    questsAndLeagueSidebar
+            // Responsive Main Content: Deterministic width breakpoint so A1–C2 ALWAYS keep identical 2-column macOS layout
+            GeometryReader { layoutGeo in
+                if layoutGeo.size.width >= 760 {
+                    HStack(alignment: .top, spacing: 20) {
+                        continuousCelestialViewport
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        ScrollView(.vertical, showsIndicators: false) {
+                            questsAndLeagueSidebar
+                                .padding(.bottom, 16)
+                        }
                         .frame(width: 340)
-                }
-                VStack(alignment: .leading, spacing: 18) {
-                    multiTopicPathColumn
-                    questsAndLeagueSidebar
+                    }
+                } else {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 18) {
+                            continuousCelestialViewport
+                                .frame(height: 620)
+                            questsAndLeagueSidebar
+                        }
+                        .padding(.bottom, 16)
+                    }
                 }
             }
+            .frame(maxHeight: .infinity)
         }
         .sheet(item: $guidebookTopic) { topic in
             TopicGuidebookSheetView(topic: topic)
@@ -143,10 +158,14 @@ public struct PlayfulPathNativeView: View {
             if expandedTopicId == nil {
                 syncExpandedTopicToActive(for: store.courseLevel)
             }
+            visibleTopicNumber = store.activePlayTopicNumber(for: store.courseLevel)
             store.scheduleCloudSync()
         }
         .onChange(of: store.courseLevel) { _, newLevel in
             syncExpandedTopicToActive(for: newLevel)
+            let targetNum = store.isPlayLevelUnlocked(newLevel) ? store.activePlayTopicNumber(for: newLevel) : 1
+            visibleTopicNumber = targetNum
+            scrollTargetID = "topic-anchor-\(targetNum)"
         }
     }
 
@@ -253,120 +272,296 @@ public struct PlayfulPathNativeView: View {
         }
     }
 
-    // MARK: - Unclipped CEFR A1–C2 Switcher + 12-Topic Quick Filter
+    // MARK: - Unified Inline CEFR A1–C2 Switcher + Topic Jump Dropdown
 
     private var levelAndTopicFilterCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Text("CEFR")
-                    .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
-                    .foregroundStyle(.secondary)
+        let unlockedCount = levelTopics.filter { store.isPlayTopicUnlocked($0) }.count
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(CEFRLevel.allCases, id: \.self) { level in
-                            let isSelected = store.courseLevel == level
-                            let isUnlocked = store.isPlayLevelUnlocked(level)
-                            let tone = PlayPalette.levelTone(for: level)
-                            Button {
-                                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                                    store.courseLevel = level
-                                    selectedTopicFilter = nil
-                                }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    if !isUnlocked {
-                                        Image(systemName: "lock.fill")
-                                            .font(.system(size: 10.5, weight: .bold))
-                                    }
-                                    Text(level.rawValue)
-                                        .scaledFont(size: 13.5, weight: .bold, design: .rounded)
-                                }
-                                .foregroundStyle(isSelected ? .white : (isUnlocked ? .primary : .secondary))
-                                .padding(.horizontal, isUnlocked ? 16 : 13)
-                                .padding(.vertical, 7)
-                                .background(
-                                    Capsule()
-                                        .fill(
-                                            isSelected
-                                            ? (isUnlocked ? PlayPalette.primaryColor(for: tone) : Color.secondary.opacity(0.65))
-                                            : Color.primary.opacity(isUnlocked ? 0.06 : 0.035)
-                                        )
-                                        .shadow(
-                                            color: isSelected
-                                                ? (isUnlocked ? PlayPalette.lipColor(for: tone) : Color.secondary.opacity(0.45))
-                                                : .clear,
-                                            radius: 0,
-                                            y: isSelected ? 3.5 : 0
-                                        )
-                                )
-                                .silkyHover(
-                                    cornerRadius: 999,
-                                    glowColor: isUnlocked ? PlayPalette.primaryColor(for: tone) : PlayPalette.readableSky(for: colorScheme),
-                                    hoverScale: 1.035
-                                )
-                            }
-                            .silkyTactile(pressedScale: 0.96)
-                            .help(isUnlocked ? "CEFR \(level.rawValue) unlocked" : "CEFR \(level.rawValue) locked · Take placement test to jump ahead")
-                        }
-                    }
-                    .padding(.top, 2)
-                    .padding(.bottom, 6) // Prevents 3D bottom lip clipping
-                }
+        return ViewThatFits(in: .horizontal) {
+            // Wide macOS / iPadOS: Single unified inline bar
+            HStack(spacing: 12) {
+                cefrPillCluster
 
-                Spacer(minLength: 4)
+                Rectangle()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.10))
+                    .frame(width: 1, height: 22)
 
-                let unlockedCount = levelTopics.filter { store.isPlayTopicUnlocked($0) }.count
+                topicJumpDropdownMenu
+
+                Spacer(minLength: 8)
+
                 Text("\(unlockedCount)/12 Topics Unlocked")
-                    .scaledFont(size: 12, weight: .medium, design: .monospaced)
+                    .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: true, vertical: false)
             }
+
+            // Compact iOS / split-view fallback
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    cefrPillCluster
+                    Spacer(minLength: 4)
+                    Text("\(unlockedCount)/12")
+                        .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                topicJumpDropdownMenu
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .goldenGateSurface(cornerRadius: 16)
+    }
+
+    private var cefrPillCluster: some View {
+        HStack(spacing: 9) {
+            Text("CEFR")
+                .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                .foregroundStyle(.secondary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(CEFRLevel.allCases, id: \.self) { level in
+                        let isSelected = store.courseLevel == level
+                        let isUnlocked = store.isPlayLevelUnlocked(level)
+                        let tone = PlayPalette.levelTone(for: level)
+                        Button {
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                                store.courseLevel = level
+                                selectedTopicFilter = nil
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if !isUnlocked {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                }
+                                Text(level.rawValue)
+                                    .scaledFont(size: 12.5, weight: .bold, design: .rounded)
+                            }
+                            .foregroundStyle(isSelected ? .white : (isUnlocked ? .primary : .secondary))
+                            .padding(.horizontal, isUnlocked ? 13 : 11)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule()
+                                    .fill(
+                                        isSelected
+                                        ? (isUnlocked ? PlayPalette.primaryColor(for: tone) : Color.secondary.opacity(0.65))
+                                        : Color.primary.opacity(isUnlocked ? 0.06 : 0.035)
+                                    )
+                                    .shadow(
+                                        color: isSelected
+                                            ? (isUnlocked ? PlayPalette.lipColor(for: tone) : Color.secondary.opacity(0.45))
+                                            : .clear,
+                                        radius: 0,
+                                        y: isSelected ? 3 : 0
+                                    )
+                            )
+                            .silkyHover(
+                                cornerRadius: 999,
+                                glowColor: isUnlocked ? PlayPalette.primaryColor(for: tone) : PlayPalette.readableSky(for: colorScheme),
+                                hoverScale: 1.035
+                            )
+                        }
+                        .silkyTactile(pressedScale: 0.96)
+                        .help(isUnlocked ? "CEFR \(level.rawValue) unlocked" : "CEFR \(level.rawValue) locked · Take placement test to jump ahead")
+                    }
+                }
+                .padding(.top, 1)
+                .padding(.bottom, 4)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private var topicJumpDropdownMenu: some View {
+        let current = activeVisibleTopic ?? levelTopics.first
+        let isCurrentUnlocked = current.map { store.isPlayTopicUnlocked($0) } ?? false
+        let isCurrentCompleted = current.map { store.isPlayTopicCompleted($0) } ?? false
+        let accent = current.map { PlayPalette.primaryColor(for: isCurrentCompleted ? .emerald : $0.accentTone) }
+            ?? PlayPalette.readableEmerald(for: colorScheme)
+
+        return Button {
+            showTopicPickerPopover.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(isCurrentUnlocked ? accent : Color.primary.opacity(0.12))
+                        .frame(width: 20, height: 20)
+                    if isCurrentCompleted {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.white)
+                    } else if !isCurrentUnlocked {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("\(current?.topicNumber ?? 1)")
+                            .scaledFont(size: 10, weight: .bold, design: .monospaced)
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                    }
+                }
+
+                Text(current?.title ?? "Select Topic")
+                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 210, alignment: .leading)
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(showTopicPickerPopover ? 180 : 0))
+                    .animation(.spring(response: 0.30, dampingFraction: 0.82), value: showTopicPickerPopover)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 11)
+            .padding(.vertical, 5.5)
+            .background(
+                Capsule()
+                    .fill(accent.opacity(colorScheme == .dark ? 0.13 : 0.09))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(accent.opacity(colorScheme == .dark ? 0.40 : 0.30), lineWidth: 1)
+                    )
+            )
+            .silkyHover(cornerRadius: 999, glowColor: accent, hoverScale: 1.02)
+        }
+        .silkyTactile(pressedScale: 0.97)
+        .popover(isPresented: $showTopicPickerPopover, arrowEdge: .bottom) {
+            topicPickerPopoverContent
+                .applyAppFontScale(store)
+        }
+        .help("Jump smoothly to any of the 12 topics in \(store.courseLevel.rawValue)")
+    }
+
+    private var topicPickerPopoverContent: some View {
+        let unlockedCount = levelTopics.filter { store.isPlayTopicUnlocked($0) }.count
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("JUMP TO TOPIC · \(store.courseLevel.rawValue)")
+                        .scaledFont(size: 10, weight: .bold, design: .monospaced)
+                        .foregroundStyle(.secondary)
+                    Text("12-Topic German Journey")
+                        .scaledFont(size: 14, weight: .bold, design: .rounded)
+                }
+                Spacer()
+                Text("\(unlockedCount)/12")
+                    .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                    .monospacedDigit()
+                    .foregroundStyle(emerald)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(emerald.opacity(0.14)))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
 
             Divider().opacity(0.45)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(spacing: 4) {
                     ForEach(levelTopics) { topic in
                         let isUnlocked = store.isPlayTopicUnlocked(topic)
                         let isCompleted = store.isPlayTopicCompleted(topic)
-                        let isActive = expandedTopicId == topic.id
-                        let firstWord = (topic.title.components(separatedBy: " ").first ?? topic.title)
-                            .trimmingCharacters(in: CharacterSet(charactersIn: ",&:;–—"))
-                        topicNavigatorChip(
-                            number: topic.topicNumber,
-                            title: firstWord,
-                            tone: isCompleted ? .emerald : topic.accentTone,
-                            isActive: isActive,
-                            isUnlocked: isUnlocked,
-                            isCompleted: isCompleted
-                        ) {
-                            if isUnlocked {
-                                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
-                                    selectedTopicFilter = nil
-                                    expandedTopicId = topic.id
-                                }
-                            } else if isCurrentLevelUnlocked {
-                                jumpTestTarget = .topic(topic)
-                            } else {
-                                jumpTestTarget = .level(store.courseLevel)
+                        let isSelected = visibleTopicNumber == topic.topicNumber
+                        let done = store.completedPlayableLessonCount(in: topic)
+                        let total = max(1, store.playableLessons(in: topic).count)
+                        let rowAccent = PlayPalette.primaryColor(for: isCompleted ? .emerald : topic.accentTone)
+
+                        Button {
+                            showTopicPickerPopover = false
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                                visibleTopicNumber = topic.topicNumber
+                                scrollTargetID = "topic-anchor-\(topic.topicNumber)"
                             }
+                        } label: {
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    Circle()
+                                        .fill(isUnlocked ? rowAccent : Color.primary.opacity(0.08))
+                                        .frame(width: 24, height: 24)
+                                    if isCompleted {
+                                        Image(systemName: "checkmark")
+                                            .font(.system(size: 10.5, weight: .bold))
+                                            .foregroundStyle(.white)
+                                    } else if !isUnlocked {
+                                        Image(systemName: "lock.fill")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .foregroundStyle(.secondary)
+                                    } else {
+                                        Text("\(topic.topicNumber)")
+                                            .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white)
+                                    }
+                                }
+
+                                VStack(alignment: .leading, spacing: 1.5) {
+                                    Text(topic.title)
+                                        .scaledFont(size: 13, weight: isSelected ? .bold : .semibold, design: .rounded)
+                                        .foregroundStyle(isUnlocked || isSelected ? Color.primary : Color.secondary)
+                                        .lineLimit(1)
+                                    Text(topic.englishTitle)
+                                        .scaledFont(size: 11, weight: .regular, design: .rounded)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                if isCompleted {
+                                    Text("Done")
+                                        .scaledFont(size: 10, weight: .bold, design: .rounded)
+                                        .foregroundStyle(emerald)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2.5)
+                                        .background(Capsule().fill(emerald.opacity(0.14)))
+                                } else if isUnlocked {
+                                    Text("\(done)/\(total)")
+                                        .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                                        .monospacedDigit()
+                                        .foregroundStyle(rowAccent)
+                                } else {
+                                    Image(systemName: "forward.fill")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(rowAccent.opacity(0.75))
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(
+                                        isSelected
+                                        ? rowAccent.opacity(colorScheme == .dark ? 0.16 : 0.10)
+                                        : Color.primary.opacity(0.001)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            .strokeBorder(
+                                                isSelected ? rowAccent.opacity(0.38) : Color.clear,
+                                                lineWidth: 1
+                                            )
+                                    )
+                            )
+                            .silkyHover(cornerRadius: 11, glowColor: rowAccent, hoverScale: 1.01, showSheen: false)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-                .padding(.vertical, 4)
-                .padding(.trailing, 24)
+                .padding(10)
             }
-            .mask(
-                HStack(spacing: 0) {
-                    Rectangle().fill(.black)
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 28)
-                }
-            )
+            .frame(maxHeight: 380)
         }
-        .padding(16)
-        .goldenGateSurface(cornerRadius: 18)
+        .frame(width: 348)
     }
 
     private func topicNavigatorChip(
@@ -440,19 +635,455 @@ public struct PlayfulPathNativeView: View {
         .help(isUnlocked ? "Focus Topic \(number): \(title)" : "Locked · Click to take Checkpoint Test for Topic \(number)")
     }
 
-    // MARK: - Multi-Topic Stepping-Stone Stream (Level-by-Level & Topic-by-Topic)
+    // MARK: - Option B: Continuous 12-Topic Celestial Stream + Sticky Frosted Glass Island
 
-    private var multiTopicPathColumn: some View {
-        // VStack (instead of LazyVStack) guarantees buttery-smooth sibling layout interpolation during topic accordion open/close
-        VStack(spacing: 14) {
-            if !isCurrentLevelUnlocked {
-                lockedLevelHeroCard(for: store.courseLevel)
+    private var activeVisibleTopic: PlayTopicUnit? {
+        levelTopics.first(where: { $0.topicNumber == visibleTopicNumber }) ?? levelTopics.first
+    }
+
+    private var continuousCelestialViewport: some View {
+        let currentTopic = activeVisibleTopic ?? levelTopics.first
+        let isTopicUnlocked = currentTopic.map { store.isPlayTopicUnlocked($0) } ?? false
+        let isTopicCompleted = currentTopic.map { store.isPlayTopicCompleted($0) } ?? false
+        let doneCount = currentTopic.map { store.completedPlayableLessonCount(in: $0) } ?? 0
+        let totalCount = max(1, currentTopic.map { store.playableLessons(in: $0).count } ?? 5)
+        let islandTone: TopicAccentTone = isTopicCompleted ? .emerald : (currentTopic?.accentTone ?? .emerald)
+        let islandAccent = PlayPalette.primaryColor(for: islandTone)
+        let progressBadge: String = {
+            if !isTopicUnlocked { return "LOCKED" }
+            if isTopicCompleted { return "MASTERED · \(doneCount)/\(totalCount)" }
+            return "\(doneCount)/\(totalCount) DONE"
+        }()
+
+        return ZStack(alignment: .top) {
+            // Stationary starfield dot-grid behind the scrolling constellation stream (subtle parallax + low memory)
+            CelestialStarfieldBackdrop(
+                activeCenter: CGPoint(x: 240, y: 220),
+                accentColor: islandAccent
+            )
+
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(spacing: 0) {
+                        if !isCurrentLevelUnlocked {
+                            lockedLevelHeroCard(for: store.courseLevel)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 96)
+                                .padding(.bottom, 8)
+                        }
+
+                        continuousConstellationCanvas
+
+                        // Option 1: End-of-Level Celestial Apex Shrine & Imperial CEFR Seal
+                        levelFinaleShrineSection
+                            .padding(.bottom, 48)
+                    }
+                    .background(
+                        GeometryReader { contentGeo in
+                            Color.clear.preference(
+                                key: StreamScrollOffsetPreferenceKey.self,
+                                value: contentGeo.frame(in: .named("celestialStream")).minY
+                            )
+                        }
+                    )
+                }
+                .coordinateSpace(name: "celestialStream")
+                .onPreferenceChange(StreamScrollOffsetPreferenceKey.self) { topMinY in
+                    let scrollOffset = -topMinY
+                    let topicAnchors = Self.computeTopicAnchorYs(
+                        topicCount: levelTopics.count,
+                        lessonsPerTopic: 6,
+                        isLevelUnlocked: isCurrentLevelUnlocked
+                    )
+                    var resolved = 1
+                    for (topicNum, anchorY) in topicAnchors {
+                        if scrollOffset + 135 >= anchorY {
+                            resolved = topicNum
+                        }
+                    }
+                    if resolved != visibleTopicNumber {
+                        visibleTopicNumber = resolved
+                    }
+                    let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
+                    let activeAnchorY = topicAnchors.first(where: { $0.topicNumber == activeNum })?.y ?? 0
+                    let shouldShow = abs(scrollOffset - activeAnchorY) > 320
+                    if shouldShow != showScrollToActiveButton {
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                            showScrollToActiveButton = shouldShow
+                        }
+                    }
+                }
+                .onChange(of: scrollTargetID) { _, target in
+                    guard let target else { return }
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.88)) {
+                        proxy.scrollTo(target, anchor: .top)
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        scrollTargetID = nil
+                    }
+                }
             }
-            ForEach(visibleTopics) { topic in
-                topicUnitCard(topic)
+
+            // Pinned Option B Sticky Frosted Glass Island Header
+            if let topic = currentTopic {
+                CelestialFrostedIslandHeader(
+                    kicker: "\(topic.subStage) · TOPIC \(topic.topicNumber) OF 12",
+                    title: topic.title,
+                    subtitle: topic.englishTitle,
+                    progressBadge: progressBadge,
+                    accentColor: islandAccent,
+                    progressFraction: Double(doneCount) / Double(totalCount)
+                ) {
+                    guidebookTopic = topic
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+            }
+
+            // Floating Return-to-Active Button (bottom-right)
+            if showScrollToActiveButton {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Button {
+                            let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
+                            scrollTargetID = "topic-anchor-\(activeNum)"
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.up")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text("Active")
+                                    .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                            }
+                            .foregroundStyle(PlayPalette.readableSky(for: colorScheme))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule()
+                                    .fill(colorScheme == .dark ? Color(red: 0.10, green: 0.12, blue: 0.15).opacity(0.94) : Color.white.opacity(0.95))
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(PlayPalette.readableSky(for: colorScheme).opacity(0.42), lineWidth: 1)
+                                    )
+                                    .shadow(color: Color.black.opacity(0.32), radius: 10, y: 4)
+                            )
+                        }
+                        .silkyTactile(pressedScale: 0.94)
+                        .padding(16)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .animation(.spring(response: 0.42, dampingFraction: 0.88), value: expandedTopicId)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .goldenGateSurface(cornerRadius: 22)
+    }
+
+    private struct StreamNodeDescriptor: Identifiable {
+        let id: String
+        let globalIndex: Int
+        let topic: PlayTopicUnit
+        let lessonIndex: Int
+        let lesson: PlayLessonNode
+        let y: CGFloat
+        let dx: CGFloat
+        let isTopicUnlocked: Bool
+        let isJumpNode: Bool
+        let isDone: Bool
+        let isChest: Bool
+        let isClaimed: Bool
+        let isLessonUnlocked: Bool
+        let isActive: Bool
+        let isMastered: Bool
+    }
+
+    private struct StreamChapterGate: Identifiable {
+        let id: String
+        let topic: PlayTopicUnit
+        let y: CGFloat
+        let isUnlocked: Bool
+    }
+
+    private var continuousConstellationCanvas: some View {
+        let waveDX: [CGFloat] = [0, -64, -90, -28, 62, 0]
+        let nodeStepY: CGFloat = 92
+        let gateTopGap: CGFloat = 38
+        let gateBottomGap: CGFloat = 122
+        let initialTopY: CGFloat = isCurrentLevelUnlocked ? 186 : 84
+
+        // Precompute deterministic layout for all 12 topics (72 nodes) + 11 Chapter Gates
+        var descriptors: [StreamNodeDescriptor] = []
+        var gates: [StreamChapterGate] = []
+        var topicAnchorYs: [(topicNumber: Int, y: CGFloat)] = []
+
+        var cursorY: CGFloat = initialTopY
+        var globalIdx = 0
+        var foundGlobalActive = false
+        var globalActiveIndex = 0
+
+        for (tIdx, topic) in levelTopics.enumerated() {
+            let isTopicUnlocked = store.isPlayTopicUnlocked(topic)
+            if tIdx > 0 {
+                cursorY += gateTopGap
+                topicAnchorYs.append((topic.topicNumber, cursorY - 76))
+                gates.append(StreamChapterGate(
+                    id: "gate-\(topic.id)",
+                    topic: topic,
+                    y: cursorY,
+                    isUnlocked: isTopicUnlocked
+                ))
+                cursorY += gateBottomGap
+            } else {
+                topicAnchorYs.append((topic.topicNumber, 0))
+            }
+
+            for (lIdx, lesson) in topic.lessons.enumerated() {
+                let isDone = store.isPlayLessonCompleted(lesson.id)
+                let isChest = lesson.kind == .bonusChest
+                let isClaimed = isChest && store.isTopicChestClaimed(topic.id)
+                let isLessonUnlocked = store.isPlayLessonUnlocked(lesson, in: topic)
+                let isFirstIncomplete = isLessonUnlocked && !isChest && !isDone && topic.lessons.prefix(lIdx).allSatisfy {
+                    $0.kind == .bonusChest || store.isPlayLessonCompleted($0.id)
+                }
+                let isChestReady = isChest && isLessonUnlocked && !isClaimed
+                let isNodeActive = isFirstIncomplete || isChestReady
+                let isNodeMastered = isChest ? isClaimed : isDone
+                let isJumpNode = !isTopicUnlocked && lIdx == 0
+
+                if isNodeActive && !foundGlobalActive {
+                    foundGlobalActive = true
+                    globalActiveIndex = globalIdx
+                } else if isNodeMastered && !foundGlobalActive {
+                    globalActiveIndex = globalIdx
+                }
+
+                let dx = waveDX[(tIdx * 3 + lIdx) % waveDX.count]
+                descriptors.append(StreamNodeDescriptor(
+                    id: "\(topic.id)::\(lesson.id)",
+                    globalIndex: globalIdx,
+                    topic: topic,
+                    lessonIndex: lIdx,
+                    lesson: lesson,
+                    y: cursorY,
+                    dx: dx,
+                    isTopicUnlocked: isTopicUnlocked,
+                    isJumpNode: isJumpNode,
+                    isDone: isDone,
+                    isChest: isChest,
+                    isClaimed: isClaimed,
+                    isLessonUnlocked: isLessonUnlocked,
+                    isActive: isNodeActive,
+                    isMastered: isNodeMastered
+                ))
+                globalIdx += 1
+                cursorY += nodeStepY
+            }
+        }
+
+        let totalHeight = cursorY + 48
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        let sky = PlayPalette.readableSky(for: colorScheme)
+        let amber = PlayPalette.readableAmber(for: colorScheme)
+        let finalActiveIdx = globalActiveIndex
+        let finalDescriptors = descriptors
+        let finalGates = gates
+        let finalAnchors = topicAnchorYs
+
+        return GeometryReader { geo in
+            let centerX = geo.size.width / 2
+            let scaleX: CGFloat = geo.size.width < 460 ? 0.62 : 1.0
+            let nodeCenters: [CGPoint] = finalDescriptors.map { d in
+                CGPoint(x: centerX + d.dx * scaleX, y: d.y)
+            }
+            let labelWidth = min(268, max(155, geo.size.width * 0.38))
+
+            ZStack(alignment: .topLeading) {
+                // Lightweight ScrollViewReader targets (zero GeometryReaders)
+                ForEach(finalAnchors, id: \.topicNumber) { anchor in
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .id("topic-anchor-\(anchor.topicNumber)")
+                        .position(x: 1, y: max(1, anchor.y))
+                }
+
+                // Unbroken 72-node Celestial Constellation Filament + Shooting Comet Spark
+                CelestialConstellationTrack(
+                    nodeCenters: nodeCenters,
+                    activeNodeIndex: finalActiveIdx,
+                    accentEmerald: emerald,
+                    accentSky: sky
+                )
+
+                // Luminous Celestial Chapter Gate Pills bridging topics right on the curve
+                ForEach(finalGates) { gate in
+                    let gateAccent = PlayPalette.primaryColor(for: gate.isUnlocked ? .emerald : gate.topic.accentTone)
+                    CelestialChapterGatePill(
+                        topicNumber: gate.topic.topicNumber,
+                        title: gate.topic.title,
+                        isUnlocked: gate.isUnlocked,
+                        accentColor: gateAccent
+                    )
+                    .position(x: centerX, y: gate.y)
+                }
+
+                // All 72 Lesson & Jump-Here Nodes + Whisper Labels
+                ForEach(finalDescriptors) { d in
+                    let pt = nodeCenters[d.globalIndex]
+                    let labelOnRight = d.dx < 0
+                    let topicAccent = PlayPalette.primaryColor(for: d.topic.accentTone)
+                    let xpValue: Int = {
+                        switch d.lesson.kind {
+                        case .audioCloze: return 20
+                        case .sentenceBuilder: return 25
+                        case .storyEpisode: return 30
+                        case .bonusChest: return 50
+                        case .vocabBlitz: return 30
+                        case .bossQuest: return 45
+                        }
+                    }()
+
+                    if d.isJumpNode {
+                        CelestialJumpAheadNodeButton(accentColor: topicAccent) {
+                            if isCurrentLevelUnlocked {
+                                jumpTestTarget = .topic(d.topic)
+                            } else {
+                                jumpTestTarget = .level(d.topic.level)
+                            }
+                        }
+                        .position(x: pt.x, y: pt.y)
+
+                        Button {
+                            if isCurrentLevelUnlocked {
+                                jumpTestTarget = .topic(d.topic)
+                            } else {
+                                jumpTestTarget = .level(d.topic.level)
+                            }
+                        } label: {
+                            VStack(alignment: labelOnRight ? .leading : .trailing, spacing: 2.5) {
+                                Text("Skip to Topic \(d.topic.topicNumber)")
+                                    .scaledFont(size: 13.5, weight: .bold, design: .rounded)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text("Pass Checkpoint Test")
+                                    .scaledFont(size: 11.5, weight: .medium, design: .rounded)
+                                    .foregroundStyle(topicAccent)
+                                    .lineLimit(1)
+                            }
+                            .frame(width: labelWidth, alignment: labelOnRight ? .leading : .trailing)
+                        }
+                        .buttonStyle(.plain)
+                        .position(
+                            x: labelOnRight ? pt.x + 48 + labelWidth / 2 : pt.x - 48 - labelWidth / 2,
+                            y: pt.y
+                        )
+                    } else {
+                        CelestialOrbitalNodeButton(
+                            systemIcon: activityIconName(for: d.lesson, isCompleted: d.isDone, isClaimedChest: d.isClaimed),
+                            isAudioEqualizer: d.lesson.kind == .audioCloze && d.isActive,
+                            isCompleted: d.isDone,
+                            isActive: d.isActive,
+                            isUnlocked: d.isLessonUnlocked,
+                            isChest: d.isChest,
+                            isClaimedChest: d.isClaimed
+                        ) {
+                            handleNodeTap(topic: d.topic, lesson: d.lesson, isUnlocked: d.isLessonUnlocked)
+                        }
+                        .position(x: pt.x, y: pt.y)
+
+                        Button {
+                            handleNodeTap(topic: d.topic, lesson: d.lesson, isUnlocked: d.isLessonUnlocked)
+                        } label: {
+                            VStack(alignment: labelOnRight ? .leading : .trailing, spacing: 2.5) {
+                                HStack(spacing: 5) {
+                                    if d.isChest {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: 10.5, weight: .bold))
+                                            .foregroundStyle(d.isLessonUnlocked ? amber : Color.secondary.opacity(0.65))
+                                    } else {
+                                        Text(d.lesson.code)
+                                            .scaledFont(size: 12.5, weight: .bold, design: .rounded)
+                                            .foregroundStyle(d.isLessonUnlocked ? Color.primary : Color.secondary.opacity(0.65))
+                                    }
+                                    Text(d.lesson.title)
+                                        .scaledFont(size: 13, weight: .bold, design: .rounded)
+                                        .foregroundStyle(d.isLessonUnlocked ? Color.primary : Color.secondary.opacity(0.65))
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(labelOnRight ? .leading : .trailing)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+
+                                Text(whisperSubtitle(
+                                    isMastered: d.isMastered,
+                                    isActive: d.isActive,
+                                    isChest: d.isChest,
+                                    xp: xpValue
+                                ))
+                                .scaledFont(size: 11.5, weight: .medium, design: .rounded)
+                                .foregroundStyle(
+                                    d.isMastered
+                                        ? emerald.opacity(0.92)
+                                        : (d.isActive ? Color.secondary : Color.secondary.opacity(0.55))
+                                )
+                                .lineLimit(1)
+                            }
+                            .frame(width: labelWidth, alignment: labelOnRight ? .leading : .trailing)
+                        }
+                        .buttonStyle(.plain)
+                        .position(
+                            x: labelOnRight
+                                ? pt.x + (d.isActive ? 54 : 44) + labelWidth / 2
+                                : pt.x - (d.isActive ? 54 : 44) - labelWidth / 2,
+                            y: pt.y
+                        )
+                    }
+                }
+            }
+        }
+        .frame(height: totalHeight)
+    }
+
+    private var levelFinaleShrineSection: some View {
+        let level = store.courseLevel
+        let levels = CEFRLevel.allCases
+        let nextLevel: CEFRLevel? = levels.firstIndex(of: level).flatMap { idx in
+            idx + 1 < levels.count ? levels[idx + 1] : nil
+        }
+        let completedTopics = store.completedPlayTopicCount(in: level)
+        let isLevelDone = store.isPlayLevelCompleted(level)
+        let isClaimed = store.isPlayLevelFinaleClaimed(level)
+
+        return CelestialLevelFinaleShrine(
+            level: level,
+            completedTopics: completedTopics,
+            totalTopics: levelTopics.count,
+            isUnlocked: isLevelDone,
+            isClaimed: isClaimed,
+            nextLevel: nextLevel
+        ) {
+            if isLevelDone && !isClaimed {
+                let bonus = store.claimPlayLevelFinale(for: level)
+                if store.playProfile.soundEffectsEnabled {
+                    PlaySoundFXEngine.shared.play(.celebrate)
+                }
+                if let nextLevel {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                        store.courseLevel = nextLevel
+                        visibleTopicNumber = 1
+                        scrollTargetID = "topic-anchor-1"
+                    }
+                    flashBanner("+\(bonus) XP · CEFR \(level.rawValue) Grand Crest claimed! Welcome to \(nextLevel.rawValue)!")
+                } else {
+                    flashBanner("+\(bonus) XP · C2 Sovereign Grandmaster Crest claimed!")
+                }
+            } else if isClaimed, let nextLevel {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                    store.courseLevel = nextLevel
+                    visibleTopicNumber = 1
+                    scrollTargetID = "topic-anchor-1"
+                }
+            }
+        }
     }
 
     private func lockedLevelHeroCard(for level: CEFRLevel) -> some View {
@@ -687,19 +1318,10 @@ public struct PlayfulPathNativeView: View {
 
     @ViewBuilder
     private func celestialRoadmapDrawer(for topic: PlayTopicUnit) -> some View {
-        let rowHeight: CGFloat = 86
-        let rowSpacing: CGFloat = 12
-        let railWidth: CGFloat = 200
-        let topPad: CGFloat = 26
-        let leadPad: CGFloat = 22
-        // Sweeping, sculptural S-curve across the 200pt constellation canvas
-        let orbCenterXInRail: [CGFloat] = [62, 112, 148, 112, 62, 112]
-
-        let nodeCenters: [CGPoint] = topic.lessons.indices.map { idx in
-            let cx = leadPad + orbCenterXInRail[idx % orbCenterXInRail.count]
-            let cy = topPad + CGFloat(idx) * (rowHeight + rowSpacing) + rowHeight / 2
-            return CGPoint(x: cx, y: cy)
-        }
+        let yPositions: [CGFloat] = [92, 182, 272, 362, 452, 540]
+        // Centered sweeping S-curve offsets relative to horizontal midpoint
+        let xOffsetsFromCenter: [CGFloat] = [0, -64, -96, -28, 64, 0]
+        let canvasHeight: CGFloat = 604
 
         let activeNodeIndex: Int = {
             for (idx, lesson) in topic.lessons.enumerated() {
@@ -713,113 +1335,144 @@ public struct PlayfulPathNativeView: View {
             return max(0, topic.lessons.count - 1)
         }()
 
-        let activeCenter = nodeCenters.indices.contains(activeNodeIndex) ? nodeCenters[activeNodeIndex] : nodeCenters.first
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
         let sky = PlayPalette.readableSky(for: colorScheme)
+        let amber = PlayPalette.readableAmber(for: colorScheme)
 
-        ZStack(alignment: .topLeading) {
-            CelestialStarfieldBackdrop(
-                activeCenter: activeCenter,
-                accentColor: emerald
-            )
+        GeometryReader { geo in
+            let centerX = geo.size.width / 2
+            let scaleX: CGFloat = geo.size.width < 420 ? 0.65 : 1.0
+            let nodeCenters: [CGPoint] = topic.lessons.indices.map { idx in
+                let dx = xOffsetsFromCenter[idx % xOffsetsFromCenter.count] * scaleX
+                let y = idx < yPositions.count ? yPositions[idx] : (92 + CGFloat(idx) * 90)
+                return CGPoint(x: centerX + dx, y: y)
+            }
+            let activeCenter = nodeCenters.indices.contains(activeNodeIndex) ? nodeCenters[activeNodeIndex] : nodeCenters.first
 
-            CelestialConstellationTrack(
-                nodeCenters: nodeCenters,
-                activeNodeIndex: activeNodeIndex,
-                accentEmerald: emerald,
-                accentSky: sky
-            )
+            ZStack(alignment: .topLeading) {
+                CelestialStarfieldBackdrop(
+                    activeCenter: activeCenter,
+                    accentColor: emerald
+                )
 
-            constellationLessonRows(
-                topic: topic,
-                rowHeight: rowHeight,
-                rowSpacing: rowSpacing,
-                railWidth: railWidth,
-                orbCenterXInRail: orbCenterXInRail,
-                cardMaxWidth: .infinity
-            )
-            .padding(.leading, leadPad)
-            .padding(.trailing, 24)
-            .padding(.top, topPad)
-            .padding(.bottom, 26)
-        }
-    }
+                CelestialConstellationTrack(
+                    nodeCenters: nodeCenters,
+                    activeNodeIndex: activeNodeIndex,
+                    accentEmerald: emerald,
+                    accentSky: sky
+                )
 
-    @ViewBuilder
-    private func constellationLessonRows(
-        topic: PlayTopicUnit,
-        rowHeight: CGFloat,
-        rowSpacing: CGFloat,
-        railWidth: CGFloat,
-        orbCenterXInRail: [CGFloat],
-        cardMaxWidth: CGFloat
-    ) -> some View {
-        VStack(alignment: .leading, spacing: rowSpacing) {
-            ForEach(Array(topic.lessons.enumerated()), id: \.element.id) { idx, lesson in
-                let isDone = store.isPlayLessonCompleted(lesson.id)
-                let isChest = lesson.kind == .bonusChest
-                let isClaimed = isChest && store.isTopicChestClaimed(topic.id)
-                let isLessonUnlocked = store.isPlayLessonUnlocked(lesson, in: topic)
-                let isFirstIncomplete = isLessonUnlocked && !isChest && !isDone && topic.lessons.prefix(idx).allSatisfy {
-                    $0.kind == .bonusChest || store.isPlayLessonCompleted($0.id)
-                }
-                let isChestReady = isChest && isLessonUnlocked && !isClaimed
-                let isNodeActive = isFirstIncomplete || isChestReady
-                let isNodeMastered = isChest ? isClaimed : isDone
-
-                let xpValue: Int = {
-                    switch lesson.kind {
-                    case .audioCloze: return 20
-                    case .sentenceBuilder: return 25
-                    case .storyEpisode: return 30
-                    case .bonusChest: return 50
-                    case .vocabBlitz: return 30
-                    case .bossQuest: return 45
+                ForEach(Array(topic.lessons.enumerated()), id: \.element.id) { idx, lesson in
+                    let pt = nodeCenters[idx]
+                    let isDone = store.isPlayLessonCompleted(lesson.id)
+                    let isChest = lesson.kind == .bonusChest
+                    let isClaimed = isChest && store.isTopicChestClaimed(topic.id)
+                    let isLessonUnlocked = store.isPlayLessonUnlocked(lesson, in: topic)
+                    let isFirstIncomplete = isLessonUnlocked && !isChest && !isDone && topic.lessons.prefix(idx).allSatisfy {
+                        $0.kind == .bonusChest || store.isPlayLessonCompleted($0.id)
                     }
-                }()
+                    let isChestReady = isChest && isLessonUnlocked && !isClaimed
+                    let isNodeActive = isFirstIncomplete || isChestReady
+                    let isNodeMastered = isChest ? isClaimed : isDone
 
-                let subtitleText: String = isClaimed ? "Milestone Reward Claimed · +50 XP" : lesson.subtitle
-                let orbX = orbCenterXInRail[idx % orbCenterXInRail.count]
-
-                HStack(spacing: 18) {
-                    Color.clear
-                        .frame(width: railWidth, height: rowHeight)
-                        .overlay(alignment: .topLeading) {
-                            CelestialOrbitalNodeButton(
-                                systemIcon: iconName(
-                                    for: lesson,
-                                    isCompleted: isDone,
-                                    isClaimedChest: isClaimed,
-                                    isLocked: !isLessonUnlocked
-                                ),
-                                isAudioEqualizer: lesson.kind == .audioCloze && isNodeActive,
-                                isCompleted: isDone,
-                                isActive: isNodeActive,
-                                isUnlocked: isLessonUnlocked,
-                                isChest: isChest,
-                                isClaimedChest: isClaimed
-                            ) {
-                                handleNodeTap(topic: topic, lesson: lesson, isUnlocked: isLessonUnlocked)
-                            }
-                            .position(x: orbX, y: rowHeight / 2)
+                    let xpValue: Int = {
+                        switch lesson.kind {
+                        case .audioCloze: return 20
+                        case .sentenceBuilder: return 25
+                        case .storyEpisode: return 30
+                        case .bonusChest: return 50
+                        case .vocabBlitz: return 30
+                        case .bossQuest: return 45
                         }
+                    }()
 
-                    CelestialLessonCardView(
-                        code: isChest ? nil : lesson.code,
-                        isChest: isChest,
-                        title: lesson.title,
-                        subtitle: subtitleText,
-                        xpLabel: "+\(xpValue) XP",
-                        isCompleted: isNodeMastered,
+                    // Place whisper label cleanly on the open side of each curve
+                    let dx = xOffsetsFromCenter[idx % xOffsetsFromCenter.count]
+                    let labelOnRight = dx < 0
+
+                    // Centered Orbital Node
+                    CelestialOrbitalNodeButton(
+                        systemIcon: activityIconName(for: lesson, isCompleted: isDone, isClaimedChest: isClaimed),
+                        isAudioEqualizer: lesson.kind == .audioCloze && isNodeActive,
+                        isCompleted: isDone,
                         isActive: isNodeActive,
-                        isUnlocked: isLessonUnlocked
+                        isUnlocked: isLessonUnlocked,
+                        isChest: isChest,
+                        isClaimedChest: isClaimed
                     ) {
                         handleNodeTap(topic: topic, lesson: lesson, isUnlocked: isLessonUnlocked)
                     }
-                    .frame(maxWidth: cardMaxWidth, alignment: .leading)
+                    .position(x: pt.x, y: pt.y)
+
+                    // Box-Free Floating Whisper Label tucked beside the orb
+                    Button {
+                        handleNodeTap(topic: topic, lesson: lesson, isUnlocked: isLessonUnlocked)
+                    } label: {
+                        VStack(alignment: labelOnRight ? .leading : .trailing, spacing: 2.5) {
+                            HStack(spacing: 5) {
+                                if isChest {
+                                    Image(systemName: "star.fill")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundStyle(isLessonUnlocked ? amber : Color.secondary.opacity(0.65))
+                                } else {
+                                    Text(lesson.code)
+                                        .scaledFont(size: 12.5, weight: .bold, design: .rounded)
+                                        .foregroundStyle(isLessonUnlocked ? Color.primary : Color.secondary.opacity(0.65))
+                                }
+                                Text(lesson.title)
+                                    .scaledFont(size: 13.5, weight: .bold, design: .rounded)
+                                    .foregroundStyle(isLessonUnlocked ? Color.primary : Color.secondary.opacity(0.65))
+                                    .lineLimit(1)
+                            }
+
+                            Text(whisperSubtitle(
+                                isMastered: isNodeMastered,
+                                isActive: isNodeActive,
+                                isChest: isChest,
+                                xp: xpValue
+                            ))
+                            .scaledFont(size: 11.5, weight: .medium, design: .rounded)
+                            .foregroundStyle(
+                                isNodeMastered
+                                    ? emerald.opacity(0.92)
+                                    : (isNodeActive ? Color.secondary : Color.secondary.opacity(0.55))
+                            )
+                            .lineLimit(1)
+                        }
+                        .frame(width: min(215, max(125, geo.size.width * 0.34)), alignment: labelOnRight ? .leading : .trailing)
+                    }
+                    .buttonStyle(.plain)
+                    .position(
+                        x: labelOnRight
+                            ? pt.x + (isNodeActive ? 54 : 44) + min(215, max(125, geo.size.width * 0.34)) / 2
+                            : pt.x - (isNodeActive ? 54 : 44) - min(215, max(125, geo.size.width * 0.34)) / 2,
+                        y: pt.y
+                    )
                 }
-                .frame(height: rowHeight)
             }
+        }
+        .frame(height: canvasHeight)
+    }
+
+    private func whisperSubtitle(isMastered: Bool, isActive: Bool, isChest: Bool, xp: Int) -> String {
+        if isMastered { return "✓ Mastered" }
+        if isActive { return isChest ? "Ready · +\(xp) XP" : "Up Next · +\(xp) XP" }
+        return "+\(xp) XP"
+    }
+
+    /// Always returns the real activity glyph (never a repetitive generic padlock) for Option 2 centered orbs.
+    private func activityIconName(for lesson: PlayLessonNode, isCompleted: Bool, isClaimedChest: Bool) -> String {
+        if lesson.kind == .bonusChest {
+            return isClaimedChest ? "checkmark" : "shippingbox.fill"
+        }
+        if isCompleted { return "checkmark" }
+        switch lesson.kind {
+        case .audioCloze: return "headphones"
+        case .sentenceBuilder: return "square.grid.2x2.fill"
+        case .storyEpisode: return "book.fill"
+        case .vocabBlitz: return "bolt.fill"
+        case .bossQuest: return "crown.fill"
+        case .bonusChest: return "shippingbox.fill"
         }
     }
 
@@ -1201,5 +1854,35 @@ private struct DailyQuestItemCard: View {
         .onHover { hovering in
             isHovered = hovering
         }
+    }
+}
+
+private extension PlayfulPathNativeView {
+    static func computeTopicAnchorYs(topicCount: Int, lessonsPerTopic: Int, isLevelUnlocked: Bool) -> [(topicNumber: Int, y: CGFloat)] {
+        let nodeStepY: CGFloat = 92
+        let gateTopGap: CGFloat = 38
+        let gateBottomGap: CGFloat = 122
+        let initialTopY: CGFloat = isLevelUnlocked ? 186 : 84
+
+        var anchors: [(topicNumber: Int, y: CGFloat)] = []
+        var cursorY: CGFloat = initialTopY
+        for tIdx in 0..<topicCount {
+            if tIdx > 0 {
+                cursorY += gateTopGap
+                anchors.append((tIdx + 1, cursorY - 76))
+                cursorY += gateBottomGap
+            } else {
+                anchors.append((1, 0))
+            }
+            cursorY += CGFloat(lessonsPerTopic) * nodeStepY
+        }
+        return anchors
+    }
+}
+
+private struct StreamScrollOffsetPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }

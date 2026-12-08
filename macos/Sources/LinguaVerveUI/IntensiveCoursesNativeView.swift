@@ -134,9 +134,10 @@ public struct IntensiveCoursesNativeView: View {
         currentCourse: IntensiveCourse?,
         zeroToHero: (done: Int, total: Int, percent: Int)
     ) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if store.courseLanguageId == "german" {
+        Group {
+            if store.courseLanguageId == "german" && usePlayfulPath {
+                // Full-height Play Path workspace: pinned Command Bar + continuous scrollable Celestial Constellation Stream
+                VStack(alignment: .leading, spacing: 14) {
                     PlayStudyCommandBar(
                         usePlayfulPath: $usePlayfulPath,
                         streak: max(store.studyStreak(), store.playProfile.currentStreak),
@@ -149,47 +150,67 @@ public struct IntensiveCoursesNativeView: View {
                         onOpenLeague: { showLeagueSheet = true },
                         onOpenProfile: { showProfileSheet = true }
                     )
-                }
 
-                if store.courseLanguageId == "german" && usePlayfulPath {
                     PlayfulPathNativeView(
                         store: store,
                         showEmbeddedHud: false,
                         onOpenProfile: { showProfileSheet = true },
                         onOpenLeague: { showLeagueSheet = true }
                     )
-                } else {
-                    masteryRail(courses: courses, zeroToHero: zeroToHero)
-
-                    GoldenGateSectionHairline()
-
-                    if let course = currentCourse {
-                        heroHeader(for: course)
-                            .animation(GoldenGateMetrics.contentFade, value: course.id)
-
-                        sectionNavigationBar(for: course)
-
-                        Group {
-                            switch activeTab {
-                            case .syllabus:
-                                syllabusChapterList(for: course)
-                            case .blueprint:
-                                examBlueprintSection(for: course)
-                            case .phrases:
-                                audioPhrasesDeck(for: course)
-                            }
+                    .frame(maxHeight: .infinity)
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 18)
+                .padding(.bottom, 16)
+                .frame(maxWidth: 1160, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        if store.courseLanguageId == "german" {
+                            PlayStudyCommandBar(
+                                usePlayfulPath: $usePlayfulPath,
+                                streak: max(store.studyStreak(), store.playProfile.currentStreak),
+                                totalXP: store.playProfile.totalXP,
+                                hearts: store.playProfile.hearts,
+                                leagueRank: store.currentLeagueRank,
+                                rankProgress: store.currentRankProgress,
+                                avatarId: store.playProfile.avatarId,
+                                learnerName: store.displayLearnerName,
+                                onOpenLeague: { showLeagueSheet = true },
+                                onOpenProfile: { showProfileSheet = true }
+                            )
                         }
-                        .animation(GoldenGateMetrics.contentFade, value: activeTab)
+
+                        masteryRail(courses: courses, zeroToHero: zeroToHero)
+
+                        GoldenGateSectionHairline()
+
+                        if let course = currentCourse {
+                            heroHeader(for: course)
+                                .animation(GoldenGateMetrics.contentFade, value: course.id)
+
+                            sectionNavigationBar(for: course)
+
+                            Group {
+                                switch activeTab {
+                                case .syllabus:
+                                    syllabusChapterList(for: course)
+                                case .blueprint:
+                                    examBlueprintSection(for: course)
+                                case .phrases:
+                                    audioPhrasesDeck(for: course)
+                                }
+                            }
+                            .animation(GoldenGateMetrics.contentFade, value: activeTab)
+                        }
                     }
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: GoldenGateMetrics.editorialMaxWidth, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 24)
-            .frame(
-                maxWidth: (store.courseLanguageId == "german" && usePlayfulPath) ? 1160 : GoldenGateMetrics.editorialMaxWidth,
-                alignment: .leading
-            )
-            .frame(maxWidth: .infinity)
         }
         .sheet(isPresented: $showProfileSheet) {
             LearnerProfileSheetView(store: store)
