@@ -12,6 +12,8 @@ public struct RootNavigationView: View {
     @Environment(\.appFontScale) private var fontScale
     @State private var showVoiceStudioSheet: Bool = false
     @State private var showDisplaySettingsSheet: Bool = false
+    @State private var showProfileSheet: Bool = false
+    @State private var showLeagueSheet: Bool = false
     @Namespace private var sidebarSelectionNamespace
 
     #if os(iOS)
@@ -96,6 +98,14 @@ public struct RootNavigationView: View {
         .sheet(isPresented: $showDisplaySettingsSheet) {
             DisplaySettingsSheetView(store: store)
         }
+        .sheet(isPresented: $showProfileSheet) {
+            LearnerProfileSheetView(store: store)
+                .applyAppFontScale(store)
+        }
+        .sheet(isPresented: $showLeagueSheet) {
+            LeagueLeaderboardNativeView(store: store)
+                .applyAppFontScale(store)
+        }
         .task {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -145,6 +155,37 @@ public struct RootNavigationView: View {
                 }
 
                 Section("Tools") {
+                    Button {
+                        showProfileSheet = true
+                    } label: {
+                        HStack {
+                            PlayAvatarCrestView(avatarId: store.playProfile.avatarId, size: 18)
+                            Text(store.displayLearnerName)
+                                .scaledFont(.footnote)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("Profile")
+                                .scaledFont(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showLeagueSheet = true
+                    } label: {
+                        HStack {
+                            Label("\(store.playProfile.leagueTier.displayName) League", systemImage: "trophy.fill")
+                                .scaledFont(.footnote)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("#\(store.currentLeagueRank)")
+                                .scaledFont(.caption2, design: .monospaced, monospacedDigit: true)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
                     Button {
                         showAISettingsSheet = true
                     } label: {

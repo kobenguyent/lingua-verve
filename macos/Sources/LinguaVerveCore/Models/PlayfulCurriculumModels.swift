@@ -1,0 +1,886 @@
+import Foundation
+
+// MARK: - Playful Learning Domain Models (Spec 004: German A1–C2 · 72 Topics / 432 Lessons)
+
+public enum PlayLessonKind: String, Codable, Sendable, CaseIterable, Hashable {
+    case audioCloze      // Node 1: Listen & Tap
+    case sentenceBuilder // Node 2: 3D Word-Bank Tiles + Scholar Owl Speech Bubble
+    case storyEpisode    // Node 3: Branching DACH Dialogue
+    case bonusChest      // Node 4: +50 XP Milestone Treasure Chest
+    case vocabBlitz      // Node 5: 60s Tap-to-Match Speed Pairs
+    case bossQuest       // Node 6: 3-Objective Roleplay Checkpoint
+
+    public var displayLabel: String {
+        switch self {
+        case .audioCloze: return "Listen & Tap"
+        case .sentenceBuilder: return "Sentence Builder"
+        case .storyEpisode: return "Story Episode"
+        case .bonusChest: return "Bonus Chest"
+        case .vocabBlitz: return "60s Vocab Blitz"
+        case .bossQuest: return "Boss Quest"
+        }
+    }
+}
+
+public enum PlayAvatarID: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
+    case owl
+    case bridge
+    case crown
+    case fox
+    case compass
+    case feather
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .owl: return "Scholar Owl"
+        case .bridge: return "Golden Gate"
+        case .crown: return "Kaiser Crown"
+        case .fox: return "Alpine Fox"
+        case .compass: return "Polyglot Star"
+        case .feather: return "Poet Quill"
+        }
+    }
+}
+
+public enum LeagueTier: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
+    case bronze
+    case silver
+    case gold
+    case sapphire
+    case diamond
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .bronze: return "Bronze"
+        case .silver: return "Silver"
+        case .gold: return "Gold"
+        case .sapphire: return "Sapphire"
+        case .diamond: return "Diamond"
+        }
+    }
+
+    public var nextTier: LeagueTier? {
+        switch self {
+        case .bronze: return .silver
+        case .silver: return .gold
+        case .gold: return .sapphire
+        case .sapphire: return .diamond
+        case .diamond: return nil
+        }
+    }
+
+    /// Minimum cumulative Lifetime XP required to attain this rank.
+    public var minTotalXP: Int {
+        switch self {
+        case .bronze:   return 0
+        case .silver:   return 500
+        case .gold:     return 1_500
+        case .sapphire: return 3_500
+        case .diamond:  return 7_000
+        }
+    }
+
+    public var thresholdBadgeLabel: String {
+        switch self {
+        case .bronze:   return "0+ XP"
+        case .silver:   return "500+ XP"
+        case .gold:     return "1.5k+ XP"
+        case .sapphire: return "3.5k+ XP"
+        case .diamond:  return "7k+ XP"
+        }
+    }
+
+    /// Resolves the authoritative rank tier for a cumulative Lifetime XP amount.
+    public static func tier(forTotalXP totalXP: Int) -> LeagueTier {
+        let xp = max(0, totalXP)
+        if xp >= LeagueTier.diamond.minTotalXP { return .diamond }
+        if xp >= LeagueTier.sapphire.minTotalXP { return .sapphire }
+        if xp >= LeagueTier.gold.minTotalXP { return .gold }
+        if xp >= LeagueTier.silver.minTotalXP { return .silver }
+        return .bronze
+    }
+
+    /// Computes full division (`III -> II -> I`), progress fraction, and XP remaining to next rank.
+    public static func rankProgress(forTotalXP rawXP: Int) -> RankProgressSnapshot {
+        let xp = max(0, rawXP)
+        let current = tier(forTotalXP: xp)
+        let floorXP = current.minTotalXP
+
+        guard let next = current.nextTier else {
+            let apexLevel = 1 + max(0, xp - floorXP) / 1_000
+            let withinApex = (xp - floorXP) % 1_000
+            return RankProgressSnapshot(
+                tier: .diamond,
+                divisionTitle: "Diamond · Apex Lv.\(apexLevel)",
+                totalXP: xp,
+                tierFloorXP: floorXP,
+                nextTier: nil,
+                nextTierXP: floorXP + apexLevel * 1_000,
+                xpToNextTier: 1_000 - withinApex,
+                progressFraction: Double(withinApex) / 1_000.0
+            )
+        }
+
+        let span = max(1, next.minTotalXP - floorXP)
+        let gainedInTier = max(0, xp - floorXP)
+        let fraction = min(1.0, Double(gainedInTier) / Double(span))
+        let division: String
+        if fraction >= (2.0 / 3.0) {
+            division = "I"
+        } else if fraction >= (1.0 / 3.0) {
+            division = "II"
+        } else {
+            division = "III"
+        }
+
+        return RankProgressSnapshot(
+            tier: current,
+            divisionTitle: "\(current.displayName) \(division)",
+            totalXP: xp,
+            tierFloorXP: floorXP,
+            nextTier: next,
+            nextTierXP: next.minTotalXP,
+            xpToNextTier: max(0, next.minTotalXP - xp),
+            progressFraction: fraction
+        )
+    }
+}
+
+public struct RankProgressSnapshot: Equatable, Sendable {
+    public let tier: LeagueTier
+    public let divisionTitle: String
+    public let totalXP: Int
+    public let tierFloorXP: Int
+    public let nextTier: LeagueTier?
+    public let nextTierXP: Int
+    public let xpToNextTier: Int
+    public let progressFraction: Double
+}
+
+public enum TopicAccentTone: String, Codable, Sendable, CaseIterable, Hashable {
+    case emerald
+    case teal
+    case sky
+    case royal
+    case gold
+    case rose
+}
+
+// MARK: - Guidebook & Exercise Content
+
+public struct GuidebookPhrase: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let german: String
+    public let english: String
+    public let grammarNote: String
+
+    public init(id: String? = nil, german: String, english: String, grammarNote: String) {
+        self.id = id ?? german
+        self.german = german
+        self.english = english
+        self.grammarNote = grammarNote
+    }
+}
+
+public struct TopicGuidebook: Codable, Equatable, Sendable, Hashable {
+    public let conceptHeading: String
+    public let plainExplanation: String
+    public let highlightedTerms: [String]
+    public let patternHeaders: [String]
+    public let patternRows: [[String]]
+    public let trapWrong: String
+    public let trapRight: String
+    public let trapReason: String
+    public let pronunciationTip: String
+    public let phrases: [GuidebookPhrase]
+
+    public init(
+        conceptHeading: String,
+        plainExplanation: String,
+        highlightedTerms: [String] = [],
+        patternHeaders: [String],
+        patternRows: [[String]],
+        trapWrong: String,
+        trapRight: String,
+        trapReason: String,
+        pronunciationTip: String,
+        phrases: [GuidebookPhrase]
+    ) {
+        self.conceptHeading = conceptHeading
+        self.plainExplanation = plainExplanation
+        self.highlightedTerms = highlightedTerms
+        self.patternHeaders = patternHeaders
+        self.patternRows = patternRows
+        self.trapWrong = trapWrong
+        self.trapRight = trapRight
+        self.trapReason = trapReason
+        self.pronunciationTip = pronunciationTip
+        self.phrases = phrases
+    }
+}
+
+public struct PlayLessonNode: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let code: String
+    public let title: String
+    public let subtitle: String
+    public let kind: PlayLessonKind
+
+    public init(id: String, code: String, title: String, subtitle: String, kind: PlayLessonKind) {
+        self.id = id
+        self.code = code
+        self.title = title
+        self.subtitle = subtitle
+        self.kind = kind
+    }
+}
+
+public struct SentenceBuilderExercise: Codable, Equatable, Sendable, Hashable {
+    public let promptEnglish: String
+    public let grammarTip: String
+    public let targetTokens: [String]
+    public let distractors: [String]
+    public let spokenGerman: String
+    public let focusWordIndex: Int
+    public let wordGlosses: [String: String]
+
+    public init(
+        promptEnglish: String,
+        grammarTip: String,
+        targetTokens: [String],
+        distractors: [String],
+        spokenGerman: String,
+        focusWordIndex: Int = 1,
+        wordGlosses: [String: String] = [:]
+    ) {
+        self.promptEnglish = promptEnglish
+        self.grammarTip = grammarTip
+        self.targetTokens = targetTokens
+        self.distractors = distractors
+        self.spokenGerman = spokenGerman
+        self.focusWordIndex = focusWordIndex
+        self.wordGlosses = wordGlosses
+    }
+}
+
+public struct MatchBlitzPair: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let german: String
+    public let english: String
+
+    public init(id: String? = nil, german: String, english: String) {
+        self.id = id ?? "\(german)|\(english)"
+        self.german = german
+        self.english = english
+    }
+}
+
+public struct AudioClozeExercise: Codable, Equatable, Sendable, Hashable {
+    public let spokenGerman: String
+    public let translation: String
+    /// Use `nil` entries to mark blank interactive slots.
+    public let tokens: [String?]
+    public let answers: [String]
+    public let options: [String]
+
+    public init(
+        spokenGerman: String,
+        translation: String,
+        tokens: [String?],
+        answers: [String],
+        options: [String]
+    ) {
+        self.spokenGerman = spokenGerman
+        self.translation = translation
+        self.tokens = tokens
+        self.answers = answers
+        self.options = options
+    }
+}
+
+public struct StoryChoiceOption: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let text: String
+    public let isCorrect: Bool
+    public let feedback: String
+
+    public init(id: String? = nil, text: String, isCorrect: Bool, feedback: String) {
+        self.id = id ?? text
+        self.text = text
+        self.isCorrect = isCorrect
+        self.feedback = feedback
+    }
+}
+
+public struct StoryStep: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let speaker: String?
+    public let isLearner: Bool
+    public let line: String?
+    public let gloss: String?
+    public let choicePrompt: String?
+    public let options: [StoryChoiceOption]
+
+    public init(
+        id: String,
+        speaker: String? = nil,
+        isLearner: Bool = false,
+        line: String? = nil,
+        gloss: String? = nil,
+        choicePrompt: String? = nil,
+        options: [StoryChoiceOption] = []
+    ) {
+        self.id = id
+        self.speaker = speaker
+        self.isLearner = isLearner
+        self.line = line
+        self.gloss = gloss
+        self.choicePrompt = choicePrompt
+        self.options = options
+    }
+}
+
+public struct StoryEpisodeExercise: Codable, Equatable, Sendable, Hashable {
+    public let title: String
+    public let locationTag: String
+    public let steps: [StoryStep]
+
+    public init(title: String, locationTag: String, steps: [StoryStep]) {
+        self.title = title
+        self.locationTag = locationTag
+        self.steps = steps
+    }
+}
+
+public struct BossQuestObjective: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let label: String
+    public let keywords: [String]
+
+    public init(id: String, label: String, keywords: [String]) {
+        self.id = id
+        self.label = label
+        self.keywords = keywords
+    }
+
+    public func isSatisfied(by response: String) -> Bool {
+        let lower = response.lowercased()
+        return keywords.contains { kw in
+            !kw.isEmpty && lower.contains(kw.lowercased())
+        }
+    }
+}
+
+public struct BossQuestExercise: Codable, Equatable, Sendable, Hashable {
+    public let title: String
+    public let scenario: String
+    public let openingLine: String
+    public let objectives: [BossQuestObjective]
+    public let tacticChips: [String]
+    public let replies: [String]
+
+    public init(
+        title: String,
+        scenario: String,
+        openingLine: String,
+        objectives: [BossQuestObjective],
+        tacticChips: [String],
+        replies: [String]
+    ) {
+        self.title = title
+        self.scenario = scenario
+        self.openingLine = openingLine
+        self.objectives = objectives
+        self.tacticChips = tacticChips
+        self.replies = replies
+    }
+}
+
+public struct PlayTopicUnit: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let level: CEFRLevel
+    public let subStage: String
+    public let topicNumber: Int
+    public let title: String
+    public let englishTitle: String
+    public let accentTone: TopicAccentTone
+    public let guidebook: TopicGuidebook
+    public let lessons: [PlayLessonNode]
+    public let builder: SentenceBuilderExercise
+    public let matchPairs: [MatchBlitzPair]
+    public let cloze: AudioClozeExercise
+    public let story: StoryEpisodeExercise
+    public let bossQuest: BossQuestExercise
+
+    public init(
+        id: String,
+        level: CEFRLevel,
+        subStage: String,
+        topicNumber: Int,
+        title: String,
+        englishTitle: String,
+        accentTone: TopicAccentTone,
+        guidebook: TopicGuidebook,
+        lessons: [PlayLessonNode],
+        builder: SentenceBuilderExercise,
+        matchPairs: [MatchBlitzPair],
+        cloze: AudioClozeExercise,
+        story: StoryEpisodeExercise,
+        bossQuest: BossQuestExercise
+    ) {
+        self.id = id
+        self.level = level
+        self.subStage = subStage
+        self.topicNumber = topicNumber
+        self.title = title
+        self.englishTitle = englishTitle
+        self.accentTone = accentTone
+        self.guidebook = guidebook
+        self.lessons = lessons
+        self.builder = builder
+        self.matchPairs = matchPairs
+        self.cloze = cloze
+        self.story = story
+        self.bossQuest = bossQuest
+    }
+}
+
+// MARK: - Persistent Play Profile, Daily Quests & Zero-Login Weekly League
+
+public struct DailyQuestProgress: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public var title: String
+    public var progress: Int
+    public var goal: Int
+    public var rewardXP: Int
+    public var isCompleted: Bool
+
+    public init(id: String, title: String, progress: Int = 0, goal: Int, rewardXP: Int, isCompleted: Bool = false) {
+        self.id = id
+        self.title = title
+        self.progress = progress
+        self.goal = goal
+        self.rewardXP = rewardXP
+        self.isCompleted = isCompleted
+    }
+
+    public static func defaultQuests() -> [DailyQuestProgress] {
+        [
+            DailyQuestProgress(id: "q_builder", title: "Complete 1 Sentence Builder", goal: 1, rewardXP: 25),
+            DailyQuestProgress(id: "q_match", title: "Match 3+ pairs in Vocab Blitz", goal: 3, rewardXP: 30),
+            DailyQuestProgress(id: "q_story", title: "Finish a Story Episode or Boss Quest", goal: 1, rewardXP: 40)
+        ]
+    }
+}
+
+public struct LeagueRival: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public var name: String
+    public var avatarId: PlayAvatarID
+    public var weeklyXP: Int
+    public var cityTag: String
+
+    public init(id: String, name: String, avatarId: PlayAvatarID, weeklyXP: Int, cityTag: String) {
+        self.id = id
+        self.name = name
+        self.avatarId = avatarId
+        self.weeklyXP = weeklyXP
+        self.cityTag = cityTag
+    }
+
+    public static func defaultCohort() -> [LeagueRival] {
+        [
+            LeagueRival(id: "r1", name: "Markus Weber", avatarId: .crown, weeklyXP: 115, cityTag: "Berlin · A2"),
+            LeagueRival(id: "r2", name: "Clara Laurent", avatarId: .feather, weeklyXP: 90, cityTag: "Zürich · A1"),
+            LeagueRival(id: "r3", name: "Kenji Sato", avatarId: .compass, weeklyXP: 65, cityTag: "Tokyo · A1"),
+            LeagueRival(id: "r4", name: "Sofia Rossi", avatarId: .fox, weeklyXP: 45, cityTag: "Milan · A1"),
+            LeagueRival(id: "r5", name: "Jonas Lindqvist", avatarId: .bridge, weeklyXP: 30, cityTag: "Stockholm · A1"),
+            LeagueRival(id: "r6", name: "Elena Morales", avatarId: .owl, weeklyXP: 15, cityTag: "Madrid · A1")
+        ]
+    }
+}
+
+public struct LeagueStandingRow: Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let rank: Int
+    public let name: String
+    public let avatarId: PlayAvatarID
+    public let weeklyXP: Int
+    public let tag: String
+    public let isCurrentUser: Bool
+
+    public init(
+        id: String,
+        rank: Int,
+        name: String,
+        avatarId: PlayAvatarID,
+        weeklyXP: Int,
+        tag: String,
+        isCurrentUser: Bool
+    ) {
+        self.id = id
+        self.rank = rank
+        self.name = name
+        self.avatarId = avatarId
+        self.weeklyXP = weeklyXP
+        self.tag = tag
+        self.isCurrentUser = isCurrentUser
+    }
+}
+
+public struct PlayProfileState: Codable, Equatable, Sendable {
+    public var avatarId: PlayAvatarID
+    public var dailyXPGoal: Int
+    public var dailyXPEarned: Int
+    public var lastPlayDateISO: String?
+    public var weeklyXP: Int
+    public var totalXP: Int
+    public var currentStreak: Int
+    public var hearts: Int
+    public var completedLessonIds: [String]
+    public var claimedChestTopicIds: [String]
+    public var unlockedLevelRawValues: [String]
+    public var unlockedTopicIds: [String]
+    public var dailyQuests: [DailyQuestProgress]
+    public var leagueTier: LeagueTier
+    public var leagueRivals: [LeagueRival]
+    public var soundEffectsEnabled: Bool
+    public var cloudLearnerId: String
+    public var cloudWriteToken: String
+    public var cloudRoomCode: String
+    public var cloudSyncEnabled: Bool
+
+    public static func generateWriteToken() -> String {
+        "\(UUID().uuidString)\(UUID().uuidString)"
+            .replacingOccurrences(of: "-", with: "")
+            .lowercased()
+    }
+
+    public init(
+        avatarId: PlayAvatarID = .owl,
+        dailyXPGoal: Int = 50,
+        dailyXPEarned: Int = 0,
+        lastPlayDateISO: String? = nil,
+        weeklyXP: Int = 0,
+        totalXP: Int = 0,
+        currentStreak: Int = 0,
+        hearts: Int = 5,
+        completedLessonIds: [String] = [],
+        claimedChestTopicIds: [String] = [],
+        unlockedLevelRawValues: [String] = [CEFRLevel.A1.rawValue],
+        unlockedTopicIds: [String] = [],
+        dailyQuests: [DailyQuestProgress] = DailyQuestProgress.defaultQuests(),
+        leagueTier: LeagueTier = .bronze,
+        leagueRivals: [LeagueRival] = LeagueRival.defaultCohort(),
+        soundEffectsEnabled: Bool = true,
+        cloudLearnerId: String = UUID().uuidString.lowercased(),
+        cloudWriteToken: String = PlayProfileState.generateWriteToken(),
+        cloudRoomCode: String = "global",
+        cloudSyncEnabled: Bool = true
+    ) {
+        self.avatarId = avatarId
+        self.dailyXPGoal = dailyXPGoal
+        self.dailyXPEarned = dailyXPEarned
+        self.lastPlayDateISO = lastPlayDateISO
+        self.weeklyXP = weeklyXP
+        self.totalXP = totalXP
+        self.currentStreak = currentStreak
+        self.hearts = hearts
+        self.completedLessonIds = completedLessonIds
+        self.claimedChestTopicIds = claimedChestTopicIds
+        self.unlockedLevelRawValues = unlockedLevelRawValues
+        self.unlockedTopicIds = unlockedTopicIds
+        self.dailyQuests = dailyQuests
+        self.leagueTier = leagueTier
+        self.leagueRivals = leagueRivals
+        self.soundEffectsEnabled = soundEffectsEnabled
+        self.cloudLearnerId = cloudLearnerId
+        self.cloudWriteToken = cloudWriteToken
+        self.cloudRoomCode = cloudRoomCode
+        self.cloudSyncEnabled = cloudSyncEnabled
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case avatarId, dailyXPGoal, dailyXPEarned, lastPlayDateISO
+        case weeklyXP, totalXP, currentStreak, hearts
+        case completedLessonIds, claimedChestTopicIds
+        case unlockedLevelRawValues, unlockedTopicIds
+        case dailyQuests, leagueTier, leagueRivals, soundEffectsEnabled
+        case cloudLearnerId, cloudWriteToken, cloudRoomCode, cloudSyncEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.avatarId = try c.decodeIfPresent(PlayAvatarID.self, forKey: .avatarId) ?? .owl
+        self.dailyXPGoal = try c.decodeIfPresent(Int.self, forKey: .dailyXPGoal) ?? 50
+        self.dailyXPEarned = try c.decodeIfPresent(Int.self, forKey: .dailyXPEarned) ?? 0
+        self.lastPlayDateISO = try c.decodeIfPresent(String.self, forKey: .lastPlayDateISO)
+        self.weeklyXP = try c.decodeIfPresent(Int.self, forKey: .weeklyXP) ?? 0
+        self.totalXP = try c.decodeIfPresent(Int.self, forKey: .totalXP) ?? 0
+        self.currentStreak = try c.decodeIfPresent(Int.self, forKey: .currentStreak) ?? 0
+        self.hearts = try c.decodeIfPresent(Int.self, forKey: .hearts) ?? 5
+        self.completedLessonIds = try c.decodeIfPresent([String].self, forKey: .completedLessonIds) ?? []
+        self.claimedChestTopicIds = try c.decodeIfPresent([String].self, forKey: .claimedChestTopicIds) ?? []
+        self.unlockedLevelRawValues = try c.decodeIfPresent([String].self, forKey: .unlockedLevelRawValues) ?? [CEFRLevel.A1.rawValue]
+        self.unlockedTopicIds = try c.decodeIfPresent([String].self, forKey: .unlockedTopicIds) ?? []
+        self.dailyQuests = try c.decodeIfPresent([DailyQuestProgress].self, forKey: .dailyQuests) ?? DailyQuestProgress.defaultQuests()
+        self.leagueTier = try c.decodeIfPresent(LeagueTier.self, forKey: .leagueTier) ?? .bronze
+        self.leagueRivals = try c.decodeIfPresent([LeagueRival].self, forKey: .leagueRivals) ?? LeagueRival.defaultCohort()
+        self.soundEffectsEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEffectsEnabled) ?? true
+        self.cloudLearnerId = try c.decodeIfPresent(String.self, forKey: .cloudLearnerId) ?? UUID().uuidString.lowercased()
+        self.cloudWriteToken = try c.decodeIfPresent(String.self, forKey: .cloudWriteToken) ?? PlayProfileState.generateWriteToken()
+        self.cloudRoomCode = try c.decodeIfPresent(String.self, forKey: .cloudRoomCode) ?? "global"
+        self.cloudSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .cloudSyncEnabled) ?? true
+    }
+}
+
+// MARK: - Placement & Jump-Ahead Checkpoint Test Models
+
+public enum PlayJumpTestTarget: Identifiable, Hashable, Sendable {
+    case level(CEFRLevel)
+    case topic(PlayTopicUnit)
+
+    public var id: String {
+        switch self {
+        case .level(let level): return "jump-level-\(level.rawValue)"
+        case .topic(let topic): return "jump-topic-\(topic.id)"
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .level(let level): return "Jump to CEFR \(level.rawValue)"
+        case .topic(let topic): return "Jump to Topic \(topic.topicNumber): \(topic.title)"
+        }
+    }
+
+    public var badgeLabel: String {
+        switch self {
+        case .level: return "CEFR PLACEMENT TEST"
+        case .topic: return "TOPIC CHECKPOINT TEST"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .level(let level):
+            return "Pass this standardized placement check to unlock \(level.rawValue) directly."
+        case .topic(let topic):
+            return "Prove mastery of prior \(topic.level.rawValue) concepts to unlock \(topic.subStage) Topic \(topic.topicNumber)."
+        }
+    }
+
+    public var passingScoreRatio: Double { 0.8 }
+    public var maxMistakesAllowed: Int { 2 }
+    public var rewardXP: Int {
+        switch self {
+        case .level: return 80
+        case .topic: return 40
+        }
+    }
+}
+
+public enum PlayJumpQuestionKind: String, Codable, Sendable, Hashable {
+    case vocabChoice
+    case listeningChoice
+    case dialogueContext
+    case wordOrder
+}
+
+public struct PlayJumpTestQuestion: Identifiable, Equatable, Sendable, Hashable {
+    public let id: String
+    public let kind: PlayJumpQuestionKind
+    public let sourceTopicLabel: String
+    public let prompt: String
+    public let spokenGerman: String?
+    public let options: [String]
+    public let correctOption: String
+    public let targetTokens: [String]
+    public let explanation: String
+
+    public init(
+        id: String,
+        kind: PlayJumpQuestionKind,
+        sourceTopicLabel: String,
+        prompt: String,
+        spokenGerman: String? = nil,
+        options: [String] = [],
+        correctOption: String = "",
+        targetTokens: [String] = [],
+        explanation: String
+    ) {
+        self.id = id
+        self.kind = kind
+        self.sourceTopicLabel = sourceTopicLabel
+        self.prompt = prompt
+        self.spokenGerman = spokenGerman
+        self.options = options
+        self.correctOption = correctOption
+        self.targetTokens = targetTokens
+        self.explanation = explanation
+    }
+}
+
+public enum PlayJumpTestGenerator {
+    /// Synthesizes a standardized 5-question (topic) or 6-question (level) placement test
+    /// directly from the GermanPlayCatalog prerequisite topics.
+    public static func questions(for target: PlayJumpTestTarget) -> [PlayJumpTestQuestion] {
+        let sourceTopics: [PlayTopicUnit]
+        let desiredCount: Int
+
+        switch target {
+        case .level(let level):
+            let levels = CEFRLevel.allCases
+            let idx = levels.firstIndex(of: level) ?? 1
+            let prereqLevel = levels[max(0, idx - 1)]
+            let prereqTopics = GermanPlayCatalog.topics(for: prereqLevel)
+            // Sample evenly across the prerequisite level (early, mid, late topics)
+            let sampleIndices = [1, 3, 5, 7, 9, 11].filter { $0 < prereqTopics.count }
+            sourceTopics = sampleIndices.map { prereqTopics[$0] }
+            desiredCount = 6
+
+        case .topic(let topic):
+            let sameLevel = GermanPlayCatalog.topics(for: topic.level)
+            let priorTopics = sameLevel.filter { $0.topicNumber < topic.topicNumber }
+            if priorTopics.isEmpty {
+                sourceTopics = [topic]
+            } else {
+                // Pick up to 5 evenly spaced prior topics + immediate predecessor
+                let strideStep = max(1, priorTopics.count / 5)
+                var picked: [PlayTopicUnit] = []
+                for i in stride(from: 0, to: priorTopics.count, by: strideStep) {
+                    picked.append(priorTopics[i])
+                }
+                if let last = priorTopics.last, picked.last?.id != last.id {
+                    picked.append(last)
+                }
+                sourceTopics = Array(picked.suffix(5))
+            }
+            desiredCount = 5
+        }
+
+        guard !sourceTopics.isEmpty else { return [] }
+        let kindCycle: [PlayJumpQuestionKind] = [
+            .vocabChoice,
+            .listeningChoice,
+            .dialogueContext,
+            .wordOrder,
+            .vocabChoice,
+            .listeningChoice
+        ]
+
+        var generated: [PlayJumpTestQuestion] = []
+        for i in 0..<desiredCount {
+            let topic = sourceTopics[i % sourceTopics.count]
+            let kind = kindCycle[i % kindCycle.count]
+            generated.append(makeQuestion(kind: kind, topic: topic, index: i))
+        }
+        return generated
+    }
+
+    private static func makeQuestion(
+        kind: PlayJumpQuestionKind,
+        topic: PlayTopicUnit,
+        index: Int
+    ) -> PlayJumpTestQuestion {
+        let label = "\(topic.subStage) · Topic \(topic.topicNumber)"
+        switch kind {
+        case .vocabChoice:
+            let pairs = topic.matchPairs
+            let targetPair = pairs[index % max(1, pairs.count)]
+            var choices = [targetPair.english]
+            for pair in pairs where pair.english != targetPair.english && choices.count < 4 {
+                choices.append(pair.english)
+            }
+            choices = deterministicOrder(choices, seed: index + topic.topicNumber)
+            return PlayJumpTestQuestion(
+                id: "q-\(index)-\(topic.id)-vocab",
+                kind: .vocabChoice,
+                sourceTopicLabel: label,
+                prompt: "What does \"\(targetPair.german)\" mean?",
+                spokenGerman: targetPair.german,
+                options: choices,
+                correctOption: targetPair.english,
+                explanation: "\(targetPair.german) = \(targetPair.english). \(topic.guidebook.conceptHeading)"
+            )
+
+        case .listeningChoice:
+            let answer = topic.cloze.answers.first ?? topic.cloze.options.first ?? ""
+            var choices = [answer]
+            for opt in topic.cloze.options where opt != answer && choices.count < 4 {
+                choices.append(opt)
+            }
+            choices = deterministicOrder(choices, seed: index * 3 + topic.topicNumber)
+            let masked = topic.cloze.spokenGerman.replacingOccurrences(of: answer, with: "_____")
+            return PlayJumpTestQuestion(
+                id: "q-\(index)-\(topic.id)-listen",
+                kind: .listeningChoice,
+                sourceTopicLabel: label,
+                prompt: "Listen and pick the missing German word:\n\"\(masked)\"",
+                spokenGerman: topic.cloze.spokenGerman,
+                options: choices,
+                correctOption: answer,
+                explanation: "\"\(topic.cloze.spokenGerman)\" (\(topic.cloze.translation))"
+            )
+
+        case .dialogueContext:
+            if let choiceStep = topic.story.steps.first(where: { !$0.options.isEmpty }),
+               let correct = choiceStep.options.first(where: \.isCorrect) {
+                let choices = deterministicOrder(choiceStep.options.map(\.text), seed: index * 5 + topic.topicNumber)
+                return PlayJumpTestQuestion(
+                    id: "q-\(index)-\(topic.id)-dialogue",
+                    kind: .dialogueContext,
+                    sourceTopicLabel: label,
+                    prompt: choiceStep.choicePrompt ?? "Choose the most natural German response:",
+                    spokenGerman: correct.text,
+                    options: choices,
+                    correctOption: correct.text,
+                    explanation: correct.feedback
+                )
+            }
+            // Fallback to trap check if no story step exists
+            let choices = deterministicOrder([topic.guidebook.trapRight, topic.guidebook.trapWrong], seed: index)
+            return PlayJumpTestQuestion(
+                id: "q-\(index)-\(topic.id)-trap",
+                kind: .dialogueContext,
+                sourceTopicLabel: label,
+                prompt: "Which German sentence is grammatically accurate?",
+                spokenGerman: topic.guidebook.trapRight,
+                options: choices,
+                correctOption: topic.guidebook.trapRight,
+                explanation: topic.guidebook.trapReason
+            )
+
+        case .wordOrder:
+            let pool = deterministicOrder(
+                topic.builder.targetTokens + Array(topic.builder.distractors.prefix(1)),
+                seed: index * 7 + topic.topicNumber
+            )
+            return PlayJumpTestQuestion(
+                id: "q-\(index)-\(topic.id)-order",
+                kind: .wordOrder,
+                sourceTopicLabel: label,
+                prompt: "Assemble in German: \"\(topic.builder.promptEnglish)\"",
+                spokenGerman: topic.builder.spokenGerman,
+                options: pool,
+                correctOption: topic.builder.targetTokens.joined(separator: " "),
+                targetTokens: topic.builder.targetTokens,
+                explanation: topic.builder.grammarTip
+            )
+        }
+    }
+
+    private static func deterministicOrder(_ items: [String], seed: Int) -> [String] {
+        guard items.count > 1 else { return items }
+        var result = items
+        for i in stride(from: result.count - 1, through: 1, by: -1) {
+            let j = abs(seed * 31 + i * 17) % (i + 1)
+            result.swapAt(i, j)
+        }
+        return result
+    }
+}

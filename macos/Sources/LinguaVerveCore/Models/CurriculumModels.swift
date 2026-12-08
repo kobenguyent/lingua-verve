@@ -1895,10 +1895,11 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
     public var studyDays: [String]
     public var unitProgress: [String: UnitStudyProgress]
     public var latestReadinessReport: ExamHistoryReadinessReport?
+    public var playProfile: PlayProfileState
 
     enum CodingKeys: String, CodingKey {
         case version, learnerName, completedModuleIds, enrolledCourseIds, preTestHistory, examHistory
-        case aiSessionHistory, activityLog, studyDays, unitProgress, latestReadinessReport
+        case aiSessionHistory, activityLog, studyDays, unitProgress, latestReadinessReport, playProfile
     }
 
     public init(
@@ -1912,7 +1913,8 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         activityLog: [StudyActivityEntry] = [],
         studyDays: [String] = [],
         unitProgress: [String: UnitStudyProgress] = [:],
-        latestReadinessReport: ExamHistoryReadinessReport? = nil
+        latestReadinessReport: ExamHistoryReadinessReport? = nil,
+        playProfile: PlayProfileState = PlayProfileState()
     ) {
         self.version = version
         self.learnerName = learnerName
@@ -1925,6 +1927,7 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         self.studyDays = studyDays
         self.unitProgress = unitProgress
         self.latestReadinessReport = latestReadinessReport
+        self.playProfile = playProfile
     }
 
     public init(from decoder: Decoder) throws {
@@ -1941,6 +1944,7 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         self.studyDays = try c.decodeIfPresent([String].self, forKey: .studyDays) ?? []
         self.unitProgress = try c.decodeIfPresent([String: UnitStudyProgress].self, forKey: .unitProgress) ?? [:]
         self.latestReadinessReport = try c.decodeIfPresent(ExamHistoryReadinessReport.self, forKey: .latestReadinessReport)
+        self.playProfile = try c.decodeIfPresent(PlayProfileState.self, forKey: .playProfile) ?? PlayProfileState()
     }
 }
 

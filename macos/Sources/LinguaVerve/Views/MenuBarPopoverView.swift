@@ -31,6 +31,26 @@ public struct MenuBarPopoverView: View {
 
             Divider()
 
+            HStack(spacing: 10) {
+                HStack(spacing: 4) {
+                    AnimatedStreakFlameEmblem(size: 13)
+                    Text("\(max(store.studyStreak(), store.playProfile.currentStreak))d")
+                        .scaledFont(size: 12, weight: .bold, design: .monospaced)
+                        .monospacedDigit()
+                }
+                Text("·").foregroundStyle(.secondary)
+                Text("\(store.playProfile.dailyXPEarned)/\(store.playProfile.dailyXPGoal) XP")
+                    .scaledFont(size: 12, weight: .semibold, design: .monospaced)
+                    .monospacedDigit()
+                Spacer()
+                Text("#\(store.currentLeagueRank) \(store.playProfile.leagueTier.displayName)")
+                    .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
+
             if mode == 0 {
                 let tip = currentTip ?? store.randomTip()
                 if let tip {

@@ -84,6 +84,16 @@ public final class CurriculumStore {
     public var isUpdateBannerDismissed: Bool = false
     public var updateDownloadState: UpdateDownloadState = .idle
 
+    // Live Cloudflare D1 Cloud Sync & Real-Player League State
+    public var cloudSyncStatus: CloudSyncStatus = .idle
+    public var cloudLeagueStandings: [LeagueStandingRow] = []
+    public var isUsingCloudLeague: Bool = false
+    @ObservationIgnored private var pendingLessonAttempts: [CloudLessonAttemptPayload] = []
+    @ObservationIgnored private var pendingExamAttempts: [CloudExamAttemptPayload] = []
+    @ObservationIgnored private var pendingSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var isCloudSyncInFlight: Bool = false
+    @ObservationIgnored private var needsFollowUpCloudSync: Bool = false
+
     private var cachedReleaseETag: String?
     private let updateService: any UpdateServiceProtocol
     private let terminateAppHandler: @MainActor () -> Void
@@ -633,6 +643,17 @@ public final class CurriculumStore {
             )
         )
         persistLearnerState()
+        pendingExamAttempts.append(
+            CloudExamAttemptPayload(
+                attemptId: attempt.id,
+                languageId: attempt.languageId,
+                cefrLevel: attempt.level.rawValue,
+                overallScore: attempt.overallScore,
+                passed: attempt.passed,
+                createdAt: attempt.timestamp
+            )
+        )
+        scheduleCloudSync()
     }
 
     public func deleteExamAttempt(id: String) {
@@ -697,6 +718,490 @@ public final class CurriculumStore {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         learnerState.learnerName = trimmed.isEmpty ? nil : trimmed
         persistLearnerState()
+    }
+
+    // MARK: - Playful Learning, Profile Settings & Zero-Login Weekly League (Spec 004)
+
+    public var displayLearnerName: String {
+        if let name = learnerState.learnerName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return name
+        }
+        return "Learner"
+    }
+
+    public var playProfile: PlayProfileState {
+        learnerState.playProfile
+    }
+
+    public func isPlayLessonCompleted(_ lessonId: String) -> Bool {
+        learnerState.playProfile.completedLessonIds.contains(lessonId)
+    }
+
+    public func isTopicChestClaimed(_ topicId: String) -> Bool {
+        learnerState.playProfile.claimedChestTopicIds.contains(topicId)
+    }
+
+    public func playableLessons(in topic: PlayTopicUnit) -> [PlayLessonNode] {
+        topic.lessons.filter { $0.kind != .bonusChest }
+    }
+
+    public func completedPlayableLessonCount(in topic: PlayTopicUnit) -> Int {
+        playableLessons(in: topic).filter { isPlayLessonCompleted($0.id) }.count
+    }
+
+    public func isPlayTopicCompleted(_ topic: PlayTopicUnit) -> Bool {
+        let required = playableLessons(in: topic)
+        return !required.isEmpty && required.allSatisfy { isPlayLessonCompleted($0.id) }
+    }
+
+    public func isPlayLevelUnlocked(_ level: CEFRLevel) -> Bool {
+        if level == .A1 { return true }
+        let levels = CEFRLevel.allCases
+        guard let targetIdx = levels.firstIndex(of: level) else { return false }
+
+        // Unlocked directly or because a higher level was unlocked
+        for idx in targetIdx..<levels.count {
+            if learnerState.playProfile.unlockedLevelRawValues.contains(levels[idx].rawValue) {
+                return true
+            }
+        }
+
+        // Naturally unlocked by completing the final topic of the previous level
+        let prevLevel = levels[targetIdx - 1]
+        if let prevLastTopic = GermanPlayCatalog.topics(for: prevLevel).last,
+           isPlayTopicCompleted(prevLastTopic) {
+            return true
+        }
+        return false
+    }
+
+    public func isPlayTopicUnlocked(_ topic: PlayTopicUnit) -> Bool {
+        guard isPlayLevelUnlocked(topic.level) else { return false }
+        if topic.topicNumber <= 1 { return true }
+
+        let levelTopics = GermanPlayCatalog.topics(for: topic.level)
+        // Directly unlocked or any later topic in the same level was unlocked via jump test
+        if levelTopics.contains(where: {
+            $0.topicNumber >= topic.topicNumber &&
+            learnerState.playProfile.unlockedTopicIds.contains($0.id)
+        }) {
+            return true
+        }
+
+        // Naturally unlocked by completing the previous topic in the same level
+        if let prev = levelTopics.first(where: { $0.topicNumber == topic.topicNumber - 1 }),
+           isPlayTopicCompleted(prev) {
+            return true
+        }
+        return false
+    }
+
+    public func isPlayLessonUnlocked(_ lesson: PlayLessonNode, in topic: PlayTopicUnit) -> Bool {
+        guard isPlayTopicUnlocked(topic) else { return false }
+        if isPlayLessonCompleted(lesson.id) { return true }
+        guard let idx = topic.lessons.firstIndex(where: { $0.id == lesson.id }) else { return false }
+        return topic.lessons.prefix(idx).allSatisfy { prior in
+            prior.kind == .bonusChest || isPlayLessonCompleted(prior.id)
+        }
+    }
+
+    /// Returns the recommended focus topic number for a CEFR level (highest unlocked incomplete topic).
+    public func activePlayTopicNumber(for level: CEFRLevel) -> Int {
+        let topics = GermanPlayCatalog.topics(for: level)
+        guard isPlayLevelUnlocked(level) else { return 1 }
+        if let latestUnlockedIncomplete = topics.last(where: { isPlayTopicUnlocked($0) && !isPlayTopicCompleted($0) }) {
+            return latestUnlockedIncomplete.topicNumber
+        }
+        return topics.last(where: { isPlayTopicUnlocked($0) })?.topicNumber ?? 1
+    }
+
+    @discardableResult
+    public func unlockPlayLevelViaPlacement(_ level: CEFRLevel, today: Date = Date()) -> Int {
+        let levels = CEFRLevel.allCases
+        if let targetIdx = levels.firstIndex(of: level) {
+            for idx in 0...targetIdx {
+                let raw = levels[idx].rawValue
+                if !learnerState.playProfile.unlockedLevelRawValues.contains(raw) {
+                    learnerState.playProfile.unlockedLevelRawValues.append(raw)
+                }
+            }
+        }
+        courseLevel = level
+        return awardPlayXP(PlayJumpTestTarget.level(level).rewardXP, comboMultiplier: 1, today: today)
+    }
+
+    @discardableResult
+    public func unlockPlayTopicViaJumpTest(_ topic: PlayTopicUnit, today: Date = Date()) -> Int {
+        let levels = CEFRLevel.allCases
+        if let targetIdx = levels.firstIndex(of: topic.level) {
+            for idx in 0...targetIdx {
+                let raw = levels[idx].rawValue
+                if !learnerState.playProfile.unlockedLevelRawValues.contains(raw) {
+                    learnerState.playProfile.unlockedLevelRawValues.append(raw)
+                }
+            }
+        }
+        let levelTopics = GermanPlayCatalog.topics(for: topic.level)
+        for t in levelTopics where t.topicNumber <= topic.topicNumber {
+            if !learnerState.playProfile.unlockedTopicIds.contains(t.id) {
+                learnerState.playProfile.unlockedTopicIds.append(t.id)
+            }
+        }
+        return awardPlayXP(PlayJumpTestTarget.topic(topic).rewardXP, comboMultiplier: 1, today: today)
+    }
+
+    public func updatePlayProfile(
+        name: String,
+        avatarId: PlayAvatarID,
+        dailyXPGoal: Int,
+        soundEffectsEnabled: Bool,
+        roomCode: String? = nil,
+        cloudSyncEnabled: Bool? = nil
+    ) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        learnerState.learnerName = trimmed.isEmpty ? nil : trimmed
+        learnerState.playProfile.avatarId = avatarId
+        learnerState.playProfile.dailyXPGoal = max(20, min(200, dailyXPGoal))
+        learnerState.playProfile.soundEffectsEnabled = soundEffectsEnabled
+        if let roomCode {
+            learnerState.playProfile.cloudRoomCode = CloudSyncService.sanitizeRoomCode(roomCode)
+        }
+        if let cloudSyncEnabled {
+            learnerState.playProfile.cloudSyncEnabled = cloudSyncEnabled
+            if !cloudSyncEnabled {
+                isUsingCloudLeague = false
+                cloudSyncStatus = .idle
+            }
+        }
+        persistLearnerState()
+        scheduleCloudSync()
+    }
+
+    @discardableResult
+    public func awardPlayXP(_ baseXP: Int, comboMultiplier: Int = 1, today: Date = Date()) -> Int {
+        guard baseXP > 0 else { return 0 }
+        let clampedCombo = max(1, min(4, comboMultiplier))
+        let gained = baseXP * clampedCombo
+        let todayISO = Self.todayKey(from: today)
+
+        if learnerState.playProfile.lastPlayDateISO != todayISO {
+            learnerState.playProfile.dailyXPEarned = 0
+            learnerState.playProfile.dailyQuests = DailyQuestProgress.defaultQuests()
+            learnerState.playProfile.lastPlayDateISO = todayISO
+        }
+
+        learnerState.playProfile.dailyXPEarned += gained
+        learnerState.playProfile.weeklyXP += gained
+        learnerState.playProfile.totalXP += gained
+        learnerState.playProfile.leagueTier = LeagueTier.tier(forTotalXP: learnerState.playProfile.totalXP)
+        touchStudyDay()
+        learnerState.playProfile.currentStreak = max(1, studyStreak(referenceDate: today))
+        persistLearnerState()
+        scheduleCloudSync()
+        return gained
+    }
+
+    @discardableResult
+    public func completePlayLesson(
+        lessonId: String,
+        kind: PlayLessonKind,
+        baseXP: Int = 20,
+        comboMultiplier: Int = 1,
+        today: Date = Date()
+    ) -> Int {
+        if !learnerState.playProfile.completedLessonIds.contains(lessonId) {
+            learnerState.playProfile.completedLessonIds.append(lessonId)
+        }
+        let gained = awardPlayXP(baseXP, comboMultiplier: comboMultiplier, today: today)
+        let topicId = lessonId.components(separatedBy: "-l").first ?? lessonId
+        pendingLessonAttempts.append(
+            CloudLessonAttemptPayload(
+                topicId: topicId,
+                lessonId: lessonId,
+                kind: kind.rawValue,
+                xpEarned: gained
+            )
+        )
+        switch kind {
+        case .sentenceBuilder, .audioCloze:
+            advanceDailyQuest(questId: "q_builder", by: 1)
+        case .vocabBlitz:
+            advanceDailyQuest(questId: "q_match", by: 3)
+        case .storyEpisode, .bossQuest:
+            advanceDailyQuest(questId: "q_story", by: 1)
+        case .bonusChest:
+            break
+        }
+        scheduleCloudSync()
+        return gained
+    }
+
+    @discardableResult
+    public func claimTopicChest(topicId: String, today: Date = Date()) -> Int {
+        guard !learnerState.playProfile.claimedChestTopicIds.contains(topicId) else {
+            return 0
+        }
+        learnerState.playProfile.claimedChestTopicIds.append(topicId)
+        pendingLessonAttempts.append(
+            CloudLessonAttemptPayload(
+                topicId: topicId,
+                lessonId: "\(topicId)-chest",
+                kind: PlayLessonKind.bonusChest.rawValue,
+                xpEarned: 50
+            )
+        )
+        return awardPlayXP(50, comboMultiplier: 1, today: today)
+    }
+
+    public func advanceDailyQuest(questId: String, by delta: Int = 1) {
+        guard delta > 0,
+              let idx = learnerState.playProfile.dailyQuests.firstIndex(where: { $0.id == questId }),
+              !learnerState.playProfile.dailyQuests[idx].isCompleted else {
+            return
+        }
+        var quest = learnerState.playProfile.dailyQuests[idx]
+        quest.progress = min(quest.goal, quest.progress + delta)
+        if quest.progress >= quest.goal {
+            quest.isCompleted = true
+            learnerState.playProfile.dailyXPEarned += quest.rewardXP
+            learnerState.playProfile.weeklyXP += quest.rewardXP
+            learnerState.playProfile.totalXP += quest.rewardXP
+            learnerState.playProfile.leagueTier = LeagueTier.tier(forTotalXP: learnerState.playProfile.totalXP)
+        }
+        learnerState.playProfile.dailyQuests[idx] = quest
+        persistLearnerState()
+        scheduleCloudSync()
+    }
+
+    public func deductPlayHeart() {
+        learnerState.playProfile.hearts = max(1, learnerState.playProfile.hearts - 1)
+        persistLearnerState()
+    }
+
+    public func refillPlayHearts() {
+        learnerState.playProfile.hearts = 5
+        persistLearnerState()
+    }
+
+    /// Resets Play Path XP, streak, hearts, completed lessons, chests, quests, and level/topic unlocks to fresh defaults.
+    public func resetPlayProgress() {
+        let keptAvatar = learnerState.playProfile.avatarId
+        let keptGoal = learnerState.playProfile.dailyXPGoal
+        let keptSound = learnerState.playProfile.soundEffectsEnabled
+        let keptLearnerId = learnerState.playProfile.cloudLearnerId
+        let keptToken = learnerState.playProfile.cloudWriteToken
+        let keptRoom = learnerState.playProfile.cloudRoomCode
+        let keptSync = learnerState.playProfile.cloudSyncEnabled
+        learnerState.playProfile = PlayProfileState(
+            avatarId: keptAvatar,
+            dailyXPGoal: keptGoal,
+            soundEffectsEnabled: keptSound,
+            cloudLearnerId: keptLearnerId,
+            cloudWriteToken: keptToken,
+            cloudRoomCode: keptRoom,
+            cloudSyncEnabled: keptSync
+        )
+        learnerState.studyDays = []
+        courseLevel = .A1
+        persistLearnerState()
+        scheduleCloudSync()
+    }
+
+    // MARK: - Live Cloudflare D1 Sync & Real-Player League
+
+    public func scheduleCloudSync(debounceMs: UInt64 = 250) {
+        guard !persistSynchronously, learnerState.playProfile.cloudSyncEnabled else { return }
+        pendingSyncTask?.cancel()
+        pendingSyncTask = Task { @MainActor in
+            if debounceMs > 0 {
+                try? await Task.sleep(nanoseconds: debounceMs * 1_000_000)
+                if Task.isCancelled { return }
+            }
+            await self.syncAndRefreshCloudLeague()
+        }
+    }
+
+    @MainActor
+    public func syncAndRefreshCloudLeague() async {
+        guard learnerState.playProfile.cloudSyncEnabled else {
+            isUsingCloudLeague = false
+            cloudSyncStatus = .idle
+            return
+        }
+        if isCloudSyncInFlight {
+            needsFollowUpCloudSync = true
+            return
+        }
+        isCloudSyncInFlight = true
+        defer {
+            isCloudSyncInFlight = false
+            if needsFollowUpCloudSync {
+                needsFollowUpCloudSync = false
+                scheduleCloudSync(debounceMs: 250)
+            }
+        }
+
+        cloudSyncStatus = .syncing
+        let profile = learnerState.playProfile
+        let room = CloudSyncService.sanitizeRoomCode(profile.cloudRoomCode)
+        let lessonBatch = Array(pendingLessonAttempts.prefix(25))
+        let examBatch = Array(pendingExamAttempts.prefix(10))
+
+        let payload = CloudSyncRequestPayload(
+            learnerId: profile.cloudLearnerId,
+            displayName: displayLearnerName,
+            avatarId: profile.avatarId.rawValue,
+            cefrLevel: courseLevel.rawValue,
+            roomCode: room,
+            weekKey: CloudSyncService.isoWeekKey(),
+            weeklyXP: profile.weeklyXP,
+            totalXP: profile.totalXP,
+            currentStreak: max(studyStreak(), profile.currentStreak),
+            leagueTier: profile.leagueTier.rawValue,
+            completedLessonsCount: profile.completedLessonIds.count,
+            lessonAttempts: lessonBatch,
+            examAttempts: examBatch
+        )
+
+        do {
+            try await CloudSyncService.shared.syncProfile(payload: payload, writeToken: profile.cloudWriteToken)
+            if !lessonBatch.isEmpty {
+                pendingLessonAttempts.removeFirst(min(lessonBatch.count, pendingLessonAttempts.count))
+            }
+            if !examBatch.isEmpty {
+                pendingExamAttempts.removeFirst(min(examBatch.count, pendingExamAttempts.count))
+            }
+            let league = try await CloudSyncService.shared.fetchLeague(roomCode: room)
+            let mapped = league.standings.enumerated().map { idx, entry in
+                let rankSnap = LeagueTier.rankProgress(forTotalXP: entry.totalXP)
+                return LeagueStandingRow(
+                    id: entry.learnerId,
+                    rank: idx + 1,
+                    name: entry.displayName,
+                    avatarId: PlayAvatarID(rawValue: entry.avatarId) ?? .owl,
+                    weeklyXP: entry.totalXP,
+                    tag: "\(rankSnap.divisionTitle) · Deutsch \(entry.cefrLevel)",
+                    isCurrentUser: entry.learnerId == profile.cloudLearnerId
+                )
+            }
+            cloudLeagueStandings = mapped
+            isUsingCloudLeague = true
+            cloudSyncStatus = .live(Date())
+        } catch {
+            cloudSyncStatus = .offline(error.localizedDescription)
+        }
+    }
+
+    public var currentRankProgress: RankProgressSnapshot {
+        LeagueTier.rankProgress(forTotalXP: learnerState.playProfile.totalXP)
+    }
+
+    public func sortedLeagueStandings() -> [LeagueStandingRow] {
+        let myRank = currentRankProgress
+        // Real players only when connected to Cloudflare D1 (ranked by Lifetime Total XP)
+        if isUsingCloudLeague && !cloudLeagueStandings.isEmpty {
+            let myId = learnerState.playProfile.cloudLearnerId
+            var rows: [(id: String, name: String, avatar: PlayAvatarID, xp: Int, tag: String, isUser: Bool)] =
+                cloudLeagueStandings.map { row in
+                    if row.id == myId {
+                        return (
+                            id: myId,
+                            name: displayLearnerName,
+                            avatar: learnerState.playProfile.avatarId,
+                            xp: learnerState.playProfile.totalXP,
+                            tag: "\(myRank.divisionTitle) · Deutsch \(courseLevel.rawValue)",
+                            isUser: true
+                        )
+                    }
+                    return (row.id, row.name, row.avatarId, row.weeklyXP, row.tag, false)
+                }
+
+            if !rows.contains(where: \.isUser) {
+                rows.append((
+                    id: myId,
+                    name: displayLearnerName,
+                    avatar: learnerState.playProfile.avatarId,
+                    xp: learnerState.playProfile.totalXP,
+                    tag: "\(myRank.divisionTitle) · Deutsch \(courseLevel.rawValue)",
+                    isUser: true
+                ))
+            }
+
+            rows.sort { lhs, rhs in
+                if lhs.xp != rhs.xp { return lhs.xp > rhs.xp }
+                if lhs.isUser != rhs.isUser { return lhs.isUser }
+                return lhs.name < rhs.name
+            }
+
+            return rows.enumerated().map { idx, item in
+                LeagueStandingRow(
+                    id: item.id,
+                    rank: idx + 1,
+                    name: item.name,
+                    avatarId: item.avatar,
+                    weeklyXP: item.xp,
+                    tag: item.tag,
+                    isCurrentUser: item.isUser
+                )
+            }
+        }
+
+        // Offline fallback cohort when disconnected from D1
+        var rows: [(id: String, name: String, avatar: PlayAvatarID, xp: Int, tag: String, isUser: Bool)] =
+            learnerState.playProfile.leagueRivals.map {
+                let r = LeagueTier.rankProgress(forTotalXP: $0.weeklyXP)
+                return ($0.id, $0.name, $0.avatarId, $0.weeklyXP, "\(r.divisionTitle) · \($0.cityTag)", false)
+            }
+        rows.append((
+            id: "current-user",
+            name: displayLearnerName,
+            avatar: learnerState.playProfile.avatarId,
+            xp: learnerState.playProfile.totalXP,
+            tag: "\(myRank.divisionTitle) · Deutsch \(courseLevel.rawValue)",
+            isUser: true
+        ))
+        rows.sort { lhs, rhs in
+            if lhs.xp != rhs.xp { return lhs.xp > rhs.xp }
+            if lhs.isUser != rhs.isUser { return lhs.isUser }
+            return lhs.name < rhs.name
+        }
+        return rows.enumerated().map { idx, item in
+            LeagueStandingRow(
+                id: item.id,
+                rank: idx + 1,
+                name: item.name,
+                avatarId: item.avatar,
+                weeklyXP: item.xp,
+                tag: item.tag,
+                isCurrentUser: item.isUser
+            )
+        }
+    }
+
+    public var currentLeagueRank: Int {
+        sortedLeagueStandings().first(where: \.isCurrentUser)?.rank ?? 1
+    }
+
+    public var rivalPasscode: String {
+        let cleaned = displayLearnerName
+            .unicodeScalars
+            .filter { CharacterSet.alphanumerics.contains($0) }
+            .map(String.init)
+            .joined()
+            .prefix(8)
+            .uppercased()
+        let slug = cleaned.isEmpty ? "LEARNER" : String(cleaned)
+        return "LV-\(slug)-\(courseLevel.rawValue)-\(learnerState.playProfile.weeklyXP)XP"
+    }
+
+    @discardableResult
+    public func simulateLeagueCohortTick() -> String? {
+        guard !learnerState.playProfile.leagueRivals.isEmpty else { return nil }
+        let idx = Int.random(in: 0..<learnerState.playProfile.leagueRivals.count)
+        learnerState.playProfile.leagueRivals[idx].weeklyXP += 15
+        let name = learnerState.playProfile.leagueRivals[idx].name
+        persistLearnerState()
+        return name
     }
 
     public var passedExamHistory: [ExamAttemptRecord] {

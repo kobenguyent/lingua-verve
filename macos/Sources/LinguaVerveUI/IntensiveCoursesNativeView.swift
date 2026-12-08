@@ -35,6 +35,9 @@ public struct IntensiveCoursesNativeView: View {
     @State private var showAllReferences: Bool = false
     @State private var activePlayingPhrase: String? = nil
     @State private var waveResetTask: Task<Void, Never>? = nil
+    @State private var usePlayfulPath: Bool = true
+    @State private var showProfileSheet: Bool = false
+    @State private var showLeagueSheet: Bool = false
 
     public init(store: CurriculumStore) {
         self.store = store
@@ -132,34 +135,69 @@ public struct IntensiveCoursesNativeView: View {
         zeroToHero: (done: Int, total: Int, percent: Int)
     ) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                masteryRail(courses: courses, zeroToHero: zeroToHero)
+            VStack(alignment: .leading, spacing: 20) {
+                if store.courseLanguageId == "german" {
+                    PlayStudyCommandBar(
+                        usePlayfulPath: $usePlayfulPath,
+                        streak: max(store.studyStreak(), store.playProfile.currentStreak),
+                        totalXP: store.playProfile.totalXP,
+                        hearts: store.playProfile.hearts,
+                        leagueRank: store.currentLeagueRank,
+                        rankProgress: store.currentRankProgress,
+                        avatarId: store.playProfile.avatarId,
+                        learnerName: store.displayLearnerName,
+                        onOpenLeague: { showLeagueSheet = true },
+                        onOpenProfile: { showProfileSheet = true }
+                    )
+                }
 
-                GoldenGateSectionHairline()
+                if store.courseLanguageId == "german" && usePlayfulPath {
+                    PlayfulPathNativeView(
+                        store: store,
+                        showEmbeddedHud: false,
+                        onOpenProfile: { showProfileSheet = true },
+                        onOpenLeague: { showLeagueSheet = true }
+                    )
+                } else {
+                    masteryRail(courses: courses, zeroToHero: zeroToHero)
 
-                if let course = currentCourse {
-                    heroHeader(for: course)
-                        .animation(GoldenGateMetrics.contentFade, value: course.id)
+                    GoldenGateSectionHairline()
 
-                    sectionNavigationBar(for: course)
+                    if let course = currentCourse {
+                        heroHeader(for: course)
+                            .animation(GoldenGateMetrics.contentFade, value: course.id)
 
-                    Group {
-                        switch activeTab {
-                        case .syllabus:
-                            syllabusChapterList(for: course)
-                        case .blueprint:
-                            examBlueprintSection(for: course)
-                        case .phrases:
-                            audioPhrasesDeck(for: course)
+                        sectionNavigationBar(for: course)
+
+                        Group {
+                            switch activeTab {
+                            case .syllabus:
+                                syllabusChapterList(for: course)
+                            case .blueprint:
+                                examBlueprintSection(for: course)
+                            case .phrases:
+                                audioPhrasesDeck(for: course)
+                            }
                         }
+                        .animation(GoldenGateMetrics.contentFade, value: activeTab)
                     }
-                    .animation(GoldenGateMetrics.contentFade, value: activeTab)
                 }
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 24)
             .padding(.vertical, 24)
-            .frame(maxWidth: GoldenGateMetrics.editorialMaxWidth, alignment: .leading)
+            .frame(
+                maxWidth: (store.courseLanguageId == "german" && usePlayfulPath) ? 1160 : GoldenGateMetrics.editorialMaxWidth,
+                alignment: .leading
+            )
             .frame(maxWidth: .infinity)
+        }
+        .sheet(isPresented: $showProfileSheet) {
+            LearnerProfileSheetView(store: store)
+                .applyAppFontScale(store)
+        }
+        .sheet(isPresented: $showLeagueSheet) {
+            LeagueLeaderboardNativeView(store: store)
+                .applyAppFontScale(store)
         }
     }
 
