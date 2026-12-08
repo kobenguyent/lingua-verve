@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lingua-verve-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "lingua-verve-db",
+      "database_id": "331dd957-5788-4f80-9fb1-fc13d822255f",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
