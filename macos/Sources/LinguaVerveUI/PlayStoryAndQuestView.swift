@@ -2,6 +2,7 @@ import SwiftUI
 import LinguaVerveCore
 
 /// Interactive DACH Story Episodes & 3-Objective Boss Roleplay Quests (Spec 004).
+/// Styled with the unified Apple Glass Monolith stage matching PlayMiniGameView.
 public struct PlayStoryAndQuestView: View {
     @Bindable var store: CurriculumStore
     public let topic: PlayTopicUnit
@@ -10,6 +11,7 @@ public struct PlayStoryAndQuestView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Story state
     private struct RenderedBubble: Identifiable {
@@ -22,7 +24,9 @@ public struct PlayStoryAndQuestView: View {
     @State private var storyCursor: Int = 0
     @State private var storyBubbles: [RenderedBubble] = []
     @State private var storyWrongHint: String? = nil
+    @State private var storyWrongOptionId: String? = nil
     @State private var storyDone: Bool = false
+    @State private var earnedXP: Int = 0
 
     // Boss Quest state
     private struct QuestMessage: Identifiable {
@@ -33,8 +37,10 @@ public struct PlayStoryAndQuestView: View {
     @State private var questMessages: [QuestMessage] = []
     @State private var questTurn: Int = 0
     @State private var metObjectiveIds: Set<String> = []
+    @State private var usedTacticChips: Set<String> = []
     @State private var questInput: String = ""
     @State private var questRewarded: Bool = false
+    @FocusState private var isComposerFocused: Bool
 
     public init(
         store: CurriculumStore,
@@ -48,146 +54,588 @@ public struct PlayStoryAndQuestView: View {
         self.onEarnedXP = onEarnedXP
     }
 
+    private var isStory: Bool {
+        lesson.kind == .storyEpisode
+    }
+
+    private var stageAccentColor: Color {
+        isStory
+            ? PlayPalette.readableAmber(for: colorScheme)
+            : PlayPalette.readableAmber(for: colorScheme)
+    }
+
+    private var baseXP: Int {
+        isStory ? 25 : 35
+    }
+
+    private var stageProgress: Double {
+        if isStory {
+            if storyDone { return 1.0 }
+            let total = max(1, topic.story.steps.count)
+            return max(0.10, min(0.92, Double(storyCursor) / Double(total)))
+        } else {
+            if questRewarded { return 1.0 }
+            let total = max(1, topic.bossQuest.objectives.count)
+            return max(0.10, Double(metObjectiveIds.count) / Double(total))
+        }
+    }
+
+    private var isCompleted: Bool {
+        isStory ? storyDone : questRewarded
+    }
+
     public var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if lesson.kind == .storyEpisode {
-                        storyView
-                    } else {
-                        bossQuestView
+        ZStack {
+            celestialStageBackdrop
+
+            VStack(spacing: 0) {
+                minimalTopBar
+
+                GeometryReader { geo in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 10)
+
+                            monolithCard
+                                .frame(maxWidth: 920)
+                                .padding(.horizontal, 36)
+
+                            Spacer(minLength: 18)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
                     }
                 }
-                .padding(28)
-                .frame(maxWidth: 780, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                        .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
-                }
+
+                minimalBottomFooter
             }
         }
         .onAppear {
-            if lesson.kind == .storyEpisode {
+            if isStory {
                 resetStory()
             } else {
                 resetQuest()
             }
         }
+        .focusable()
+        .onKeyPress { press in
+            store.recordLearningInteraction()
+            return handleKeyboardShortcut(press)
+        }
         .trackLearningSession(store: store, activity: .playPath, languageId: "german", cefrLevel: topic.level)
         .playAdaptiveLessonSheetFrame()
     }
 
-    // MARK: - Interactive Story Episode
+    // MARK: - Keyboard Shortcuts
 
-    private var storyView: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(topic.subStage) · \(topic.story.locationTag.uppercased()) STORY")
-                    .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
-                    .foregroundStyle(PlayPalette.readableAmber(for: colorScheme))
-                Text(topic.story.title)
-                    .scaledFont(size: 22, weight: .bold, design: .rounded)
+    private func handleKeyboardShortcut(_ press: KeyPress) -> KeyPress.Result {
+        if press.key == .escape {
+            dismiss()
+            return .handled
+        }
+        guard isStory else {
+            if press.key == .return && questRewarded && !isComposerFocused {
+                dismiss()
+                return .handled
             }
+            return .ignored
+        }
 
-            VStack(spacing: 12) {
-                ForEach(storyBubbles) { bubble in
-                    HStack {
-                        if bubble.isLearner { Spacer(minLength: 40) }
-                        VStack(alignment: bubble.isLearner ? .trailing : .leading, spacing: 4) {
-                            Text(bubble.speaker)
-                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
-                                .foregroundStyle(.secondary)
-                            HStack(alignment: .top, spacing: 10) {
-                                if !bubble.isLearner {
-                                    FancyAudioOrbButton(text: bubble.line, showLabel: false, includeSlowButton: false)
-                                }
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(bubble.line)
-                                        .scaledFont(size: 15, weight: .semibold, design: .rounded)
-                                    Text(bubble.gloss)
-                                        .scaledFont(size: 12.5, weight: .regular, design: .rounded)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(13)
-                            .background(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(bubble.isLearner ? PlayPalette.readableSky(for: colorScheme).opacity(0.15) : Color.primary.opacity(0.05))
+        if storyDone && press.key == .return {
+            dismiss()
+            return .handled
+        }
+
+        if !storyDone,
+           storyCursor < topic.story.steps.count,
+           let number = Int(press.characters),
+           number >= 1 {
+            let options = topic.story.steps[storyCursor].options
+            let idx = number - 1
+            if idx < options.count {
+                selectStoryOption(options[idx])
+                return .handled
+            }
+        }
+        return .ignored
+    }
+
+    // MARK: - Celestial Ambient Backdrop (Unified with PlayMiniGameView)
+
+    private var celestialStageBackdrop: some View {
+        let isDark = colorScheme == .dark
+        return ZStack {
+            (isDark ? Color(red: 0.08, green: 0.09, blue: 0.115) : platformBackgroundColor)
+
+            RadialGradient(
+                colors: [
+                    stageAccentColor.opacity(isDark ? 0.11 : 0.07),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.5, y: 0.16),
+                startRadius: 20,
+                endRadius: 520
+            )
+
+            RadialGradient(
+                colors: [
+                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.055 : 0.03),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.5, y: 0.88),
+                startRadius: 20,
+                endRadius: 420
+            )
+
+            Canvas { ctx, size in
+                let step: CGFloat = 28
+                let dotColor = Color.primary.opacity(isDark ? 0.055 : 0.045)
+                var y: CGFloat = 14
+                while y < size.height {
+                    var x: CGFloat = 14
+                    while x < size.width {
+                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(dotColor))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private var platformBackgroundColor: Color {
+        #if os(macOS)
+        Color(nsColor: .windowBackgroundColor)
+        #else
+        Color(uiColor: .systemGroupedBackground)
+        #endif
+    }
+
+    // MARK: - Minimal Top Chrome
+
+    private var minimalTopBar: some View {
+        let amber = PlayPalette.readableAmber(for: colorScheme)
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        let isDark = colorScheme == .dark
+
+        return HStack(spacing: 16) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Circle()
+                            .fill(Color.primary.opacity(isDark ? 0.05 : 0.06))
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+                    )
+                    .contentShape(Circle())
+                    .silkyHover(cornerRadius: 999, glowColor: .secondary, hoverScale: 1.07, showSheen: false)
+            }
+            .silkyTactile(pressedScale: 0.92)
+            .help("Close lesson (Esc)")
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.09))
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    isStory ? amber : PlayPalette.primaryColor(for: .sky),
+                                    PlayPalette.primaryColor(for: .emerald)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
                             )
+                        )
+                        .frame(width: max(16, geo.size.width * stageProgress))
+                        .shadow(color: (isCompleted ? emerald : amber).opacity(0.35), radius: 6, y: 0)
+                        .animation(.spring(response: 0.45, dampingFraction: 0.86), value: stageProgress)
+                }
+            }
+            .frame(height: 8)
+
+            // +XP Pill
+            Text("+\(earnedXP > 0 ? earnedXP : baseXP) XP")
+                .scaledFont(size: 12, weight: .bold, design: .monospaced)
+                .monospacedDigit()
+                .foregroundStyle(isCompleted ? emerald : amber)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5.5)
+                .background(
+                    Capsule()
+                        .fill((isCompleted ? emerald : amber).opacity(0.12))
+                        .overlay(Capsule().strokeBorder((isCompleted ? emerald : amber).opacity(0.28), lineWidth: 1))
+                )
+
+            // Status Pill (Goals or Story Steps)
+            HStack(spacing: 5) {
+                Image(systemName: isStory ? "book.closed.fill" : "flag.checkered")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(isCompleted ? emerald : amber)
+                if isStory {
+                    Text(storyDone ? "Done" : "\(min(storyCursor + 1, max(1, topic.story.steps.count)))/\(max(1, topic.story.steps.count))")
+                        .scaledFont(size: 12.5, weight: .bold, design: .monospaced)
+                        .monospacedDigit()
+                        .foregroundStyle(isCompleted ? emerald : .primary)
+                } else {
+                    Text("\(metObjectiveIds.count)/\(topic.bossQuest.objectives.count) Goals")
+                        .scaledFont(size: 12.5, weight: .bold, design: .monospaced)
+                        .monospacedDigit()
+                        .foregroundStyle(isCompleted ? emerald : .primary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5.5)
+            .background(
+                Capsule()
+                    .fill(Color.primary.opacity(isDark ? 0.055 : 0.05))
+                    .overlay(Capsule().strokeBorder((isCompleted ? emerald : Color.primary).opacity(isCompleted ? 0.30 : 0.10), lineWidth: 1))
+            )
+        }
+        .frame(maxWidth: 920)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 36)
+        .padding(.top, 22)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: - Apple Glass Monolith Container
+
+    private var monolithCard: some View {
+        let isDark = colorScheme == .dark
+
+        return VStack(spacing: 0) {
+            if isStory {
+                storyMonolithContent
+            } else {
+                bossQuestMonolithContent
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: isDark
+                            ? [Color.white.opacity(0.052), Color.white.opacity(0.018)]
+                            : [Color.white.opacity(0.92), Color.white.opacity(0.78)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.primary.opacity(isDark ? 0.14 : 0.10),
+                            Color.primary.opacity(isDark ? 0.06 : 0.05)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.44 : 0.10), radius: 34, y: 18)
+    }
+
+    private var fadeHairline: some View {
+        LinearGradient(
+            colors: [.clear, Color.primary.opacity(colorScheme == .dark ? 0.11 : 0.09), .clear],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        .frame(height: 1)
+    }
+
+    // MARK: - Interactive Story Episode (Apple Glass Monolith)
+
+    private var storyMonolithContent: some View {
+        let isDark = colorScheme == .dark
+        let amber = PlayPalette.readableAmber(for: colorScheme)
+        let sky = PlayPalette.readableSky(for: colorScheme)
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+
+        return VStack(spacing: 0) {
+            // Centered Scene Crown
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(amber)
+                        .frame(width: 5.5, height: 5.5)
+                        .shadow(color: amber.opacity(0.85), radius: 5)
+                    Text("\(topic.subStage)  ·  \(topic.story.locationTag.uppercased()) STORY")
+                        .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                        .tracking(1.3)
+                        .foregroundStyle(amber)
+                }
+
+                Text(topic.story.title)
+                    .scaledFont(size: 26, weight: .bold, design: .rounded)
+                    .multilineTextAlignment(.center)
+
+                Text("Listen to the dialogue and pick the most natural German response.")
+                    .scaledFont(size: 13.5, weight: .medium, design: .rounded)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 32)
+            .padding(.top, 26)
+            .padding(.bottom, 20)
+
+            fadeHairline
+
+            // Theatrical Dialogue Stream
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        ForEach(storyBubbles) { bubble in
+                            storyBubbleRow(bubble)
+                                .id(bubble.id)
+                                .transition(reduceMotion ? .opacity : .asymmetric(
+                                    insertion: .opacity.combined(with: .move(edge: .bottom)),
+                                    removal: .opacity
+                                ))
                         }
-                        if !bubble.isLearner { Spacer(minLength: 40) }
+                    }
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 24)
+                }
+                .frame(minHeight: 190, maxHeight: 340)
+                .onChange(of: storyBubbles.count) { _, _ in
+                    if let last = storyBubbles.last {
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                            proxy.scrollTo(last.id, anchor: .bottom)
+                        }
                     }
                 }
             }
 
-            if storyDone {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Episode Completed!")
-                            .scaledFont(size: 17, weight: .bold, design: .rounded)
-                            .foregroundStyle(PlayPalette.readableEmerald(for: colorScheme))
-                        Text("Natural DACH dialogue mastered by \(store.displayLearnerName).")
-                            .scaledFont(size: 13, weight: .medium, design: .rounded)
+            // Recessed Bottom Dock (Choices or Victory)
+            VStack(spacing: 14) {
+                if storyDone {
+                    victoryCard(
+                        title: "Episode Mastered!",
+                        subtitle: "Natural \(topic.story.locationTag) dialogue completed by \(store.displayLearnerName).",
+                        ctaLabel: "Continue",
+                        accent: emerald
+                    )
+                } else if storyCursor < topic.story.steps.count,
+                          let prompt = topic.story.steps[storyCursor].choicePrompt {
+                    let options = topic.story.steps[storyCursor].options
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(sky)
+                        Text(prompt)
+                            .scaledFont(size: 14, weight: .bold, design: .rounded)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text("KEYS 1–\(options.count)")
+                            .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                            .tracking(0.8)
                             .foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    Button("Finish") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(PlayPalette.primaryColor(for: .emerald))
-                }
-                .padding(14)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(PlayPalette.readableEmerald(for: colorScheme).opacity(0.12))
-                )
-            } else if storyCursor < topic.story.steps.count,
-                      let prompt = topic.story.steps[storyCursor].choicePrompt {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(prompt)
-                        .scaledFont(size: 13.5, weight: .bold, design: .rounded)
-                        .foregroundStyle(PlayPalette.readableSky(for: colorScheme))
 
-                    ForEach(topic.story.steps[storyCursor].options) { option in
-                        Button {
-                            if option.isCorrect {
-                                PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
-                                storyWrongHint = nil
-                                storyBubbles.append(RenderedBubble(
-                                    speaker: store.displayLearnerName,
-                                    isLearner: true,
-                                    line: option.text,
-                                    gloss: option.feedback
-                                ))
-                                storyCursor += 1
-                                advanceStory()
-                            } else {
-                                PlaySoundFXEngine.shared.play(.wrong, enabled: store.playProfile.soundEffectsEnabled)
-                                storyWrongHint = option.feedback
-                            }
-                        } label: {
-                            Text(option.text)
-                                .scaledFont(size: 14, weight: .semibold, design: .rounded)
-                                .foregroundStyle(.primary)
+                    VStack(spacing: 10) {
+                        ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                            let isWrongMarked = storyWrongOptionId == option.id
+                            Button {
+                                selectStoryOption(option)
+                            } label: {
+                                HStack(spacing: 14) {
+                                    Text("\(index + 1)")
+                                        .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
+                                        .foregroundStyle(isWrongMarked ? amber : .secondary)
+                                        .frame(width: 24, height: 24)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .fill(isWrongMarked ? amber.opacity(0.16) : Color.primary.opacity(isDark ? 0.08 : 0.06))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                        .strokeBorder(isWrongMarked ? amber.opacity(0.35) : Color.primary.opacity(0.10), lineWidth: 1)
+                                                )
+                                        )
+
+                                    Text(option.text)
+                                        .scaledFont(size: 15, weight: .semibold, design: .rounded)
+                                        .foregroundStyle(.primary)
+                                        .multilineTextAlignment(.leading)
+
+                                    Spacer(minLength: 8)
+
+                                    Image(systemName: isWrongMarked ? "exclamationmark.triangle.fill" : "arrow.turn.down.left")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(isWrongMarked ? amber : Color.secondary.opacity(0.55))
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 14)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(13)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                        .fill(Color.primary.opacity(0.05))
-                                        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(isWrongMarked ? amber.opacity(0.10) : Color.primary.opacity(isDark ? 0.045 : 0.04))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .strokeBorder(
+                                                    isWrongMarked ? amber.opacity(0.45) : Color.primary.opacity(isDark ? 0.11 : 0.10),
+                                                    lineWidth: 1
+                                                )
+                                        )
                                 )
+                                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .silkyHover(cornerRadius: 14, glowColor: isWrongMarked ? amber : sky, hoverScale: 1.008)
+                            }
+                            .silkyTactile(pressedScale: 0.985)
                         }
-                        .buttonStyle(.plain)
                     }
 
                     if let hint = storyWrongHint {
-                        Text(hint)
-                            .scaledFont(size: 13, weight: .semibold, design: .rounded)
-                            .foregroundStyle(PlayPalette.readableAmber(for: colorScheme))
+                        HStack(spacing: 10) {
+                            Image(systemName: "lightbulb.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(amber)
+                            Text(hint)
+                                .scaledFont(size: 13, weight: .medium, design: .rounded)
+                                .foregroundStyle(amber)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(amber.opacity(0.10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(amber.opacity(0.28), lineWidth: 1)
+                                )
+                        )
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
+            }
+            .padding(.horizontal, 32)
+            .padding(.vertical, 22)
+            .frame(maxWidth: .infinity)
+            .background(Color.black.opacity(isDark ? 0.22 : 0.03))
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color.primary.opacity(isDark ? 0.07 : 0.06))
+                    .frame(height: 1)
+            }
+        }
+    }
+
+    private func storyBubbleRow(_ bubble: RenderedBubble) -> some View {
+        let isDark = colorScheme == .dark
+        let sky = PlayPalette.readableSky(for: colorScheme)
+        let amber = PlayPalette.readableAmber(for: colorScheme)
+
+        return HStack(alignment: .top, spacing: 12) {
+            if bubble.isLearner {
+                Spacer(minLength: 60)
+            } else {
+                speakerAvatar(name: bubble.speaker, accent: amber)
+            }
+
+            VStack(alignment: bubble.isLearner ? .trailing : .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    if bubble.isLearner {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(PlayPalette.readableEmerald(for: colorScheme))
+                    }
+                    Text(bubble.speaker)
+                        .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(alignment: .center, spacing: 12) {
+                    if !bubble.isLearner {
+                        FancyAudioOrbButton(text: bubble.line, showLabel: false, includeSlowButton: false)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(bubble.line)
+                            .scaledFont(size: 15.5, weight: .semibold, design: .rounded)
+                            .foregroundStyle(.primary)
+                        if !bubble.gloss.isEmpty {
+                            Text(bubble.gloss)
+                                .scaledFont(size: 13, weight: .regular, design: .rounded)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(
+                            bubble.isLearner
+                                ? sky.opacity(isDark ? 0.16 : 0.12)
+                                : Color.primary.opacity(isDark ? 0.055 : 0.045)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(
+                                    bubble.isLearner
+                                        ? sky.opacity(0.32)
+                                        : Color.primary.opacity(isDark ? 0.10 : 0.08),
+                                    lineWidth: 1
+                                )
+                        )
+                )
+            }
+
+            if bubble.isLearner {
+                speakerAvatar(name: bubble.speaker, accent: sky)
+            } else {
+                Spacer(minLength: 60)
+            }
+        }
+    }
+
+    private func speakerAvatar(name: String, accent: Color) -> some View {
+        let initial = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+        return Text(initial.isEmpty ? "D" : initial)
+            .scaledFont(size: 13, weight: .bold, design: .rounded)
+            .foregroundStyle(accent)
+            .frame(width: 34, height: 34)
+            .background(
+                Circle()
+                    .fill(accent.opacity(0.14))
+                    .overlay(Circle().strokeBorder(accent.opacity(0.32), lineWidth: 1))
+            )
+            .padding(.top, 18)
+    }
+
+    private func selectStoryOption(_ option: StoryChoiceOption) {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            if option.isCorrect {
+                PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
+                storyWrongHint = nil
+                storyWrongOptionId = nil
+                storyBubbles.append(RenderedBubble(
+                    speaker: store.displayLearnerName,
+                    isLearner: true,
+                    line: option.text,
+                    gloss: option.feedback
+                ))
+                storyCursor += 1
+                advanceStory()
+            } else {
+                PlaySoundFXEngine.shared.play(.wrong, enabled: store.playProfile.soundEffectsEnabled)
+                storyWrongOptionId = option.id
+                storyWrongHint = option.feedback
             }
         }
     }
@@ -196,7 +644,9 @@ public struct PlayStoryAndQuestView: View {
         storyCursor = 0
         storyBubbles = []
         storyWrongHint = nil
+        storyWrongOptionId = nil
         storyDone = false
+        earnedXP = 0
         advanceStory()
     }
 
@@ -215,165 +665,489 @@ public struct PlayStoryAndQuestView: View {
         if storyCursor >= steps.count && !storyDone {
             storyDone = true
             let gained = store.completePlayLesson(lessonId: lesson.id, kind: .storyEpisode, baseXP: 25, comboMultiplier: 1)
+            earnedXP = gained
             onEarnedXP(gained)
         }
     }
 
-    // MARK: - 3-Objective Boss Roleplay Quest
+    // MARK: - 3-Objective Boss Roleplay Quest (Apple Glass Monolith)
 
-    private var bossQuestView: some View {
+    private var bossQuestMonolithContent: some View {
         let boss = topic.bossQuest
-        return VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(topic.subStage) · TOPIC \(topic.topicNumber) BOSS QUEST")
-                    .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
-                    .foregroundStyle(PlayPalette.readableAmber(for: colorScheme))
-                Text(boss.title)
-                    .scaledFont(size: 22, weight: .bold, design: .rounded)
-                Text(boss.scenario)
-                    .scaledFont(size: 13.5, weight: .regular, design: .rounded)
-                    .foregroundStyle(.secondary)
-            }
+        let isDark = colorScheme == .dark
+        let amber = PlayPalette.readableAmber(for: colorScheme)
+        let sky = PlayPalette.readableSky(for: colorScheme)
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
 
-            // Win Conditions Checklist
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Win Conditions")
-                        .scaledFont(size: 13.5, weight: .bold, design: .rounded)
-                    Spacer()
-                    Text("\(metObjectiveIds.count) / \(boss.objectives.count)")
-                        .scaledFont(size: 12.5, weight: .bold, design: .monospaced)
-                        .foregroundStyle(PlayPalette.readableEmerald(for: colorScheme))
-                }
-                ForEach(boss.objectives) { obj in
-                    let met = metObjectiveIds.contains(obj.id)
+        return VStack(spacing: 0) {
+            // Centered Boss Crown + 3-Goal Mission Strip
+            VStack(spacing: 16) {
+                VStack(spacing: 8) {
                     HStack(spacing: 8) {
-                        Image(systemName: met ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(met ? PlayPalette.readableEmerald(for: colorScheme) : .secondary)
-                        Text(obj.label)
-                            .scaledFont(size: 13, weight: met ? .bold : .medium, design: .rounded)
-                            .foregroundStyle(met ? .primary : .secondary)
+                        Circle()
+                            .fill(amber)
+                            .frame(width: 5.5, height: 5.5)
+                            .shadow(color: amber.opacity(0.85), radius: 5)
+                        Text("\(topic.subStage)  ·  TOPIC \(topic.topicNumber) BOSS QUEST")
+                            .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                            .tracking(1.3)
+                            .foregroundStyle(amber)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(met ? PlayPalette.readableEmerald(for: colorScheme).opacity(0.12) : Color.primary.opacity(0.04))
-                    )
-                }
-            }
 
-            // Live Chat Stream
-            VStack(spacing: 10) {
-                ForEach(questMessages) { msg in
-                    HStack {
-                        if msg.isUser { Spacer(minLength: 40) }
-                        HStack(spacing: 8) {
-                            if !msg.isUser {
-                                FancyAudioOrbButton(text: msg.text, showLabel: false, includeSlowButton: false)
-                            }
-                            Text(msg.text)
-                                .scaledFont(size: 14, weight: .medium, design: .rounded)
+                    Text(boss.title)
+                        .scaledFont(size: 26, weight: .bold, design: .rounded)
+                        .multilineTextAlignment(.center)
+
+                    Text(boss.scenario)
+                        .scaledFont(size: 13.5, weight: .medium, design: .rounded)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 640)
+                }
+
+                // 3-Column Horizontal Mission Strip
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(boss.objectives.enumerated()), id: \.element.id) { idx, obj in
+                            missionObjectiveCard(index: idx + 1, objective: obj)
                         }
-                        .padding(12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(msg.isUser ? PlayPalette.readableSky(for: colorScheme).opacity(0.16) : Color.primary.opacity(0.05))
-                        )
-                        if !msg.isUser { Spacer(minLength: 40) }
+                    }
+
+                    VStack(spacing: 8) {
+                        ForEach(Array(boss.objectives.enumerated()), id: \.element.id) { idx, obj in
+                            missionObjectiveCard(index: idx + 1, objective: obj)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 32)
+            .padding(.top, 26)
+            .padding(.bottom, 20)
+
+            fadeHairline
+
+            // Live Roleplay Conversation Stage
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 14) {
+                        ForEach(questMessages) { msg in
+                            questBubbleRow(msg)
+                                .id(msg.id)
+                                .transition(reduceMotion ? .opacity : .asymmetric(
+                                    insertion: .opacity.combined(with: .move(edge: .bottom)),
+                                    removal: .opacity
+                                ))
+                        }
+                    }
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 22)
+                }
+                .frame(minHeight: 160, maxHeight: 280)
+                .onChange(of: questMessages.count) { _, _ in
+                    if let last = questMessages.last {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
+                            proxy.scrollTo(last.id, anchor: .bottom)
+                        }
                     }
                 }
             }
 
-            // Tactic Chips
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Tap a German tactic line or write your own:")
-                    .scaledFont(size: 12, weight: .medium, design: .rounded)
-                    .foregroundStyle(.secondary)
-                FlowLayout(spacing: 8) {
-                    ForEach(boss.tacticChips, id: \.self) { chip in
+            // Recessed Tactical Dock & Glass Composer
+            VStack(alignment: .leading, spacing: 14) {
+                if questRewarded {
+                    victoryCard(
+                        title: "Boss Quest Conquered!",
+                        subtitle: "All \(boss.objectives.count) roleplay objectives completed in natural German.",
+                        ctaLabel: "Claim & Continue",
+                        accent: emerald
+                    )
+                } else {
+                    // Quick Tactic Lines
+                    VStack(alignment: .leading, spacing: 9) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(sky)
+                            Text("QUICK TACTIC LINES  ·  TAP TO SEND OR WRITE YOUR OWN")
+                                .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                                .tracking(0.8)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        FlowLayout(spacing: 8) {
+                            ForEach(boss.tacticChips, id: \.self) { chip in
+                                let used = usedTacticChips.contains(chip)
+                                Button {
+                                    submitQuestResponse(chip)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        if used {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundStyle(emerald)
+                                        }
+                                        Text(chip)
+                                            .scaledFont(size: 13, weight: .semibold, design: .rounded)
+                                            .foregroundStyle(used ? .secondary : .primary)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8.5)
+                                    .background(
+                                        Capsule()
+                                            .fill(used ? emerald.opacity(0.08) : Color.primary.opacity(isDark ? 0.06 : 0.05))
+                                            .overlay(
+                                                Capsule()
+                                                    .strokeBorder(
+                                                        used ? emerald.opacity(0.28) : Color.primary.opacity(isDark ? 0.13 : 0.11),
+                                                        lineWidth: 1
+                                                    )
+                                            )
+                                    )
+                                    .contentShape(Capsule())
+                                    .silkyHover(cornerRadius: 999, glowColor: used ? emerald : sky, hoverScale: 1.02)
+                                }
+                                .silkyTactile(pressedScale: 0.96)
+                            }
+                        }
+                    }
+
+                    // Integrated Glass Composer Capsule
+                    let canSend = !questInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    HStack(spacing: 10) {
+                        Image(systemName: "text.bubble")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(isComposerFocused ? sky : .secondary)
+                            .padding(.leading, 4)
+
+                        TextField("Write your German reply…", text: $questInput)
+                            .textFieldStyle(.plain)
+                            .scaledFont(size: 14.5, weight: .medium, design: .rounded)
+                            .focused($isComposerFocused)
+                            .onSubmit { submitQuestResponse(questInput) }
+
                         Button {
-                            submitQuestResponse(chip)
+                            submitQuestResponse(questInput)
                         } label: {
-                            Text(chip)
-                                .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
-                                .foregroundStyle(.primary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundStyle(canSend ? .white : .secondary)
+                                .frame(width: 32, height: 32)
                                 .background(
-                                    Capsule()
-                                        .fill(Color.primary.opacity(0.06))
-                                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                                    Circle()
+                                        .fill(
+                                            canSend
+                                                ? LinearGradient(
+                                                    colors: [PlayPalette.primaryColor(for: .sky), PlayPalette.primaryColor(for: .emerald)],
+                                                    startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing
+                                                )
+                                                : LinearGradient(
+                                                    colors: [Color.primary.opacity(0.08), Color.primary.opacity(0.08)],
+                                                    startPoint: .top,
+                                                    endPoint: .bottom
+                                                )
+                                        )
                                 )
+                                .shadow(color: canSend ? sky.opacity(0.35) : .clear, radius: 6, y: 2)
                         }
                         .buttonStyle(.plain)
+                        .disabled(!canSend)
+                        .help("Send reply (Return)")
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(
+                        Capsule()
+                            .fill(Color.primary.opacity(isDark ? 0.06 : 0.045))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(
+                                        isComposerFocused ? sky.opacity(0.55) : Color.primary.opacity(isDark ? 0.13 : 0.11),
+                                        lineWidth: isComposerFocused ? 1.5 : 1
+                                    )
+                            )
+                    )
+                    .animation(.easeInOut(duration: 0.18), value: isComposerFocused)
                 }
             }
-
-            // Free Text Composer
-            HStack(spacing: 10) {
-                TextField("Write your German reply…", text: $questInput)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { submitQuestResponse(questInput) }
-                Button("Send") {
-                    submitQuestResponse(questInput)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(PlayPalette.primaryColor(for: .sky))
-                .disabled(questInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-
-            if questRewarded {
-                HStack {
-                    Text("Boss Quest Conquered! All 3 objectives achieved.")
-                        .scaledFont(size: 14, weight: .bold, design: .rounded)
-                        .foregroundStyle(PlayPalette.readableEmerald(for: colorScheme))
-                    Spacer()
-                    Button("Claim & Close") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(PlayPalette.primaryColor(for: .emerald))
-                }
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(PlayPalette.readableEmerald(for: colorScheme).opacity(0.12))
-                )
+            .padding(.horizontal, 32)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity)
+            .background(Color.black.opacity(isDark ? 0.22 : 0.03))
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(Color.primary.opacity(isDark ? 0.07 : 0.06))
+                    .frame(height: 1)
             }
         }
     }
 
+    private func missionObjectiveCard(index: Int, objective: BossQuestObjective) -> some View {
+        let met = metObjectiveIds.contains(objective.id)
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        let isDark = colorScheme == .dark
+
+        return HStack(alignment: .center, spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(met ? emerald.opacity(0.18) : Color.primary.opacity(isDark ? 0.07 : 0.06))
+                    .frame(width: 24, height: 24)
+                if met {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(emerald)
+                } else {
+                    Text("\(index)")
+                        .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Text(objective.label)
+                .scaledFont(size: 12.5, weight: met ? .bold : .medium, design: .rounded)
+                .foregroundStyle(met ? .primary : .secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(met ? emerald.opacity(isDark ? 0.13 : 0.10) : Color.primary.opacity(isDark ? 0.04 : 0.035))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(
+                            met ? emerald.opacity(0.36) : Color.primary.opacity(isDark ? 0.09 : 0.08),
+                            lineWidth: 1
+                        )
+                )
+        )
+        .animation(.spring(response: 0.36, dampingFraction: 0.84), value: met)
+    }
+
+    private func questBubbleRow(_ msg: QuestMessage) -> some View {
+        let isDark = colorScheme == .dark
+        let sky = PlayPalette.readableSky(for: colorScheme)
+        let amber = PlayPalette.readableAmber(for: colorScheme)
+        let npcLabel = topic.bossQuest.title
+
+        return HStack(alignment: .top, spacing: 12) {
+            if msg.isUser {
+                Spacer(minLength: 60)
+            } else {
+                speakerAvatar(name: npcLabel, accent: amber)
+            }
+
+            VStack(alignment: msg.isUser ? .trailing : .leading, spacing: 5) {
+                Text(msg.isUser ? store.displayLearnerName : npcLabel)
+                    .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                    .foregroundStyle(.secondary)
+
+                HStack(alignment: .center, spacing: 11) {
+                    if !msg.isUser {
+                        FancyAudioOrbButton(text: msg.text, showLabel: false, includeSlowButton: false)
+                    }
+                    Text(msg.text)
+                        .scaledFont(size: 15, weight: .medium, design: .rounded)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(
+                            msg.isUser
+                                ? sky.opacity(isDark ? 0.16 : 0.12)
+                                : Color.primary.opacity(isDark ? 0.055 : 0.045)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(
+                                    msg.isUser
+                                        ? sky.opacity(0.32)
+                                        : Color.primary.opacity(isDark ? 0.10 : 0.08),
+                                    lineWidth: 1
+                                )
+                        )
+                )
+            }
+
+            if msg.isUser {
+                speakerAvatar(name: store.displayLearnerName, accent: sky)
+            } else {
+                Spacer(minLength: 60)
+            }
+        }
+    }
+
+    // MARK: - Shared Victory Card & Minimal Bottom Footer
+
+    private func victoryCard(title: String, subtitle: String, ctaLabel: String, accent: Color) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(accent.opacity(0.18))
+                    .frame(width: 42, height: 42)
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(accent)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .scaledFont(size: 16.5, weight: .bold, design: .rounded)
+                    .foregroundStyle(accent)
+                Text(subtitle)
+                    .scaledFont(size: 13, weight: .medium, design: .rounded)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 12)
+
+            Button {
+                dismiss()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(ctaLabel)
+                        .scaledFont(size: 14, weight: .bold, design: .rounded)
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .background(
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [PlayPalette.primaryColor(for: .emerald), PlayPalette.primaryColor(for: .sky)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                )
+                .shadow(color: accent.opacity(0.35), radius: 10, y: 4)
+            }
+            .silkyTactile(pressedScale: 0.96)
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(accent.opacity(0.11))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(accent.opacity(0.32), lineWidth: 1)
+                )
+        )
+        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+    }
+
+    private var minimalBottomFooter: some View {
+        let isDark = colorScheme == .dark
+        return HStack(spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "keyboard")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(isStory ? "Press 1–2 to choose  ·  Esc to close" : "Tap a tactic line or type in German  ·  ↵ to send")
+                    .scaledFont(size: 12, weight: .medium, design: .rounded)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Button {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                    if isStory {
+                        resetStory()
+                    } else {
+                        resetQuest()
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("Restart")
+                        .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6.5)
+                .background(
+                    Capsule()
+                        .fill(Color.primary.opacity(isDark ? 0.05 : 0.045))
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+                )
+                .contentShape(Capsule())
+                .silkyHover(cornerRadius: 999, glowColor: .secondary, hoverScale: 1.03, showSheen: false)
+            }
+            .silkyTactile(pressedScale: 0.95)
+        }
+        .padding(.horizontal, 36)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .background(Color.black.opacity(isDark ? 0.18 : 0.02))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.primary.opacity(isDark ? 0.08 : 0.07))
+                .frame(height: 1)
+        }
+    }
+
+    // MARK: - Boss Quest Actions
+
     private func resetQuest() {
         questTurn = 0
         metObjectiveIds = []
+        usedTacticChips = []
         questInput = ""
         questRewarded = false
+        earnedXP = 0
         questMessages = [QuestMessage(isUser: false, text: topic.bossQuest.openingLine)]
     }
 
     private func submitQuestResponse(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        questMessages.append(QuestMessage(isUser: true, text: trimmed))
-        questInput = ""
 
-        for obj in topic.bossQuest.objectives where obj.isSatisfied(by: trimmed) {
-            metObjectiveIds.insert(obj.id)
+        store.recordLearningInteraction()
+        if topic.bossQuest.tacticChips.contains(trimmed) {
+            usedTacticChips.insert(trimmed)
         }
 
-        let replies = topic.bossQuest.replies
-        if !replies.isEmpty {
-            let reply = replies[min(questTurn, replies.count - 1)]
-            questTurn += 1
-            questMessages.append(QuestMessage(isUser: false, text: reply))
-            NativeAudioEngine.shared.speak(reply, languageId: "german", slow: false)
-        }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
+            questMessages.append(QuestMessage(isUser: true, text: trimmed))
+            questInput = ""
 
-        if metObjectiveIds.count == topic.bossQuest.objectives.count && !questRewarded {
-            questRewarded = true
-            let gained = store.completePlayLesson(lessonId: lesson.id, kind: .bossQuest, baseXP: 35, comboMultiplier: 1)
-            onEarnedXP(gained)
+            var newlySatisfied = false
+            for obj in topic.bossQuest.objectives where obj.isSatisfied(by: trimmed) {
+                if metObjectiveIds.insert(obj.id).inserted {
+                    newlySatisfied = true
+                }
+            }
+            if newlySatisfied {
+                PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
+            }
+
+            let replies = topic.bossQuest.replies
+            if !replies.isEmpty {
+                let reply = replies[min(questTurn, replies.count - 1)]
+                questTurn += 1
+                questMessages.append(QuestMessage(isUser: false, text: reply))
+                NativeAudioEngine.shared.speak(reply, languageId: "german", slow: false)
+            }
+
+            if metObjectiveIds.count == topic.bossQuest.objectives.count && !questRewarded {
+                questRewarded = true
+                let gained = store.completePlayLesson(lessonId: lesson.id, kind: .bossQuest, baseXP: 35, comboMultiplier: 1)
+                earnedXP = gained
+                onEarnedXP(gained)
+            }
         }
     }
 }
