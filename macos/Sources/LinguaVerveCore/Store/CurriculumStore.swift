@@ -2060,7 +2060,7 @@ public final class CurriculumStore {
         persistLearnerState()
     }
 
-    /// Computes a fresh pattern-analysis & smart-suggestion snapshot from local history + unflushed live session seconds.
+    /// Computes a fresh pattern-analysis & smart-suggestion snapshot from local history, 4-skill diagnostics, and unflushed live seconds.
     public func learningAnalyticsSnapshot(
         referenceDate: Date = Date(),
         calendar: Calendar = .current
@@ -2072,9 +2072,20 @@ public final class CurriculumStore {
             dailyGoalMinutes: learnerState.dailyLearningGoalMinutes,
             liveSessionSeconds: unflushedLiveSeconds,
             liveActivityKind: activeStudyActivityKind,
+            skillAverages: skillAverages(languageId: courseLanguageId),
+            currentCEFRLevel: courseLevel,
             referenceDate: referenceDate,
             calendar: calendar
         )
+    }
+
+    /// Routes one-click Smart Suggestion CTAs directly to the recommended workspace and skill focus.
+    public func navigateToSuggestion(_ suggestion: LearningSuggestion) {
+        if let targetSkill = suggestion.targetSkill, suggestion.actionTarget == .aiCoach {
+            aiCoachSkill = targetSkill
+            aiCoachLevel = courseLevel
+        }
+        navigateToSuggestionTarget(suggestion.actionTarget)
     }
 
     /// Routes one-click Smart Suggestion CTAs directly to the recommended workspace.

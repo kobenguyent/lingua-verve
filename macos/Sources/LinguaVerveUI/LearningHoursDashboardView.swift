@@ -524,16 +524,33 @@ public struct LearningHoursDashboardView: View {
                 let accent = suggestionColor(suggestion.accent)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(accent)
-                                .frame(width: 5.5, height: 5.5)
-                                .shadow(color: accent.opacity(0.8), radius: 4)
-                            Text(suggestion.category.uppercased())
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .center, spacing: 8) {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(accent)
+                                    .frame(width: 5.5, height: 5.5)
+                                    .shadow(color: accent.opacity(0.8), radius: 4)
+                                Text(suggestion.category.uppercased())
+                                    .scaledFont(size: 10, weight: .bold, design: .monospaced)
+                                    .tracking(0.9)
+                                    .foregroundStyle(accent)
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Text(suggestion.protocolBadge)
                                 .scaledFont(size: 10, weight: .bold, design: .monospaced)
-                                .tracking(1.0)
-                                .foregroundStyle(accent)
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3.5)
+                                .background(
+                                    Capsule()
+                                        .fill(Color.primary.opacity(isDark ? 0.06 : 0.055))
+                                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 1))
+                                )
                         }
 
                         Text(suggestion.title)
@@ -545,12 +562,38 @@ public struct LearningHoursDashboardView: View {
                             .foregroundStyle(.secondary)
                             .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
+
+                        if !suggestion.scienceNote.isEmpty {
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "brain.head.profile")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(accent.opacity(0.8))
+                                    .padding(.top, 2)
+                                Text(suggestion.scienceNote)
+                                    .scaledFont(size: 11.5, weight: .medium, design: .rounded)
+                                    .foregroundStyle(.secondary.opacity(0.80))
+                                    .lineSpacing(1.5)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color.black.opacity(isDark ? 0.22 : 0.03))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+                                    )
+                            )
+                            .padding(.top, 2)
+                        }
                     }
 
                     Spacer(minLength: 4)
 
                     Button {
-                        store.navigateToSuggestionTarget(suggestion.actionTarget)
+                        store.navigateToSuggestion(suggestion)
                     } label: {
                         Text(suggestion.actionTarget.buttonLabel)
                             .scaledFont(size: 12.5, weight: .bold, design: .rounded)

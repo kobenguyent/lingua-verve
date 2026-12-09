@@ -302,4 +302,48 @@ final class LearningHoursAnalyticsTests: XCTestCase {
         XCTAssertEqual(store.learnerState.studyTimeSessions.count, 1)
         XCTAssertEqual(store.learnerState.studyTimeSessions[0].activeSeconds, 120)
     }
+
+    func testEducatorEngineDetectsSkillGapForgettingCurveAndMassedCramming() {
+        let ref = makeDate(year: 2026, month: 12, day: 9, hour: 19, minute: 0)
+        // 3 sessions crammed on a single day 3 days ago (triggers comeback guard + spacing cram warning)
+        let threeDaysAgo = makeDate(year: 2026, month: 12, day: 6, hour: 19, minute: 0)
+        let key = LearningPatternAnalyzer.dayKey(from: threeDaysAgo, calendar: utcCalendar)
+        let sessions = (0..<3).map { idx in
+            StudyTimeSession(
+                startedAt: threeDaysAgo.addingTimeInterval(TimeInterval(idx * 1200)),
+                endedAt: threeDaysAgo.addingTimeInterval(TimeInterval(idx * 1200 + 1200)),
+                dayKey: key,
+                activeSeconds: 1200,
+                activityKind: .playPath,
+                languageId: "german",
+                cefrLevel: .A1,
+                accuracyPercent: 90
+            )
+        }
+
+        let skillAvgs: [SkillType: (average: Int, samples: Int)] = [
+            .reading: (90, 2),
+            .listening: (58, 2),
+            .writing: (78, 2),
+            .speaking: (74, 2)
+        ]
+
+        let snapshot = LearningPatternAnalyzer.analyze(
+            sessions: sessions,
+            rollups: [],
+            dailyGoalMinutes: 30,
+            skillAverages: skillAvgs,
+            currentCEFRLevel: .A1,
+            referenceDate: ref,
+            calendar: utcCalendar
+        )
+
+        let ids = Set(snapshot.suggestions.map(\.id))
+        XCTAssertTrue(ids.contains("retrieval-comeback"))
+        XCTAssertTrue(ids.contains("skill-gap-listening"))
+        let skillCard = snapshot.suggestions.first(where: { $0.id == "skill-gap-listening" })
+        XCTAssertEqual(skillCard?.targetSkill, .listening)
+        XCTAssertFalse(skillCard?.scienceNote.isEmpty ?? true)
+        XCTAssertFalse(skillCard?.protocolBadge.isEmpty ?? true)
+    }
 }

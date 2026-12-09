@@ -245,25 +245,37 @@ public enum SuggestionAccent: String, Equatable, Sendable {
 public struct LearningSuggestion: Identifiable, Equatable, Sendable {
     public let id: String
     public let category: String
+    /// Short concrete time + method badge (e.g. "8 min · AI Dialogue", "15 min · Evening Grammar").
+    public let protocolBadge: String
     public let title: String
     public let detail: String
+    /// Concise evidence-based SLA / cognitive-science rationale.
+    public let scienceNote: String
     public let accent: SuggestionAccent
     public let actionTarget: SuggestionActionTarget
+    /// Optional 4-skill target automatically applied when routing into AI Coach.
+    public let targetSkill: SkillType?
 
     public init(
         id: String,
         category: String,
+        protocolBadge: String = "10 min · Practice",
         title: String,
         detail: String,
+        scienceNote: String = "",
         accent: SuggestionAccent,
-        actionTarget: SuggestionActionTarget
+        actionTarget: SuggestionActionTarget,
+        targetSkill: SkillType? = nil
     ) {
         self.id = id
         self.category = category
+        self.protocolBadge = protocolBadge
         self.title = title
         self.detail = detail
+        self.scienceNote = scienceNote
         self.accent = accent
         self.actionTarget = actionTarget
+        self.targetSkill = targetSkill
     }
 }
 

@@ -6,13 +6,15 @@ public enum LearningPatternAnalyzer {
     /// Minimum number of sessions before declaring a statistical Peak Focus Window.
     public static let minimumSessionsForPeakWindow = 3
 
-    /// Computes a full analytics snapshot from persisted sessions, compacted rollups, and optional live active seconds.
+    /// Computes a full analytics snapshot from persisted sessions, compacted rollups, skill diagnostics, and optional live active seconds.
     public static func analyze(
         sessions: [StudyTimeSession],
         rollups: [DailyStudyRollup],
         dailyGoalMinutes: Int,
         liveSessionSeconds: Int = 0,
         liveActivityKind: StudyActivityKind? = nil,
+        skillAverages: [SkillType: (average: Int, samples: Int)] = [:],
+        currentCEFRLevel: CEFRLevel = .A1,
         referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) -> LearningAnalyticsSnapshot {
@@ -175,18 +177,32 @@ public enum LearningPatternAnalyzer {
             calendar: calendar
         )
 
-        // 7. Generate prioritized offline Smart Suggestions (max 3)
+        // 7. Compute spacing & recency diagnostics for SLA Educator Suggestions
+        let activeDaysLast7 = series7.filter { $0.minutes > 0 }.count
+        let daysSinceLastSession: Int? = {
+            if liveSessionSeconds > 0 { return 0 }
+            guard let latestDate = sessions.map(\.endedAt).max() else { return nil }
+            let startToday = calendar.startOfDay(for: referenceDate)
+            let startLatest = calendar.startOfDay(for: latestDate)
+            return max(0, calendar.dateComponents([.day], from: startLatest, to: startToday).day ?? 0)
+        }()
+
         let suggestions = generateSuggestions(
             dailyGoalMinutes: clampedGoal,
             todayMinutes: todayMinutes,
             sevenDayMinutes: sevenDayMinutes,
+            activeDaysLast7: activeDaysLast7,
+            daysSinceLastSession: daysSinceLastSession,
+            lifetimeSeconds: lifetimeSeconds,
             lifetimeSessionCount: lifetimeSessionCount,
             avgSessionMinutes: avgSessionMinutes,
             peakBucket: peakBucket,
             peakAccuracy: peakWindowAccuracy,
             weekdayAvg: weekdayAvg,
             weekendAvg: weekendAvg,
-            activityMix: activityMix
+            activityMix: activityMix,
+            skillAverages: skillAverages,
+            currentCEFRLevel: currentCEFRLevel
         )
 
         return LearningAnalyticsSnapshot(
@@ -369,29 +385,48 @@ public enum LearningPatternAnalyzer {
         return (wdAvg, weAvg)
     }
 
+    /// Goethe-Institut approximate cumulative guided-study hours per CEFR level.
+    public static func cefrBenchmarkHours(for level: CEFRLevel) -> Int {
+        switch level {
+        case .A1: return 80
+        case .A2: return 180
+        case .B1: return 350
+        case .B2: return 600
+        case .C1: return 800
+        case .C2: return 1000
+        }
+    }
+
     private static func generateSuggestions(
         dailyGoalMinutes: Int,
         todayMinutes: Int,
         sevenDayMinutes: Int,
+        activeDaysLast7: Int,
+        daysSinceLastSession: Int?,
+        lifetimeSeconds: Int,
         lifetimeSessionCount: Int,
         avgSessionMinutes: Int,
         peakBucket: StudyTimeBucket?,
         peakAccuracy: Int?,
         weekdayAvg: Int,
         weekendAvg: Int,
-        activityMix: [ActivityMixStat]
+        activityMix: [ActivityMixStat],
+        skillAverages: [SkillType: (average: Int, samples: Int)],
+        currentCEFRLevel: CEFRLevel
     ) -> [LearningSuggestion] {
         var cards: [LearningSuggestion] = []
 
-        // Cold-start onboarding when < 3 sessions recorded
+        // Cold-start onboarding when < 3 sessions recorded (evidence-based Day-1 SLA protocol)
         if lifetimeSessionCount < minimumSessionsForPeakWindow {
             let remaining = max(1, dailyGoalMinutes - todayMinutes)
             cards.append(
                 LearningSuggestion(
                     id: "starter-first-sessions",
-                    category: "Calibrating Your Rhythm",
-                    title: todayMinutes == 0 ? "Log your first focused session" : "\(remaining)m left to close today's ring",
-                    detail: "Complete 3 short sessions across different times of day so LinguaVerve can detect your Peak Focus Window and personalize coaching.",
+                    category: "Baseline Calibration",
+                    protocolBadge: todayMinutes == 0 ? "10 min · Play Path" : "\(remaining)m · Finish Ring",
+                    title: todayMinutes == 0 ? "Start your first 10-minute focus block" : "\(remaining)m left to close today's ring",
+                    detail: "Log 3 sessions across different times of day so LinguaVerve can pinpoint your Peak Focus Window and tailor your study plan.",
+                    scienceNote: "Active retrieval during short drills builds stronger neural pathways than passive rereading.",
                     accent: .sky,
                     actionTarget: .playPath
                 )
@@ -399,19 +434,24 @@ public enum LearningPatternAnalyzer {
             cards.append(
                 LearningSuggestion(
                     id: "starter-balanced-mix",
-                    category: "Active Recall Tip",
-                    title: "Pair Play Path with 5m of AI Coach",
-                    detail: "Learners who combine interactive drills with short spoken dialogues retain new grammar patterns significantly faster.",
+                    category: "Output Hypothesis",
+                    protocolBadge: "5 min · AI Dialogue",
+                    title: "Pair input drills with 5m of speaking",
+                    detail: "Follow your first Play Path topic with a short German conversation in AI Coach to turn recognition into active speech.",
+                    scienceNote: "Swain's Output Hypothesis: producing language forces grammatical encoding that listening alone cannot.",
                     accent: .lilac,
-                    actionTarget: .aiCoach
+                    actionTarget: .aiCoach,
+                    targetSkill: .speaking
                 )
             )
             cards.append(
                 LearningSuggestion(
                     id: "starter-pacing",
-                    category: "Optimal Block Size",
-                    title: "Aim for 15–25m focus sprints",
-                    detail: "Consistent daily 20-minute blocks outperform rare 2-hour cram sessions for long-term language fluency.",
+                    category: "Spaced Repetition",
+                    protocolBadge: "20 min · Daily Rhythm",
+                    title: "Build a 15–25m daily rhythm",
+                    detail: "Aim for one focused block per day rather than long weekend crams to stay ahead of the CEFR \(currentCEFRLevel.rawValue) curve.",
+                    scienceNote: "Ebbinghaus Spacing Effect: distributed daily sessions yield ~2× higher 30-day retention than cramming.",
                     accent: .emerald,
                     actionTarget: .classicCourses
                 )
@@ -419,99 +459,212 @@ public enum LearningPatternAnalyzer {
             return cards
         }
 
-        // Rule 1: Peak Focus Window insight
+        // Priority 1: Retrieval Decay / Comeback Guard (48h+ gap triggers Ebbinghaus forgetting cliff)
+        if let gapDays = daysSinceLastSession, gapDays >= 2 {
+            cards.append(
+                LearningSuggestion(
+                    id: "retrieval-comeback",
+                    category: "Forgetting Curve Guard",
+                    protocolBadge: "5 min · Recall Warm-Up",
+                    title: "Reactivate memory after \(gapDays) days away",
+                    detail: "It has been \(gapDays) days since your last session. Start with a quick 60s Vocab Blitz before tackling new grammar.",
+                    scienceNote: "Retrieving words right at the 48–72h forgetting threshold resets decay and strengthens long-term stability.",
+                    accent: .amber,
+                    actionTarget: .playPath
+                )
+            )
+        }
+
+        // Priority 2: 4-Skill CEFR Gap Remediation (from real exam & pre-test diagnostics)
+        let sampledSkills = SkillType.allCases.compactMap { skill -> (SkillType, Int)? in
+            guard let stat = skillAverages[skill], stat.samples > 0 else { return nil }
+            return (skill, stat.average)
+        }
+        if let weakest = sampledSkills.min(by: { $0.1 < $1.1 }),
+           let strongest = sampledSkills.max(by: { $0.1 < $1.1 }),
+           (strongest.1 - weakest.1 >= 12 || weakest.1 < 70) {
+            let gap = strongest.1 - weakest.1
+            let prescription: (badge: String, title: String, detail: String, science: String, target: SuggestionActionTarget) = {
+                switch weakest.0 {
+                case .listening:
+                    return (
+                        "10 min · 0.75×→1.0× Audio",
+                        "Close your \(weakest.1)% Listening lag",
+                        "Listening trails \(strongest.0.displayName) (\(strongest.1)%) by \(gap) pts. Shadow 2 Audio Cloze lessons at 0.75×, then replay at 1.0×.",
+                        "Shadowing bridges the acoustic-to-meaning gap faster than reading transcripts first.",
+                        .playPath
+                    )
+                case .speaking:
+                    return (
+                        "8 min · AI Speaking",
+                        "Boost Speaking from \(weakest.1)% to \(min(95, weakest.1 + 15))%",
+                        "Speaking is your lowest tested skill (\(gap) pts below \(strongest.0.displayName)). Run a timed 8-minute roleplay in AI Coach.",
+                        "Swain's Output Hypothesis: real-time speech forces active syntax retrieval and exposes fossilized errors.",
+                        .aiCoach
+                    )
+                case .writing:
+                    return (
+                        "12 min · Guided Output",
+                        "Sharpen Writing accuracy (\(weakest.1)%)",
+                        "Writing trails \(strongest.0.displayName) by \(gap) pts. Practice 2 Sentence Builder drills + 1 short AI Coach writing prompt.",
+                        "Deliberate written production locks in German verb-in-slot-2 and case endings under low time pressure.",
+                        .aiCoach
+                    )
+                case .reading:
+                    return (
+                        "15 min · Comprehensible Input",
+                        "Strengthen Reading fluency (\(weakest.1)%)",
+                        "Reading is \(gap) pts behind \(strongest.0.displayName). Work through one guided CEFR \(currentCEFRLevel.rawValue) unit text with inline glosses.",
+                        "Krashen's i+1 Input: reading slightly above comfort level expands vocabulary in authentic context.",
+                        .classicCourses
+                    )
+                }
+            }()
+            cards.append(
+                LearningSuggestion(
+                    id: "skill-gap-\(weakest.0.rawValue)",
+                    category: "CEFR Skill Gap",
+                    protocolBadge: prescription.badge,
+                    title: prescription.title,
+                    detail: prescription.detail,
+                    scienceNote: prescription.science,
+                    accent: .rose,
+                    actionTarget: prescription.target,
+                    targetSkill: weakest.0
+                )
+            )
+        }
+
+        // Priority 3: Chronobiology — Peak Cognitive Load Matching
         if let peak = peakBucket {
-            let accNote = peakAccuracy.map { " with \($0)% average accuracy" } ?? ""
+            let accNote = peakAccuracy.map { " (\($0)% avg accuracy)" } ?? ""
             cards.append(
                 LearningSuggestion(
                     id: "peak-window-\(peak.rawValue)",
-                    category: "Peak Retention Window",
-                    title: "Lock in \(peak.shortRangeLabel) for new grammar",
-                    detail: "Your \(peak.displayName.lowercased()) sessions (\(peak.windowSubtitle)) lead your focus rhythm\(accNote). Schedule harder topics in this slot.",
+                    category: "Chronobiology Peak",
+                    protocolBadge: "20 min · \(peak.shortRangeLabel) Focus",
+                    title: "Schedule new grammar during \(peak.shortRangeLabel)",
+                    detail: "Your \(peak.displayName.lowercased()) block leads your focus rhythm\(accNote). Reserve it for new grammar and use off-peak minutes for light review.",
+                    scienceNote: "Matching high-cognitive-load encoding to your circadian peak improves retention and lowers error fatigue.",
                     accent: .emerald,
                     actionTarget: .playPath
                 )
             )
         }
 
-        // Rule 2: Daily Goal Pacing (close to closing today's ring)
+        // Priority 4: Daily Goal Sprint Pacing
         let remainingToday = dailyGoalMinutes - todayMinutes
         if remainingToday > 0 && remainingToday <= 20 {
+            let comboHint = remainingToday <= 8 ? "1 Audio Cloze + 60s Vocab Blitz" : "1 Story Episode + 1 Sentence Builder"
             cards.append(
                 LearningSuggestion(
                     id: "daily-goal-pacing",
                     category: "Daily Goal · \(remainingToday)m Left",
-                    title: "Close today's \(dailyGoalMinutes)m ring in one sprint",
-                    detail: "You're at \(todayMinutes)/\(dailyGoalMinutes) min today. One Play Path lesson + 60s Vocab Blitz will finish your goal cleanly.",
+                    protocolBadge: "\(remainingToday) min · Goal Sprint",
+                    title: "Close today's \(dailyGoalMinutes)m ring now",
+                    detail: "You're at \(todayMinutes)/\(dailyGoalMinutes) min today. \(comboHint) will close your ring cleanly.",
+                    scienceNote: "Completing a daily habit loop reinforces intrinsic dopamine cues for tomorrow's session.",
                     accent: .sky,
                     actionTarget: .playPath
                 )
             )
         }
 
-        // Rule 3: Weekend Rhythm Drop-Off Guard
-        if weekdayAvg >= 12 && Double(weekendAvg) <= Double(weekdayAvg) * 0.55 {
-            let dropPct = Int(((Double(weekdayAvg - weekendAvg) / Double(max(1, weekdayAvg))) * 100.0).rounded())
+        // Priority 5: Distributed Spacing vs. Massed Cramming
+        if sevenDayMinutes >= 45 && activeDaysLast7 <= 2 {
             cards.append(
                 LearningSuggestion(
-                    id: "weekend-rhythm-gap",
-                    category: "Weekend Rhythm Gap",
-                    title: "Protect your weekend momentum",
-                    detail: "Your study time drops ~\(dropPct)% on weekends (\(weekendAvg)m vs \(weekdayAvg)m weekdays). A quick 5-min Vocab Blitz keeps recall warm.",
+                    id: "spacing-cram-warning",
+                    category: "Spacing Effect",
+                    protocolBadge: "15 min · 5 Days / Week",
+                    title: "Spread your \(sevenDayMinutes)m across more days",
+                    detail: "All \(sevenDayMinutes)m this week happened on just \(activeDaysLast7) day(s). Splitting that same time into 5×15m blocks doubles recall.",
+                    scienceNote: "Distributed practice triggers repeated memory consolidation cycles during sleep between sessions.",
                     accent: .amber,
                     actionTarget: .playPath
                 )
             )
         }
 
-        // Rule 4: Active Speaking Rebalance (high drills/reading, low AI Coach)
+        // Priority 6: Input / Output Rebalance (Swain's Output Hypothesis)
         let speakingShare = activityMix.first(where: { $0.kind == .aiCoach })?.sharePercent ?? 0
-        if sevenDayMinutes >= 30 && speakingShare < 12 {
+        if sevenDayMinutes >= 30 && speakingShare < 15 {
             cards.append(
                 LearningSuggestion(
                     id: "speaking-rebalance",
-                    category: "Skill Rebalance",
-                    title: "Activate your grammar aloud",
-                    detail: "Speaking practice is only \(speakingShare)% of your recent study time. Try a 5-min AI Coach dialogue to turn passive knowledge into speech.",
+                    category: "Output Hypothesis",
+                    protocolBadge: "8 min · AI Speaking",
+                    title: "Activate your German aloud",
+                    detail: "Active speaking is only \(speakingShare)% of your recent study time. Add an 8-minute AI Coach dialogue to convert passive rules into fluency.",
+                    scienceNote: "Swain's Output Hypothesis: speaking reveals gaps in grammar that passive recognition hides.",
                     accent: .lilac,
-                    actionTarget: .aiCoach
+                    actionTarget: .aiCoach,
+                    targetSkill: .speaking
                 )
             )
         }
 
-        // Rule 5: Session Length Coaching (micro-bursts or fatigue marathons)
+        // Priority 7: Weekend Rhythm Drop-Off Guard
+        if weekdayAvg >= 12 && Double(weekendAvg) <= Double(weekdayAvg) * 0.55 {
+            let dropPct = Int(((Double(weekdayAvg - weekendAvg) / Double(max(1, weekdayAvg))) * 100.0).rounded())
+            cards.append(
+                LearningSuggestion(
+                    id: "weekend-rhythm-gap",
+                    category: "Habit Continuity",
+                    protocolBadge: "5 min · Weekend Anchor",
+                    title: "Protect your weekend momentum",
+                    detail: "Study time drops ~\(dropPct)% on weekends (\(weekendAvg)m vs \(weekdayAvg)m weekdays). A 5-minute Saturday Blitz keeps neural recall warm.",
+                    scienceNote: "Short weekend anchor sessions prevent the Monday 'cold-start' retrieval penalty.",
+                    accent: .amber,
+                    actionTarget: .playPath
+                )
+            )
+        }
+
+        // Priority 8: Ultradian Session Depth Coaching
         if avgSessionMinutes > 0 && avgSessionMinutes < 8 {
             cards.append(
                 LearningSuggestion(
                     id: "session-too-short",
-                    category: "Focus Depth",
+                    category: "Deep Encoding",
+                    protocolBadge: "15 min · Context Sprint",
                     title: "Stretch bursts to 15-minute sprints",
-                    detail: "Your sessions average \(avgSessionMinutes)m. Grouping 2–3 lessons into one 15m block deepens contextual retention.",
+                    detail: "Your sessions average \(avgSessionMinutes)m. Linking 2–3 lessons together lets working memory integrate vocabulary into full sentences.",
+                    scienceNote: "Context-rich 15–25m blocks move grammar from short-term buffer into durable episodic memory.",
                     accent: .sky,
                     actionTarget: .classicCourses
                 )
             )
-        } else if avgSessionMinutes > 60 {
+        } else if avgSessionMinutes > 55 {
             cards.append(
                 LearningSuggestion(
                     id: "session-marathon-fatigue",
-                    category: "Spaced Repetition",
+                    category: "Cognitive Load",
+                    protocolBadge: "25 + 5 min · Spaced",
                     title: "Split marathons into 25m blocks",
-                    detail: "Your sessions average \(avgSessionMinutes)m. Splitting long blocks into two 25m sessions reduces mental fatigue and boosts recall.",
+                    detail: "Your sessions average \(avgSessionMinutes)m. Taking a 5-minute break every 25 minutes prevents syntax fatigue and improves accuracy.",
+                    scienceNote: "Ultradian focus research shows retention curves flatten sharply after 45–50 minutes of continuous study.",
                     accent: .amber,
                     actionTarget: .examSimulator
                 )
             )
         }
 
-        // Fallback positive reinforcement if fewer than 3 cards triggered
+        // Priority 9: CEFR Fluency Runway Forecast (Goethe-Institut Hour Benchmark)
         if cards.count < 3 {
+            let benchmarkHours = cefrBenchmarkHours(for: currentCEFRLevel)
+            let loggedHours = Double(lifetimeSeconds) / 3600.0
+            let remainingHours = max(1.0, Double(benchmarkHours) - loggedHours)
+            let weeklyHours = max(0.5, Double(sevenDayMinutes) / 60.0)
+            let weeksAtPace = max(1, Int((remainingHours / weeklyHours).rounded()))
             cards.append(
                 LearningSuggestion(
-                    id: "steady-exam-check",
-                    category: "Readiness Check",
-                    title: "Benchmark your progress with a mock exam",
-                    detail: "With \(LearningAnalyticsSnapshot.formatHours(seconds: sevenDayMinutes * 60)) logged over the last 7 days, a timed 4-skill check will surface your strongest next jump.",
+                    id: "cefr-runway-\(currentCEFRLevel.rawValue)",
+                    category: "CEFR \(currentCEFRLevel.rawValue) Runway",
+                    protocolBadge: "\(LearningAnalyticsSnapshot.formatHours(seconds: sevenDayMinutes * 60)) / wk",
+                    title: "~\(weeksAtPace) wks to \(currentCEFRLevel.rawValue) \(benchmarkHours)h benchmark",
+                    detail: "At your current pace (\(LearningAnalyticsSnapshot.formatHours(seconds: sevenDayMinutes * 60))/wk), adding +10m/day accelerates your \(currentCEFRLevel.rawValue) readiness significantly.",
+                    scienceNote: "Goethe-Institut estimates ~\(benchmarkHours) cumulative guided hours for solid \(currentCEFRLevel.rawValue) mastery.",
                     accent: .sky,
                     actionTarget: .examSimulator
                 )
