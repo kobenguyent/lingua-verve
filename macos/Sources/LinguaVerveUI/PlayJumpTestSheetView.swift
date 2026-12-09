@@ -70,12 +70,12 @@ public struct PlayJumpTestSheetView: View {
                         resultSummaryCard(didPass: false)
                     }
                 }
-                .padding(24)
+                .padding(28)
+                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 560, idealWidth: 640, minHeight: 520, idealHeight: 600)
-        #endif
+        .playAdaptiveLessonSheetFrame()
         .onAppear {
             if questions.isEmpty {
                 questions = PlayJumpTestGenerator.questions(for: target)

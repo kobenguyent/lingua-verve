@@ -2712,3 +2712,51 @@ public struct PlayStudyCommandBar: View {
         }
     }
 }
+
+// MARK: - Resolution-Adaptive 80% Lesson Sheet Sizing
+
+/// Sizes Play Path lesson and checkpoint sheets to ~80% of the active display's visible area
+/// across all macOS screen sizes and resolutions, and uses native large/page presentation on iPadOS/iOS.
+public struct PlayAdaptiveLessonSheetModifier: ViewModifier {
+    public var widthRatio: CGFloat
+    public var heightRatio: CGFloat
+
+    public init(widthRatio: CGFloat = 0.80, heightRatio: CGFloat = 0.80) {
+        self.widthRatio = widthRatio
+        self.heightRatio = heightRatio
+    }
+
+    @ViewBuilder
+    public func body(content: Content) -> some View {
+        #if os(macOS)
+        let visibleFrame = (NSApp?.keyWindow?.screen ?? NSApp?.mainWindow?.screen ?? NSScreen.main)?.visibleFrame
+            ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let targetWidth = min(max(visibleFrame.width * widthRatio, 680), min(visibleFrame.width * 0.90, 1680))
+        let targetHeight = min(max(visibleFrame.height * heightRatio, 560), min(visibleFrame.height * 0.90, 1080))
+        content
+            .frame(
+                minWidth: targetWidth,
+                idealWidth: targetWidth,
+                maxWidth: .infinity,
+                minHeight: targetHeight,
+                idealHeight: targetHeight,
+                maxHeight: .infinity
+            )
+        #else
+        if #available(iOS 18.0, *) {
+            content
+                .presentationSizing(.page)
+        } else {
+            content
+                .presentationDetents([.large])
+        }
+        #endif
+    }
+}
+
+public extension View {
+    /// Applies resolution-adaptive ~80% screen sizing to Play Path lesson and test sheets.
+    func playAdaptiveLessonSheetFrame(widthRatio: CGFloat = 0.80, heightRatio: CGFloat = 0.80) -> some View {
+        modifier(PlayAdaptiveLessonSheetModifier(widthRatio: widthRatio, heightRatio: heightRatio))
+    }
+}

@@ -2,8 +2,8 @@ import SwiftUI
 import Combine
 import LinguaVerveCore
 
-/// Minimalist LinguaVerve Focus Canvas for Listen & Fill Audio Cloze,
-/// Sentence Builder (with drag-and-drop notebook lines), and 60s Vocab Blitz.
+/// Apple Glass Monolith + Floating Dynamic Island Lesson Stage for
+/// Listen & Complete (Audio Cloze), Sentence Builder, and 60s Vocabulary Blitz.
 public struct PlayMiniGameView: View {
     @Bindable var store: CurriculumStore
     public let topic: PlayTopicUnit
@@ -35,9 +35,10 @@ public struct PlayMiniGameView: View {
     @State private var secondsRemaining: Int = 60
     @State private var blitzFinished: Bool = false
 
-    // Audio Cloze state
+    // Audio Cloze & Dynamic Island Audio state
     @State private var clozeSlots: [String?] = [nil, nil]
     @State private var clozeSolved: Bool? = nil
+    @State private var isSlowPlayback: Bool = false
     @State private var activeSlotPulse: Bool = false
     @State private var wavePhase: Bool = false
     @State private var earnedXP: Int = 0
@@ -49,6 +50,10 @@ public struct PlayMiniGameView: View {
     @State private var targetedClozeSlotIndex: Int? = nil
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let waveformHeights: [CGFloat] = [
+        9, 16, 22, 12, 24, 18, 10, 21, 15, 24, 13, 20,
+        11, 23, 16, 19, 11, 22, 17, 13, 23, 14, 19, 10
+    ]
 
     public init(
         store: CurriculumStore,
@@ -67,71 +72,94 @@ public struct PlayMiniGameView: View {
         case .audioCloze:
             if clozeSolved == true { return 1.0 }
             let filled = clozeSlots.compactMap { $0 }.count
-            return max(0.06, Double(filled) / Double(max(1, clozeSlots.count)) * 0.82)
+            return max(0.08, Double(filled) / Double(max(1, clozeSlots.count)) * 0.82)
         case .sentenceBuilder:
             if builderCheckedCorrect == true { return 1.0 }
-            return max(0.06, min(0.82, Double(builderSelected.count) / Double(max(1, topic.builder.targetTokens.count)) * 0.82))
+            return max(0.08, min(0.82, Double(builderSelected.count) / Double(max(1, topic.builder.targetTokens.count)) * 0.82))
         case .vocabBlitz:
-            return max(0.06, Double(matchedPairIds.count) / Double(max(1, topic.matchPairs.count)))
+            return max(0.08, Double(matchedPairIds.count) / Double(max(1, topic.matchPairs.count)))
         default:
-            return 0.06
+            return 0.08
         }
     }
 
-    private var isSpeakingCloze: Bool {
-        audio.currentlySpeakingText == topic.cloze.spokenGerman.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var lessonBaseXP: Int {
+        switch lesson.kind {
+        case .audioCloze: return 20
+        case .sentenceBuilder: return 25
+        case .vocabBlitz: return 30
+        default: return 20
+        }
+    }
+
+    private var stageAccentColor: Color {
+        switch lesson.kind {
+        case .audioCloze: return PlayPalette.readableSky(for: colorScheme)
+        case .sentenceBuilder: return PlayPalette.readableFocusLilac(for: colorScheme)
+        case .vocabBlitz: return PlayPalette.readableAmber(for: colorScheme)
+        default: return PlayPalette.readableSky(for: colorScheme)
+        }
+    }
+
+    private var currentAudioText: String {
+        switch lesson.kind {
+        case .audioCloze: return topic.cloze.spokenGerman
+        case .sentenceBuilder: return topic.builder.spokenGerman
+        default: return ""
+        }
+    }
+
+    private var isSpeakingActiveAudio: Bool {
+        let trimmed = currentAudioText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return audio.currentlySpeakingText == trimmed
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            // Minimalist Top Chrome: Close · Sleek Progress Bar · Hearts
-            minimalTopBar
+        ZStack {
+            // Subtle Celestial Ambient Aura + Static Dot Field
+            celestialStageBackdrop
 
-            // Serene Centered Focus Canvas (Zero Card-in-Card Clutter)
-            GeometryReader { geo in
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 16)
+            VStack(spacing: 0) {
+                // Minimalist Top Chrome: Close · Progress Rail · XP Pill · Hearts Pill
+                minimalTopBar
 
-                        VStack(alignment: .leading, spacing: 26) {
-                            switch lesson.kind {
-                            case .sentenceBuilder:
-                                sentenceBuilderCanvas
-                            case .vocabBlitz:
-                                vocabBlitzCanvas
-                            case .audioCloze:
-                                audioClozeCanvas
-                            default:
-                                sentenceBuilderCanvas
-                            }
+                // Centered Apple Glass Monolith
+                GeometryReader { geo in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 12)
+
+                            monolithCard
+                                .frame(maxWidth: 920)
+                                .padding(.horizontal, 36)
+
+                            Spacer(minLength: 20)
                         }
-                        .frame(maxWidth: 540, alignment: .leading)
-                        .padding(.horizontal, 28)
-
-                        Spacer(minLength: 20)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
                     }
-                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
                 }
-            }
 
-            // Full-Width Hairline Bottom Footer (Tints softly on Correct / Try Again)
-            minimalBottomFooter
+                // Full-Width Hairline Bottom Footer
+                minimalBottomFooter
+            }
         }
         .onAppear {
             setupGame()
             guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                 activeSlotPulse = true
             }
         }
-        .onChange(of: isSpeakingCloze) { _, speaking in
+        .onChange(of: isSpeakingActiveAudio) { _, speaking in
             guard !reduceMotion else { return }
             if speaking {
-                withAnimation(.easeInOut(duration: 0.42).repeatForever(autoreverses: true)) {
+                let speed = isSlowPlayback ? 0.62 : 0.42
+                withAnimation(.easeInOut(duration: speed).repeatForever(autoreverses: true)) {
                     wavePhase = true
                 }
             } else {
-                withAnimation(.easeOut(duration: 0.2)) {
+                withAnimation(.easeOut(duration: 0.22)) {
                     wavePhase = false
                 }
             }
@@ -140,8 +168,64 @@ public struct PlayMiniGameView: View {
             guard lesson.kind == .vocabBlitz, !blitzFinished, secondsRemaining > 0 else { return }
             secondsRemaining -= 1
         }
+        .focusable()
+        .onKeyPress { press in
+            handleKeyboardShortcut(press)
+        }
+        .playAdaptiveLessonSheetFrame()
+    }
+
+    // MARK: - Subtle Celestial Ambient Backdrop
+
+    private var celestialStageBackdrop: some View {
+        let isDark = colorScheme == .dark
+        return ZStack {
+            (isDark ? Color(red: 0.08, green: 0.09, blue: 0.115) : Color(NSColorOrUIColorBackground))
+
+            RadialGradient(
+                colors: [
+                    stageAccentColor.opacity(isDark ? 0.11 : 0.07),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.5, y: 0.18),
+                startRadius: 20,
+                endRadius: 520
+            )
+
+            RadialGradient(
+                colors: [
+                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.05 : 0.03),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.5, y: 0.88),
+                startRadius: 20,
+                endRadius: 420
+            )
+
+            // Subtle static dot matrix (zero per-frame redraws)
+            Canvas { ctx, size in
+                let step: CGFloat = 28
+                let dotColor = Color.primary.opacity(isDark ? 0.055 : 0.045)
+                var y: CGFloat = 14
+                while y < size.height {
+                    var x: CGFloat = 14
+                    while x < size.width {
+                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(dotColor))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private var NSColorOrUIColorBackground: Color {
         #if os(macOS)
-        .frame(minWidth: 620, idealWidth: 700, minHeight: 520, idealHeight: 600)
+        Color(nsColor: .windowBackgroundColor)
+        #else
+        Color(uiColor: .systemGroupedBackground)
         #endif
     }
 
@@ -149,22 +233,29 @@ public struct PlayMiniGameView: View {
 
     private var minimalTopBar: some View {
         let rose = PlayPalette.readableRose(for: colorScheme)
+        let amber = PlayPalette.readableAmber(for: colorScheme)
+        let isDark = colorScheme == .dark
 
-        return HStack(spacing: 18) {
+        return HStack(spacing: 16) {
             Button {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Circle()
+                            .fill(Color.primary.opacity(isDark ? 0.05 : 0.06))
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+                    )
                     .contentShape(Circle())
-                    .silkyHover(cornerRadius: 999, glowColor: .secondary, hoverScale: 1.08, showSheen: false)
+                    .silkyHover(cornerRadius: 999, glowColor: .secondary, hoverScale: 1.07, showSheen: false)
             }
             .silkyTactile(pressedScale: 0.92)
             .help("Close lesson")
 
-            // Ultra-clean continuous Sky -> Emerald progress rail
+            // Continuous Sky -> Emerald progress rail
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule()
@@ -177,345 +268,295 @@ public struct PlayMiniGameView: View {
                                 endPoint: .trailing
                             )
                         )
-                        .frame(width: max(14, geo.size.width * lessonProgress))
+                        .frame(width: max(16, geo.size.width * lessonProgress))
+                        .shadow(color: PlayPalette.primaryColor(for: .sky).opacity(0.35), radius: 6, y: 0)
                         .animation(.spring(response: 0.45, dampingFraction: 0.86), value: lessonProgress)
                 }
             }
             .frame(height: 8)
 
+            // +XP Pill
+            Text("+\(lessonBaseXP) XP")
+                .scaledFont(size: 12, weight: .bold, design: .monospaced)
+                .monospacedDigit()
+                .foregroundStyle(amber)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5.5)
+                .background(
+                    Capsule()
+                        .fill(amber.opacity(0.11))
+                        .overlay(Capsule().strokeBorder(amber.opacity(0.26), lineWidth: 1))
+                )
+
+            // Hearts Pill
             HStack(spacing: 5) {
                 Image(systemName: "heart.fill")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(rose)
                 Text("\(store.playProfile.hearts)")
-                    .scaledFont(size: 14, weight: .bold, design: .rounded)
+                    .scaledFont(size: 13.5, weight: .bold, design: .rounded)
                     .monospacedDigit()
                     .foregroundStyle(rose)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5.5)
+            .background(
+                Capsule()
+                    .fill(rose.opacity(0.11))
+                    .overlay(Capsule().strokeBorder(rose.opacity(0.25), lineWidth: 1))
+            )
         }
-        .padding(.horizontal, 26)
-        .padding(.top, 20)
+        .frame(maxWidth: 920)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 36)
+        .padding(.top, 22)
         .padding(.bottom, 12)
     }
 
-    // MARK: - Sentence Builder Canvas (English Prompt -> 2 Notebook Hairlines -> Centered Tiles)
+    // MARK: - Apple Glass Monolith Container
 
-    private var sentenceBuilderCanvas: some View {
-        let exercise = topic.builder
-        let lilac = PlayPalette.readableFocusLilac(for: colorScheme)
-        let sky = PlayPalette.readableSky(for: colorScheme)
+    private var monolithCard: some View {
+        let isDark = colorScheme == .dark
 
-        return VStack(alignment: .leading, spacing: 24) {
-            // 1. Quiet Badge + Bold Prompt
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(lilac)
-                    Text("TRANSLATE INTO GERMAN")
-                        .scaledFont(size: 11, weight: .bold, design: .rounded)
-                        .tracking(0.6)
-                        .foregroundStyle(lilac)
-                }
-
-                Text("Write this in German")
-                    .scaledFont(size: 24, weight: .bold, design: .rounded)
-            }
-
-            // 2. Scholar Owl + Clean Speech Pill (English Only while quizzing)
-            HStack(alignment: .center, spacing: 16) {
-                ScholarOwlCompanionView(size: 64)
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(exercise.promptEnglish)
-                        .scaledFont(size: 17, weight: .semibold, design: .rounded)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    // Post-check reveal: German sentence with inline floating word-gloss popover + audio
-                    if builderCheckedCorrect != nil {
-                        HStack(spacing: 10) {
-                            FancyAudioOrbButton(text: exercise.spokenGerman, showLabel: false, includeSlowButton: true)
-
-                            FlowLayout(spacing: 6) {
-                                ForEach(Array(exercise.targetTokens.enumerated()), id: \.offset) { idx, word in
-                                    let clean = word.trimmingCharacters(in: .punctuationCharacters)
-                                    let gloss = exercise.wordGlosses[word] ?? exercise.wordGlosses[clean] ?? "Tap to hear"
-                                    let isFocus = idx == exercise.focusWordIndex
-                                    let isPeeking = peekedWordIndex == idx
-
-                                    Button {
-                                        NativeAudioEngine.shared.speak(clean, languageId: "german", slow: false)
-                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
-                                            peekedWordIndex = (peekedWordIndex == idx) ? nil : idx
-                                        }
-                                    } label: {
-                                        Text(word)
-                                            .scaledFont(size: 14.5, weight: isFocus ? .bold : .semibold, design: .rounded)
-                                            .foregroundStyle(isFocus ? lilac : .primary)
-                                            .overlay(alignment: .bottom) {
-                                                Rectangle()
-                                                    .stroke(style: StrokeStyle(lineWidth: 1.3, dash: [2, 2.5]))
-                                                    .foregroundStyle(isFocus ? lilac.opacity(0.85) : Color.secondary.opacity(0.45))
-                                                    .frame(height: 1)
-                                                    .offset(y: 2)
-                                            }
-                                    }
-                                    .buttonStyle(.plain)
-                                    .overlay(alignment: .top) {
-                                        if isPeeking {
-                                            Text(gloss)
-                                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
-                                                .foregroundStyle(.primary)
-                                                .fixedSize()
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 5)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                        .fill(.ultraThickMaterial)
-                                                        .overlay(
-                                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                                .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
-                                                        )
-                                                        .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
-                                                )
-                                                .offset(y: -34)
-                                                .transition(.scale(scale: 0.92).combined(with: .opacity))
-                                                .zIndex(10)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.top, 2)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.primary.opacity(0.035))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                        )
-                )
-            }
-
-            // 3. Clean 2-Line Notebook Answer Area (Drag & Drop Reorderable)
-            VStack(alignment: .leading, spacing: 0) {
-                Rectangle()
-                    .fill(isBuilderTrayTargeted ? sky.opacity(0.65) : Color.primary.opacity(0.14))
-                    .frame(height: isBuilderTrayTargeted ? 1.5 : 1)
-
-                ZStack(alignment: .leading) {
-                    if builderSelected.isEmpty {
-                        Text("Tap or drag tiles here…")
-                            .scaledFont(size: 14, weight: .regular, design: .rounded)
-                            .foregroundStyle(.secondary.opacity(0.65))
-                            .padding(.vertical, 18)
-                    } else {
-                        FlowLayout(spacing: 8) {
-                            ForEach(builderSelected) { tile in
-                                let isTargetedTile = targetedBuilderTileId == tile.id && builderCheckedCorrect != true
-                                HStack(spacing: 4) {
-                                    if isTargetedTile {
-                                        Capsule()
-                                            .fill(sky)
-                                            .frame(width: 3, height: 28)
-                                            .transition(.scale.combined(with: .opacity))
-                                    }
-                                    Button {
-                                        guard builderCheckedCorrect != true else { return }
-                                        PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                                            builderSelected.removeAll { $0.id == tile.id }
-                                            builderCheckedCorrect = nil
-                                        }
-                                    } label: {
-                                        minimalWordTile(tile.text, isPlaced: true, isUsed: false)
-                                    }
-                                    .silkyTactile(pressedScale: 0.95)
-                                    .draggable(tile.id) {
-                                        minimalWordTile(tile.text, isPlaced: true, isUsed: false)
-                                    }
-                                }
-                                .dropDestination(for: String.self) { items, _ in
-                                    guard builderCheckedCorrect != true,
-                                          let draggedId = items.first else { return false }
-                                    return handleBuilderDrop(draggedId: draggedId, beforeTileId: tile.id)
-                                } isTargeted: { targeted in
-                                    withAnimation(.spring(response: 0.22, dampingFraction: 0.84)) {
-                                        targetedBuilderTileId = targeted ? tile.id : (targetedBuilderTileId == tile.id ? nil : targetedBuilderTileId)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.vertical, 12)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-
-                Rectangle()
-                    .fill(isBuilderTrayTargeted ? sky.opacity(0.65) : Color.primary.opacity(0.14))
-                    .frame(height: isBuilderTrayTargeted ? 1.5 : 1)
-            }
-            .contentShape(Rectangle())
-            .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isBuilderTrayTargeted)
-            .dropDestination(for: String.self) { items, _ in
-                guard builderCheckedCorrect != true,
-                      let draggedId = items.first else { return false }
-                return handleBuilderDrop(draggedId: draggedId, beforeTileId: nil)
-            } isTargeted: { targeted in
-                isBuilderTrayTargeted = targeted
-            }
-
-            // 4. Centered Minimalist Word Bank (Tap or Drag; Drop back to remove)
-            FlowLayout(spacing: 10) {
-                ForEach(builderPool) { tile in
-                    let isUsed = builderSelected.contains(tile)
-                    Button {
-                        guard !isUsed, builderCheckedCorrect != true else { return }
-                        PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                        NativeAudioEngine.shared.speak(tile.text, languageId: "german", slow: false)
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                            builderSelected.append(tile)
-                            builderCheckedCorrect = nil
-                        }
-                    } label: {
-                        minimalWordTile(tile.text, isPlaced: false, isUsed: isUsed)
-                    }
-                    .silkyTactile(pressedScale: 0.95)
-                    .disabled(isUsed || builderCheckedCorrect == true)
-                    .draggable(isUsed ? "" : tile.id) {
-                        minimalWordTile(tile.text, isPlaced: true, isUsed: false)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.top, 4)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isBuilderBankTargeted ? PlayPalette.readableRose(for: colorScheme).opacity(0.07) : Color.clear)
-            )
-            .dropDestination(for: String.self) { items, _ in
-                guard builderCheckedCorrect != true,
-                      let draggedId = items.first,
-                      builderSelected.contains(where: { $0.id == draggedId }) else { return false }
-                PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                    builderSelected.removeAll { $0.id == draggedId }
-                    builderCheckedCorrect = nil
-                }
-                return true
-            } isTargeted: { targeted in
-                isBuilderBankTargeted = targeted
+        return VStack(spacing: 0) {
+            switch lesson.kind {
+            case .audioCloze:
+                audioClozeMonolithContent
+            case .sentenceBuilder:
+                sentenceBuilderMonolithContent
+            case .vocabBlitz:
+                vocabBlitzMonolithContent
+            default:
+                sentenceBuilderMonolithContent
             }
         }
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: isDark
+                            ? [Color.white.opacity(0.052), Color.white.opacity(0.018)]
+                            : [Color.white.opacity(0.92), Color.white.opacity(0.78)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.primary.opacity(isDark ? 0.14 : 0.10),
+                            Color.primary.opacity(isDark ? 0.06 : 0.05)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.44 : 0.10), radius: 34, y: 18)
     }
 
-    // MARK: - Audio Cloze Canvas (Owl + Audio Bubble -> Open Underlined Sentence -> Centered Tiles)
+    // MARK: - Shared Centered Island Crown & Fade Hairline
 
-    private var audioClozeCanvas: some View {
+    private func centeredIslandCrown<CapsuleContent: View>(
+        eyebrow: String,
+        accent: Color,
+        @ViewBuilder capsule: () -> CapsuleContent
+    ) -> some View {
+        let isDark = colorScheme == .dark
+        return VStack(spacing: 16) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 5.5, height: 5.5)
+                    .shadow(color: accent.opacity(0.85), radius: 5)
+                Text(eyebrow)
+                    .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                    .tracking(1.4)
+                    .foregroundStyle(accent.opacity(0.92))
+            }
+
+            capsule()
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 32)
+        .padding(.top, 26)
+        .padding(.bottom, 24)
+        .background(
+            RadialGradient(
+                colors: [accent.opacity(isDark ? 0.10 : 0.07), Color.clear],
+                center: .top,
+                startRadius: 10,
+                endRadius: 340
+            )
+        )
+    }
+
+    private var fadeHairline: some View {
+        LinearGradient(
+            colors: [Color.clear, Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.09), Color.clear],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        .frame(height: 1)
+    }
+
+    // MARK: - Floating Dynamic Island Audio Capsule (Design B)
+
+    private func dynamicIslandAudioCapsule(text: String, accent: Color, deepAccent: Color) -> some View {
+        let isDark = colorScheme == .dark
+        let isPlaying = audio.currentlySpeakingText == text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return HStack(spacing: 14) {
+            // Glowing Play Orb
+            Button {
+                NativeAudioEngine.shared.speak(text, languageId: "german", slow: isSlowPlayback)
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [accent, deepAccent],
+                                center: UnitPoint(x: 0.32, y: 0.28),
+                                startRadius: 2,
+                                endRadius: 26
+                            )
+                        )
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.white.opacity(0.38), lineWidth: 1)
+                        )
+                        .shadow(color: accent.opacity(isPlaying ? 0.55 : 0.34), radius: isPlaying ? 14 : 9)
+
+                    Image(systemName: isPlaying ? "waveform" : "play.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .offset(x: isPlaying ? 0 : 1)
+                }
+                .frame(width: 40, height: 40)
+                .silkyHover(cornerRadius: 999, glowColor: accent, hoverScale: 1.06, showSheen: false)
+            }
+            .silkyTactile(pressedScale: 0.94)
+            .help(isSlowPlayback ? "Play German audio (0.75× slow)" : "Play German audio (1.0×)")
+
+            // 24-Bar Reactive Studio Equalizer
+            HStack(spacing: 4) {
+                ForEach(Array(waveformHeights.enumerated()), id: \.offset) { idx, baseHeight in
+                    let modulated: CGFloat = {
+                        guard isPlaying else { return baseHeight }
+                        let alt = (idx % 2 == 0) ? (wavePhase ? 1.15 : 0.42) : (wavePhase ? 0.46 : 1.12)
+                        return max(6, min(26, baseHeight * alt))
+                    }()
+                    Capsule()
+                        .fill(
+                            isPlaying
+                                ? LinearGradient(
+                                    colors: [accent, PlayPalette.primaryColor(for: .emerald)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                : LinearGradient(
+                                    colors: [accent.opacity(isDark ? 0.40 : 0.48), accent.opacity(isDark ? 0.26 : 0.34)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                        )
+                        .frame(maxWidth: 3.5, minHeight: modulated, maxHeight: modulated)
+                        .animation(
+                            isPlaying ? .easeInOut(duration: isSlowPlayback ? 0.55 : 0.36).delay(Double(idx % 6) * 0.04) : .easeOut(duration: 0.22),
+                            value: wavePhase
+                        )
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 26)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                NativeAudioEngine.shared.speak(text, languageId: "german", slow: isSlowPlayback)
+            }
+
+            // 1.0× / 0.75× Speed Pill
+            Button {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                    isSlowPlayback.toggle()
+                }
+                NativeAudioEngine.shared.speak(text, languageId: "german", slow: isSlowPlayback)
+            } label: {
+                Text(isSlowPlayback ? "0.75×" : "1.0×")
+                    .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
+                    .monospacedDigit()
+                    .foregroundStyle(isSlowPlayback ? accent : .secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(
+                        Capsule()
+                            .fill(isSlowPlayback ? accent.opacity(0.16) : Color.primary.opacity(isDark ? 0.06 : 0.07))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(
+                                        isSlowPlayback ? accent.opacity(0.45) : Color.primary.opacity(0.12),
+                                        lineWidth: 1
+                                    )
+                            )
+                    )
+                    .silkyHover(cornerRadius: 999, glowColor: accent, hoverScale: 1.04, showSheen: false)
+            }
+            .silkyTactile(pressedScale: 0.95)
+            .help("Toggle playback speed (1.0× / 0.75×)")
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: 480)
+        .background(
+            Capsule()
+                .fill(isDark ? Color(red: 0.055, green: 0.07, blue: 0.10).opacity(0.92) : Color.white.opacity(0.92))
+                .overlay(
+                    Capsule()
+                        .strokeBorder(accent.opacity(isPlaying ? 0.52 : 0.28), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(isDark ? 0.42 : 0.10), radius: 18, y: 8)
+                .shadow(color: accent.opacity(isPlaying ? 0.20 : 0.10), radius: 18)
+        )
+    }
+
+    // MARK: - 1. Audio Cloze Monolith Content
+
+    private var audioClozeMonolithContent: some View {
         let cloze = topic.cloze
         let sky = PlayPalette.readableSky(for: colorScheme)
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
         let rose = PlayPalette.readableRose(for: colorScheme)
         let nextEmptySlotIndex = clozeSlots.firstIndex(where: { $0 == nil })
 
-        return VStack(alignment: .leading, spacing: 26) {
-            // 1. Quiet Badge + Bold Prompt
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "waveform")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(sky)
-                    Text("LISTEN & COMPLETE")
-                        .scaledFont(size: 11, weight: .bold, design: .rounded)
-                        .tracking(0.6)
-                        .foregroundStyle(sky)
-                }
-
-                Text("Fill in the missing German words")
-                    .scaledFont(size: 24, weight: .bold, design: .rounded)
-            }
-
-            // 2. Scholar Owl + Clean Speech Bubble with Audio Controls & Meaning
-            HStack(alignment: .center, spacing: 16) {
-                ScholarOwlCompanionView(size: 64)
-
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(spacing: 10) {
-                        Button {
-                            NativeAudioEngine.shared.speak(cloze.spokenGerman, languageId: "german", slow: false)
-                        } label: {
-                            HStack(spacing: 8) {
-                                heroWaveformBars(color: .white, isAnimating: isSpeakingCloze && wavePhase)
-                                Text(isSpeakingCloze ? "Listening…" : "Listen")
-                                    .scaledFont(size: 13.5, weight: .bold, design: .rounded)
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule()
-                                    .fill(PlayPalette.primaryColor(for: .sky))
-                                    .shadow(color: PlayPalette.lipColor(for: .sky), radius: 0, y: 2.5)
-                            )
-                            .silkyHover(cornerRadius: 999, glowColor: PlayPalette.primaryColor(for: .sky), hoverScale: 1.03)
-                        }
-                        .silkyTactile(pressedScale: 0.96)
-
-                        Button {
-                            NativeAudioEngine.shared.speak(cloze.spokenGerman, languageId: "german", slow: true)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "tortoise.fill")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                Text("0.75×")
-                                    .scaledFont(size: 12.5, weight: .bold, design: .monospaced)
-                            }
-                            .foregroundStyle(sky)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule()
-                                    .fill(sky.opacity(0.12))
-                                    .overlay(Capsule().strokeBorder(sky.opacity(0.28), lineWidth: 1))
-                            )
-                            .silkyHover(cornerRadius: 999, glowColor: sky, hoverScale: 1.03)
-                        }
-                        .silkyTactile(pressedScale: 0.96)
-                    }
-
-                    Text("“\(cloze.translation)”")
-                        .scaledFont(size: 14, weight: .medium, design: .rounded)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.primary.opacity(0.035))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                        )
+        return VStack(spacing: 0) {
+            // Centered Island Crown
+            centeredIslandCrown(
+                eyebrow: "\(topic.subStage) · LISTEN & COMPLETE",
+                accent: sky
+            ) {
+                dynamicIslandAudioCapsule(
+                    text: cloze.spokenGerman,
+                    accent: PlayPalette.primaryColor(for: .sky),
+                    deepAccent: Color(red: 0.01, green: 0.52, blue: 0.78)
                 )
             }
 
-            // 3. Open Hairline-Framed Cloze Sentence (Tap or Drag into any Blank)
-            VStack(alignment: .leading, spacing: 0) {
-                Rectangle().fill(Color.primary.opacity(0.14)).frame(height: 1)
+            fadeHairline
 
-                FlowLayout(spacing: 8) {
+            // Hero Center Stage: Oversized Centered Cloze Sentence + Quote
+            VStack(spacing: 20) {
+                FlowLayout(spacing: 10, lineSpacing: 14, alignment: .center) {
                     ForEach(Array(cloze.tokens.enumerated()), id: \.offset) { idx, tok in
                         if let word = tok {
                             Text(word)
-                                .scaledFont(size: 19, weight: .semibold, design: .rounded)
-                                .padding(.vertical, 6)
+                                .scaledFont(size: 28, weight: .bold, design: .rounded)
+                                .foregroundStyle(.primary)
+                                .padding(.vertical, 4)
                         } else {
                             let slotIdx = cloze.tokens.prefix(idx).filter { $0 == nil }.count
                             let filled = slotIdx < clozeSlots.count ? clozeSlots[slotIdx] : nil
@@ -523,7 +564,12 @@ public struct PlayMiniGameView: View {
                             let isActiveTarget = ((slotIdx == nextEmptySlotIndex) && clozeSolved == nil) || isDropTarget
                             let slotAccent: Color = {
                                 if clozeSolved == true { return emerald }
-                                if clozeSolved == false { return rose }
+                                if clozeSolved == false {
+                                    if let filled, slotIdx < cloze.answers.count, filled == cloze.answers[slotIdx] {
+                                        return emerald
+                                    }
+                                    return rose
+                                }
                                 return sky
                             }()
 
@@ -535,36 +581,37 @@ public struct PlayMiniGameView: View {
                                     clozeSolved = nil
                                 }
                             } label: {
-                                Text(filled ?? "______")
-                                    .scaledFont(size: 16, weight: .bold, design: .rounded)
-                                    .foregroundStyle(filled != nil ? slotAccent : (isActiveTarget ? sky : .secondary.opacity(0.6)))
-                                    .padding(.horizontal, 13)
-                                    .padding(.vertical, 6)
+                                Text(filled ?? "_____")
+                                    .scaledFont(size: 22, weight: .bold, design: .rounded)
+                                    .foregroundStyle(filled != nil ? (clozeSolved == nil ? .primary : slotAccent) : (isActiveTarget ? sky : .secondary.opacity(0.45)))
+                                    .frame(minWidth: 108, minHeight: 46)
+                                    .padding(.horizontal, 16)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
                                             .fill(
                                                 isDropTarget
-                                                ? sky.opacity(0.24)
-                                                : (filled != nil
-                                                   ? slotAccent.opacity(0.15)
-                                                   : (isActiveTarget ? sky.opacity(activeSlotPulse ? 0.13 : 0.06) : Color.primary.opacity(0.03)))
+                                                    ? sky.opacity(0.24)
+                                                    : (filled != nil
+                                                       ? slotAccent.opacity(0.17)
+                                                       : (isActiveTarget ? sky.opacity(activeSlotPulse ? 0.13 : 0.06) : Color.primary.opacity(0.03)))
                                             )
                                             .overlay(
-                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
                                                     .strokeBorder(
-                                                        isDropTarget ? sky : (filled != nil ? slotAccent.opacity(0.55) : (isActiveTarget ? sky.opacity(0.70) : Color.primary.opacity(0.16))),
-                                                        style: StrokeStyle(lineWidth: isDropTarget ? 1.8 : 1.2, dash: (filled == nil && !isDropTarget) ? [4, 3] : [])
+                                                        isDropTarget ? sky : (filled != nil ? slotAccent.opacity(0.62) : (isActiveTarget ? sky.opacity(0.75) : Color.primary.opacity(0.18))),
+                                                        style: StrokeStyle(lineWidth: isDropTarget ? 1.8 : 1.4, dash: (filled == nil && !isDropTarget) ? [4, 3.5] : [])
                                                     )
                                             )
+                                            .shadow(color: isActiveTarget ? sky.opacity(activeSlotPulse ? 0.24 : 0.10) : .clear, radius: 14)
                                     )
-                                    .scaleEffect(isDropTarget ? 1.06 : 1.0)
+                                    .scaleEffect(isDropTarget ? 1.05 : 1.0)
                                     .animation(.spring(response: 0.25, dampingFraction: 0.82), value: isDropTarget)
-                                    .silkyHover(cornerRadius: 10, glowColor: slotAccent, hoverScale: 1.04, isEnabled: filled != nil && clozeSolved != true)
+                                    .silkyHover(cornerRadius: 14, glowColor: slotAccent, hoverScale: 1.03, isEnabled: filled != nil && clozeSolved != true)
                             }
                             .silkyTactile(pressedScale: 0.96)
                             .draggable(filled ?? "") {
                                 if let filled {
-                                    minimalWordTile(filled, isPlaced: true, isUsed: false)
+                                    sculptedKeycap(filled, shortcutNumber: nil, isPlaced: true, isUsed: false, accent: sky)
                                 }
                             }
                             .dropDestination(for: String.self) { items, _ in
@@ -592,77 +639,312 @@ public struct PlayMiniGameView: View {
                         }
                     }
                 }
-                .padding(.vertical, 16)
+                .frame(maxWidth: 800)
 
-                Rectangle().fill(Color.primary.opacity(0.14)).frame(height: 1)
+                // Editorial English Translation Quote
+                (Text("“").foregroundColor(sky.opacity(0.70)).fontWeight(.bold)
+                 + Text(cloze.translation).foregroundColor(.secondary)
+                 + Text("”").foregroundColor(sky.opacity(0.70)).fontWeight(.bold))
+                    .scaledFont(size: 16.5, weight: .medium, design: .rounded)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 660)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 40)
+            .padding(.vertical, 42)
 
-            // 4. Centered Word Bank
-            FlowLayout(spacing: 10) {
-                ForEach(cloze.options, id: \.self) { option in
-                    let used = clozeSlots.contains(option)
-                    Button {
-                        guard !used, clozeSolved != true,
-                              let emptyIdx = clozeSlots.firstIndex(where: { $0 == nil }) else { return }
-                        PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                        NativeAudioEngine.shared.speak(option, languageId: "german", slow: false)
-                        withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
-                            clozeSlots[emptyIdx] = option
-                            clozeSolved = nil
+            // Recessed Dark-Glass Keycap Tray
+            recessedKeycapTray(caption: "SELECT MISSING WORDS · KEYBOARD 1 – \(cloze.options.count)") {
+                FlowLayout(spacing: 12, lineSpacing: 12, alignment: .center) {
+                    ForEach(Array(cloze.options.enumerated()), id: \.element) { idx, option in
+                        let used = clozeSlots.contains(option)
+                        Button {
+                            guard !used, clozeSolved != true,
+                                  let emptyIdx = clozeSlots.firstIndex(where: { $0 == nil }) else { return }
+                            PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
+                            NativeAudioEngine.shared.speak(option, languageId: "german", slow: false)
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                                clozeSlots[emptyIdx] = option
+                                clozeSolved = nil
+                            }
+                        } label: {
+                            sculptedKeycap(option, shortcutNumber: idx + 1, isPlaced: false, isUsed: used, accent: sky)
                         }
-                    } label: {
-                        minimalWordTile(option, isPlaced: false, isUsed: used)
-                    }
-                    .silkyTactile(pressedScale: 0.95)
-                    .disabled(used || clozeSolved == true)
-                    .draggable(option) {
-                        minimalWordTile(option, isPlaced: true, isUsed: false)
+                        .silkyTactile(pressedScale: 0.95)
+                        .disabled(used || clozeSolved == true)
+                        .draggable(option) {
+                            sculptedKeycap(option, shortcutNumber: nil, isPlaced: true, isUsed: false, accent: sky)
+                        }
                     }
                 }
+                .frame(maxWidth: 800)
             }
-            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
-    // MARK: - 60-Second Vocab Blitz Canvas
+    // MARK: - 2. Sentence Builder Monolith Content
 
-    private var vocabBlitzCanvas: some View {
-        let amber = PlayPalette.readableAmber(for: colorScheme)
-        let rose = PlayPalette.readableRose(for: colorScheme)
+    private var sentenceBuilderMonolithContent: some View {
+        let exercise = topic.builder
+        let lilac = PlayPalette.readableFocusLilac(for: colorScheme)
+        let isDark = colorScheme == .dark
 
-        return VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bolt.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(amber)
-                        Text("SPEED MATCH")
-                            .scaledFont(size: 11, weight: .bold, design: .rounded)
-                            .tracking(0.6)
-                            .foregroundStyle(amber)
-                    }
-                    Text("Tap the matching pairs")
-                        .scaledFont(size: 24, weight: .bold, design: .rounded)
-                }
-
-                Spacer()
-
-                HStack(spacing: 5) {
-                    Image(systemName: "timer")
-                        .font(.system(size: 12, weight: .bold))
-                    Text("\(secondsRemaining)s")
-                        .scaledFont(size: 13.5, weight: .bold, design: .monospaced)
-                        .monospacedDigit()
-                }
-                .foregroundStyle(secondsRemaining <= 10 ? rose : amber)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(Color.primary.opacity(0.06)))
+        return VStack(spacing: 0) {
+            // Centered Island Crown with Target German Audio Island (post-check or ear-training)
+            centeredIslandCrown(
+                eyebrow: "\(topic.subStage) · TRANSLATE INTO GERMAN",
+                accent: lilac
+            ) {
+                dynamicIslandAudioCapsule(
+                    text: exercise.spokenGerman,
+                    accent: lilac,
+                    deepAccent: Color(red: 0.48, green: 0.23, blue: 0.93)
+                )
             }
 
-            HStack(alignment: .top, spacing: 14) {
-                VStack(spacing: 10) {
+            fadeHairline
+
+            // Hero Center Stage: English Prompt + Magnetic Assembly Rail
+            VStack(spacing: 24) {
+                (Text("“").foregroundColor(lilac.opacity(0.75)).fontWeight(.bold)
+                 + Text(exercise.promptEnglish).foregroundColor(.primary)
+                 + Text("”").foregroundColor(lilac.opacity(0.75)).fontWeight(.bold))
+                    .scaledFont(size: 24, weight: .bold, design: .rounded)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 720)
+
+                // Post-check reveal: German sentence with inline tap-to-gloss popover
+                if builderCheckedCorrect != nil {
+                    FlowLayout(spacing: 8, lineSpacing: 8, alignment: .center) {
+                        ForEach(Array(exercise.targetTokens.enumerated()), id: \.offset) { idx, word in
+                            let clean = word.trimmingCharacters(in: .punctuationCharacters)
+                            let gloss = exercise.wordGlosses[word] ?? exercise.wordGlosses[clean] ?? "Tap to hear"
+                            let isFocus = idx == exercise.focusWordIndex
+                            let isPeeking = peekedWordIndex == idx
+
+                            Button {
+                                NativeAudioEngine.shared.speak(clean, languageId: "german", slow: false)
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
+                                    peekedWordIndex = (peekedWordIndex == idx) ? nil : idx
+                                }
+                            } label: {
+                                Text(word)
+                                    .scaledFont(size: 15, weight: isFocus ? .bold : .semibold, design: .rounded)
+                                    .foregroundStyle(isFocus ? lilac : .secondary)
+                                    .overlay(alignment: .bottom) {
+                                        Rectangle()
+                                            .stroke(style: StrokeStyle(lineWidth: 1.3, dash: [2, 2.5]))
+                                            .foregroundStyle(isFocus ? lilac.opacity(0.85) : Color.secondary.opacity(0.45))
+                                            .frame(height: 1)
+                                            .offset(y: 2)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .overlay(alignment: .top) {
+                                if isPeeking {
+                                    Text(gloss)
+                                        .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                                        .foregroundStyle(.primary)
+                                        .fixedSize()
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(.ultraThickMaterial)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                                                )
+                                                .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
+                                        )
+                                        .offset(y: -34)
+                                        .transition(.scale(scale: 0.92).combined(with: .opacity))
+                                        .zIndex(10)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: 700)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                // Sculpted Magnetic Assembly Rail (Drag & Drop Reorderable)
+                ZStack {
+                    if builderSelected.isEmpty {
+                        Text("Tap or drag tiles below to assemble the German sentence…")
+                            .scaledFont(size: 15, weight: .medium, design: .rounded)
+                            .foregroundStyle(.secondary.opacity(0.55))
+                    } else {
+                        FlowLayout(spacing: 10, lineSpacing: 10, alignment: .center) {
+                            ForEach(builderSelected) { tile in
+                                let isTargetedTile = targetedBuilderTileId == tile.id && builderCheckedCorrect != true
+                                HStack(spacing: 4) {
+                                    if isTargetedTile {
+                                        Capsule()
+                                            .fill(lilac)
+                                            .frame(width: 3, height: 28)
+                                            .transition(.scale.combined(with: .opacity))
+                                    }
+                                    Button {
+                                        guard builderCheckedCorrect != true else { return }
+                                        PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
+                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                            builderSelected.removeAll { $0.id == tile.id }
+                                            builderCheckedCorrect = nil
+                                        }
+                                    } label: {
+                                        sculptedKeycap(tile.text, shortcutNumber: nil, isPlaced: true, isUsed: false, accent: lilac)
+                                    }
+                                    .silkyTactile(pressedScale: 0.95)
+                                    .draggable(tile.id) {
+                                        sculptedKeycap(tile.text, shortcutNumber: nil, isPlaced: true, isUsed: false, accent: lilac)
+                                    }
+                                }
+                                .dropDestination(for: String.self) { items, _ in
+                                    guard builderCheckedCorrect != true,
+                                          let draggedId = items.first else { return false }
+                                    return handleBuilderDrop(draggedId: draggedId, beforeTileId: tile.id)
+                                } isTargeted: { targeted in
+                                    withAnimation(.spring(response: 0.22, dampingFraction: 0.84)) {
+                                        targetedBuilderTileId = targeted ? tile.id : (targetedBuilderTileId == tile.id ? nil : targetedBuilderTileId)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: 760, minHeight: 74)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.black.opacity(isDark ? 0.22 : 0.035))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(
+                                    isBuilderTrayTargeted ? lilac : lilac.opacity(builderSelected.isEmpty ? 0.30 : 0.45),
+                                    style: StrokeStyle(lineWidth: isBuilderTrayTargeted ? 1.8 : 1.3, dash: builderSelected.isEmpty ? [5, 4] : [])
+                                )
+                        )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isBuilderTrayTargeted)
+                .dropDestination(for: String.self) { items, _ in
+                    guard builderCheckedCorrect != true,
+                          let draggedId = items.first else { return false }
+                    return handleBuilderDrop(draggedId: draggedId, beforeTileId: nil)
+                } isTargeted: { targeted in
+                    isBuilderTrayTargeted = targeted
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 40)
+            .padding(.vertical, 36)
+
+            // Recessed Dark-Glass Keycap Tray (Drop back to remove)
+            recessedKeycapTray(
+                caption: "TAP OR DRAG TILES IN ORDER · KEYBOARD 1 – \(min(9, builderPool.count))",
+                tintOverlay: isBuilderBankTargeted ? PlayPalette.readableRose(for: colorScheme).opacity(0.08) : .clear
+            ) {
+                FlowLayout(spacing: 11, lineSpacing: 11, alignment: .center) {
+                    ForEach(Array(builderPool.enumerated()), id: \.element.id) { idx, tile in
+                        let isUsed = builderSelected.contains(tile)
+                        Button {
+                            guard !isUsed, builderCheckedCorrect != true else { return }
+                            PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
+                            NativeAudioEngine.shared.speak(tile.text, languageId: "german", slow: false)
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                                builderSelected.append(tile)
+                                builderCheckedCorrect = nil
+                            }
+                        } label: {
+                            sculptedKeycap(tile.text, shortcutNumber: idx < 9 ? idx + 1 : nil, isPlaced: false, isUsed: isUsed, accent: lilac)
+                        }
+                        .silkyTactile(pressedScale: 0.95)
+                        .disabled(isUsed || builderCheckedCorrect == true)
+                        .draggable(isUsed ? "" : tile.id) {
+                            sculptedKeycap(tile.text, shortcutNumber: nil, isPlaced: true, isUsed: false, accent: lilac)
+                        }
+                    }
+                }
+                .frame(maxWidth: 800)
+            }
+            .dropDestination(for: String.self) { items, _ in
+                guard builderCheckedCorrect != true,
+                      let draggedId = items.first,
+                      builderSelected.contains(where: { $0.id == draggedId }) else { return false }
+                PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    builderSelected.removeAll { $0.id == draggedId }
+                    builderCheckedCorrect = nil
+                }
+                return true
+            } isTargeted: { targeted in
+                isBuilderBankTargeted = targeted
+            }
+        }
+    }
+
+    // MARK: - 3. 60-Second Vocab Blitz Monolith Content
+
+    private var vocabBlitzMonolithContent: some View {
+        let amber = PlayPalette.readableAmber(for: colorScheme)
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        let rose = PlayPalette.readableRose(for: colorScheme)
+        let isDark = colorScheme == .dark
+
+        return VStack(spacing: 0) {
+            // Centered Island Crown with Live Countdown + Match Telemetry Island
+            centeredIslandCrown(
+                eyebrow: "\(topic.subStage) · 60S VOCABULARY BLITZ",
+                accent: amber
+            ) {
+                HStack(spacing: 14) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "timer")
+                            .font(.system(size: 13, weight: .bold))
+                        Text(String(format: "00:%02d", secondsRemaining))
+                            .scaledFont(size: 14, weight: .bold, design: .monospaced)
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(secondsRemaining <= 10 ? rose : amber)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(
+                        Capsule()
+                            .fill((secondsRemaining <= 10 ? rose : amber).opacity(0.14))
+                            .overlay(Capsule().strokeBorder((secondsRemaining <= 10 ? rose : amber).opacity(0.35), lineWidth: 1))
+                    )
+
+                    Text("\(matchedPairIds.count) / \(topic.matchPairs.count) MATCHED")
+                        .scaledFont(size: 12.5, weight: .bold, design: .monospaced)
+                        .monospacedDigit()
+                        .foregroundStyle(emerald)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(
+                            Capsule()
+                                .fill(emerald.opacity(0.14))
+                                .overlay(Capsule().strokeBorder(emerald.opacity(0.34), lineWidth: 1))
+                        )
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule()
+                        .fill(isDark ? Color(red: 0.055, green: 0.07, blue: 0.10).opacity(0.90) : Color.white.opacity(0.92))
+                        .overlay(Capsule().strokeBorder(amber.opacity(0.26), lineWidth: 1))
+                        .shadow(color: Color.black.opacity(isDark ? 0.36 : 0.08), radius: 14, y: 6)
+                )
+            }
+
+            fadeHairline
+
+            // Paired Sculpted Glass Tiles
+            HStack(alignment: .top, spacing: 24) {
+                VStack(spacing: 12) {
                     ForEach(leftPairs) { pair in
                         let matched = matchedPairIds.contains(pair.id)
                         let selected = selectedLeftId == pair.id
@@ -674,7 +956,7 @@ public struct PlayMiniGameView: View {
                             }
                             evaluateBlitzMatch()
                         } label: {
-                            matchCard(pair.german, matched: matched, selected: selected)
+                            matchCard(pair.german, matched: matched, selected: selected, accent: amber)
                         }
                         .silkyTactile(pressedScale: 0.97)
                         .disabled(matched || secondsRemaining == 0)
@@ -682,7 +964,7 @@ public struct PlayMiniGameView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     ForEach(rightPairs) { pair in
                         let matched = matchedPairIds.contains(pair.id)
                         let selected = selectedRightId == pair.id
@@ -693,7 +975,7 @@ public struct PlayMiniGameView: View {
                             }
                             evaluateBlitzMatch()
                         } label: {
-                            matchCard(pair.english, matched: matched, selected: selected)
+                            matchCard(pair.english, matched: matched, selected: selected, accent: amber)
                         }
                         .silkyTactile(pressedScale: 0.97)
                         .disabled(matched || secondsRemaining == 0)
@@ -701,10 +983,143 @@ public struct PlayMiniGameView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: 780)
+            .padding(.horizontal, 40)
+            .padding(.vertical, 34)
+
+            // Recessed Caption Strip
+            recessedKeycapTray(caption: "TAP ONE GERMAN TILE ON THE LEFT AND ITS ENGLISH MATCH ON THE RIGHT") {
+                EmptyView()
+            }
         }
     }
 
-    // MARK: - Minimal Full-Width Bottom Footer (Softly Tints on Feedback)
+    // MARK: - Recessed Dark-Glass Keycap Tray & Sculpted Keycaps
+
+    private func recessedKeycapTray<Content: View>(
+        caption: String,
+        tintOverlay: Color = .clear,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let isDark = colorScheme == .dark
+        return VStack(spacing: 14) {
+            Text(caption)
+                .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                .tracking(1.1)
+                .foregroundStyle(.secondary.opacity(0.65))
+
+            content()
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 32)
+        .padding(.top, 22)
+        .padding(.bottom, 26)
+        .background(
+            ZStack {
+                Color.black.opacity(isDark ? 0.25 : 0.035)
+                tintOverlay
+            }
+        )
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.primary.opacity(isDark ? 0.07 : 0.08))
+                .frame(height: 1)
+        }
+    }
+
+    private func sculptedKeycap(
+        _ text: String,
+        shortcutNumber: Int?,
+        isPlaced: Bool,
+        isUsed: Bool,
+        accent: Color
+    ) -> some View {
+        let isDark = colorScheme == .dark
+        return HStack(spacing: 9) {
+            #if os(macOS)
+            if let shortcutNumber {
+                Text("\(shortcutNumber)")
+                    .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                    .foregroundStyle(.secondary.opacity(0.70))
+                    .frame(width: 21, height: 21)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(isDark ? 0.065 : 0.06))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                            )
+                    )
+            }
+            #endif
+
+            Text(text)
+                .scaledFont(size: 16.5, weight: .semibold, design: .rounded)
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 19)
+        .padding(.vertical, 11.5)
+        .background(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(
+                    isPlaced
+                        ? LinearGradient(colors: [accent.opacity(0.24), accent.opacity(0.12)], startPoint: .top, endPoint: .bottom)
+                        : LinearGradient(
+                            colors: isDark
+                                ? [Color.white.opacity(0.078), Color.white.opacity(0.032)]
+                                : [Color.white, Color.primary.opacity(0.03)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(
+                            isPlaced ? accent.opacity(0.55) : Color.primary.opacity(isDark ? 0.13 : 0.14),
+                            lineWidth: 1.1
+                        )
+                )
+                .shadow(color: isUsed ? .clear : Color.black.opacity(isDark ? 0.44 : 0.12), radius: 0, y: 3.5)
+                .shadow(color: isUsed ? .clear : Color.black.opacity(isDark ? 0.22 : 0.06), radius: 8, y: 6)
+        )
+        .silkyHover(cornerRadius: 15, glowColor: accent, hoverScale: 1.03, isEnabled: !isUsed)
+        .opacity(isUsed ? 0.20 : 1.0)
+    }
+
+    private func matchCard(_ text: String, matched: Bool, selected: Bool, accent: Color) -> some View {
+        let isDark = colorScheme == .dark
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+
+        return Text(text)
+            .scaledFont(size: 16.5, weight: selected ? .bold : .semibold, design: .rounded)
+            .foregroundStyle(matched ? emerald : (selected ? accent : .primary))
+            .strikethrough(matched)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 15)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(
+                        matched
+                            ? emerald.opacity(0.12)
+                            : (selected
+                               ? accent.opacity(0.16)
+                               : Color.primary.opacity(isDark ? 0.048 : 0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(
+                                matched ? emerald.opacity(0.45) : (selected ? accent : Color.primary.opacity(0.13)),
+                                lineWidth: selected ? 1.6 : 1.1
+                            )
+                    )
+                    .shadow(color: matched ? .clear : Color.black.opacity(isDark ? 0.36 : 0.10), radius: 0, y: 3.5)
+            )
+            .silkyHover(cornerRadius: 16, glowColor: accent, hoverScale: 1.02, isEnabled: !matched)
+            .opacity(matched ? 0.50 : 1.0)
+    }
+
+    // MARK: - Minimal Full-Width Bottom Footer
 
     private var minimalBottomFooter: some View {
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
@@ -713,15 +1128,15 @@ public struct PlayMiniGameView: View {
 
         let barTint: Color = {
             guard let feedback else { return Color.clear }
-            return (feedback.isPositive ? emerald : rose).opacity(colorScheme == .dark ? 0.14 : 0.10)
+            return (feedback.isPositive ? emerald : rose).opacity(colorScheme == .dark ? 0.13 : 0.09)
         }()
 
         return VStack(spacing: 0) {
             Rectangle()
                 .fill(
                     feedback != nil
-                    ? (feedback!.isPositive ? emerald : rose).opacity(0.32)
-                    : Color.primary.opacity(0.12)
+                    ? (feedback!.isPositive ? emerald : rose).opacity(0.34)
+                    : Color.primary.opacity(0.10)
                 )
                 .frame(height: 1)
 
@@ -731,7 +1146,7 @@ public struct PlayMiniGameView: View {
                         Image(systemName: feedback.isPositive ? "checkmark.circle.fill" : "xmark.circle.fill")
                             .font(.system(size: 20, weight: .bold))
                         Text(feedback.message)
-                            .scaledFont(size: 14, weight: .bold, design: .rounded)
+                            .scaledFont(size: 14.5, weight: .bold, design: .rounded)
                             .lineLimit(2)
                     }
                     .foregroundStyle(feedback.isPositive ? emerald : rose)
@@ -744,8 +1159,10 @@ public struct PlayMiniGameView: View {
 
                 rightFooterAction
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 18)
+            .frame(maxWidth: 920)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 36)
+            .padding(.vertical, 19)
             .background(barTint)
             .animation(.spring(response: 0.32, dampingFraction: 0.86), value: feedback?.message)
         }
@@ -764,19 +1181,23 @@ public struct PlayMiniGameView: View {
             } label: {
                 Text("RESET")
                     .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                    .tracking(0.6)
+                    .tracking(0.8)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 11)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 11.5)
                     .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1.2)
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(Color.primary.opacity(0.03))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1.1)
+                            )
                     )
-                    .silkyHover(cornerRadius: 12, glowColor: .secondary, hoverScale: 1.025, showSheen: false)
+                    .silkyHover(cornerRadius: 13, glowColor: .secondary, hoverScale: 1.025, showSheen: false)
             }
             .silkyTactile(pressedScale: 0.96)
             .disabled(clozeSlots.allSatisfy { $0 == nil })
-            .opacity(clozeSlots.allSatisfy { $0 == nil } ? 0.45 : 1)
+            .opacity(clozeSlots.allSatisfy { $0 == nil } ? 0.40 : 1)
 
         case .sentenceBuilder:
             Button {
@@ -792,21 +1213,25 @@ public struct PlayMiniGameView: View {
             } label: {
                 Text("HINT")
                     .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                    .tracking(0.6)
+                    .tracking(0.8)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 11)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 11.5)
                     .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1.2)
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(Color.primary.opacity(0.03))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1.1)
+                            )
                     )
-                    .silkyHover(cornerRadius: 12, glowColor: PlayPalette.readableAmber(for: colorScheme), hoverScale: 1.025, showSheen: false)
+                    .silkyHover(cornerRadius: 13, glowColor: PlayPalette.readableAmber(for: colorScheme), hoverScale: 1.025, showSheen: false)
             }
             .silkyTactile(pressedScale: 0.96)
 
         default:
             Text("\(topic.matchPairs.count - matchedPairIds.count) pairs left")
-                .scaledFont(size: 13, weight: .semibold, design: .rounded)
+                .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                 .foregroundStyle(.secondary)
         }
     }
@@ -816,7 +1241,7 @@ public struct PlayMiniGameView: View {
         switch lesson.kind {
         case .audioCloze:
             if clozeSolved == true {
-                primaryFooterPill(title: "CONTINUE", tone: .emerald) { dismiss() }
+                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { dismiss() }
             } else {
                 let ready = !clozeSlots.contains(nil)
                 primaryFooterPill(title: "CHECK", tone: .sky, enabled: ready) { checkClozeAnswer() }
@@ -824,14 +1249,14 @@ public struct PlayMiniGameView: View {
 
         case .sentenceBuilder:
             if builderCheckedCorrect == true {
-                primaryFooterPill(title: "CONTINUE", tone: .emerald) { dismiss() }
+                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { dismiss() }
             } else {
                 primaryFooterPill(title: "CHECK", tone: .sky, enabled: !builderSelected.isEmpty) { checkBuilderAnswer() }
             }
 
         case .vocabBlitz:
             if blitzFinished {
-                primaryFooterPill(title: "CONTINUE", tone: .emerald) { dismiss() }
+                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { dismiss() }
             } else {
                 EmptyView()
             }
@@ -847,82 +1272,109 @@ public struct PlayMiniGameView: View {
         enabled: Bool = true,
         action: @escaping () -> Void
     ) -> some View {
-        let fill = enabled ? PlayPalette.primaryColor(for: tone) : Color.primary.opacity(0.10)
-        let lip = enabled ? PlayPalette.lipColor(for: tone) : Color.clear
+        let primary = PlayPalette.primaryColor(for: tone)
+        let secondaryTone: Color = tone == .emerald
+            ? Color(red: 0.02, green: 0.59, blue: 0.41)
+            : Color(red: 0.15, green: 0.39, blue: 0.92)
 
         return Button(action: action) {
             Text(title)
-                .scaledFont(size: 13, weight: .bold, design: .rounded)
-                .tracking(0.6)
-                .foregroundStyle(enabled ? .white : .secondary.opacity(0.55))
-                .padding(.horizontal, 28)
-                .padding(.vertical, 11)
+                .scaledFont(size: 13.5, weight: .bold, design: .rounded)
+                .tracking(0.8)
+                .foregroundStyle(enabled ? .white : .secondary.opacity(0.45))
+                .padding(.horizontal, 32)
+                .padding(.vertical, 12)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(fill)
-                        .shadow(color: lip, radius: 0, y: enabled ? 3 : 0)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(
+                            enabled
+                                ? LinearGradient(colors: [primary, secondaryTone], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                : LinearGradient(colors: [Color.primary.opacity(0.09), Color.primary.opacity(0.09)], startPoint: .top, endPoint: .bottom)
+                        )
+                        .shadow(color: enabled ? primary.opacity(0.32) : .clear, radius: 14, y: 6)
                 )
-                .silkyHover(cornerRadius: 12, glowColor: fill, hoverScale: 1.03, isEnabled: enabled)
+                .silkyHover(cornerRadius: 14, glowColor: primary, hoverScale: 1.03, isEnabled: enabled)
         }
         .silkyTactile(pressedScale: 0.96)
         .disabled(!enabled)
     }
 
-    // MARK: - Minimal Tactile Word Tile & Match Card
+    // MARK: - Keyboard Shortcuts (1–9, Backspace, Space, Return)
 
-    private func minimalWordTile(_ text: String, isPlaced: Bool, isUsed: Bool) -> some View {
-        let sky = PlayPalette.readableSky(for: colorScheme)
-        return Text(text)
-            .scaledFont(size: 14.5, weight: .semibold, design: .rounded)
-            .foregroundStyle(isPlaced ? .primary : .primary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isPlaced ? sky.opacity(0.14) : Color.primary.opacity(0.045))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(
-                                isPlaced ? sky.opacity(0.45) : Color.primary.opacity(0.16),
-                                lineWidth: 1.2
-                            )
-                    )
-                    .shadow(color: isUsed ? .clear : Color.black.opacity(0.14), radius: 0, y: 2.5)
-            )
-            .silkyHover(cornerRadius: 12, glowColor: sky, hoverScale: 1.035, isEnabled: !isUsed)
-            .opacity(isUsed ? 0.22 : 1.0)
-    }
-
-    private func matchCard(_ text: String, matched: Bool, selected: Bool) -> some View {
-        let sky = PlayPalette.primaryColor(for: .sky)
-        return Text(text)
-            .scaledFont(size: 14.5, weight: selected ? .bold : .semibold, design: .rounded)
-            .foregroundStyle(selected ? .white : (matched ? .secondary : .primary))
-            .strikethrough(matched)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 15)
-            .padding(.vertical, 13)
-            .background(
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(selected ? sky : Color.primary.opacity(matched ? 0.02 : 0.045))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .strokeBorder(selected ? sky : Color.primary.opacity(0.15), lineWidth: 1.2)
-                    )
-                    .shadow(color: matched ? .clear : Color.black.opacity(0.14), radius: 0, y: 2.5)
-            )
-            .silkyHover(cornerRadius: 13, glowColor: sky, hoverScale: 1.02, isEnabled: !matched)
-            .opacity(matched ? 0.32 : 1.0)
-    }
-
-    private func heroWaveformBars(color: Color, isAnimating: Bool) -> some View {
-        HStack(spacing: 2.5) {
-            Capsule().fill(color).frame(width: 2.5, height: isAnimating ? 13 : 6)
-            Capsule().fill(color).frame(width: 2.5, height: isAnimating ? 7 : 14)
-            Capsule().fill(color).frame(width: 2.5, height: isAnimating ? 14 : 8)
-            Capsule().fill(color).frame(width: 2.5, height: isAnimating ? 6 : 11)
+    private func handleKeyboardShortcut(_ press: KeyPress) -> KeyPress.Result {
+        if press.key == .space, !currentAudioText.isEmpty {
+            NativeAudioEngine.shared.speak(currentAudioText, languageId: "german", slow: isSlowPlayback)
+            return .handled
         }
-        .frame(width: 18, height: 15)
+        if press.key == .return {
+            switch lesson.kind {
+            case .audioCloze:
+                if clozeSolved == true { dismiss(); return .handled }
+                if !clozeSlots.contains(nil) { checkClozeAnswer(); return .handled }
+            case .sentenceBuilder:
+                if builderCheckedCorrect == true { dismiss(); return .handled }
+                if !builderSelected.isEmpty { checkBuilderAnswer(); return .handled }
+            case .vocabBlitz:
+                if blitzFinished { dismiss(); return .handled }
+            default: break
+            }
+            return .ignored
+        }
+        if press.key == .delete {
+            switch lesson.kind {
+            case .audioCloze where clozeSolved != true:
+                if let lastIdx = clozeSlots.lastIndex(where: { $0 != nil }) {
+                    PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                        clozeSlots[lastIdx] = nil
+                        clozeSolved = nil
+                    }
+                    return .handled
+                }
+            case .sentenceBuilder where builderCheckedCorrect != true:
+                if !builderSelected.isEmpty {
+                    PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                        builderSelected.removeLast()
+                        builderCheckedCorrect = nil
+                    }
+                    return .handled
+                }
+            default: break
+            }
+            return .ignored
+        }
+        if let digit = Int(press.characters), digit >= 1, digit <= 9 {
+            let idx = digit - 1
+            switch lesson.kind {
+            case .audioCloze where clozeSolved != true:
+                let options = topic.cloze.options
+                guard idx < options.count else { return .ignored }
+                let option = options[idx]
+                guard !clozeSlots.contains(option), let emptyIdx = clozeSlots.firstIndex(where: { $0 == nil }) else { return .ignored }
+                PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
+                NativeAudioEngine.shared.speak(option, languageId: "german", slow: false)
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    clozeSlots[emptyIdx] = option
+                    clozeSolved = nil
+                }
+                return .handled
+            case .sentenceBuilder where builderCheckedCorrect != true:
+                guard idx < builderPool.count else { return .ignored }
+                let tile = builderPool[idx]
+                guard !builderSelected.contains(tile) else { return .ignored }
+                PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
+                NativeAudioEngine.shared.speak(tile.text, languageId: "german", slow: false)
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    builderSelected.append(tile)
+                    builderCheckedCorrect = nil
+                }
+                return .handled
+            default:
+                return .ignored
+            }
+        }
+        return .ignored
     }
 
     private var currentFeedback: (isPositive: Bool, message: String)? {
@@ -931,7 +1383,7 @@ public struct PlayMiniGameView: View {
             guard let ok = clozeSolved else { return nil }
             return ok
                 ? (true, "Sharp ear! +\(earnedXP) XP")
-                : (false, "Not quite — tap or drag a blank to try again.")
+                : (false, "Not quite — tap or drag a blank to adjust.")
         case .sentenceBuilder:
             guard let ok = builderCheckedCorrect else { return nil }
             return ok

@@ -15,10 +15,12 @@ public struct FlowLayout: Layout {
 
     public var spacing: CGFloat
     public var lineSpacing: CGFloat
+    public var alignment: HorizontalAlignment
 
-    public init(spacing: CGFloat = 6, lineSpacing: CGFloat = 6) {
+    public init(spacing: CGFloat = 6, lineSpacing: CGFloat = 6, alignment: HorizontalAlignment = .leading) {
         self.spacing = spacing
         self.lineSpacing = lineSpacing
+        self.alignment = alignment
     }
 
     public func makeCache(subviews: Subviews) -> Cache {
@@ -79,22 +81,69 @@ public struct FlowLayout: Layout {
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         let maxWidth = bounds.width
         let sizes = resolvedSizes(maxWidth: maxWidth, subviews: subviews, cache: &cache)
-        var currentX = bounds.minX
-        var currentY = bounds.minY
-        var lineHeight: CGFloat = 0
+
+        if alignment == .leading {
+            var currentX = bounds.minX
+            var currentY = bounds.minY
+            var lineHeight: CGFloat = 0
+
+            for (subview, size) in zip(subviews, sizes) {
+                if currentX > bounds.minX && currentX + size.width > bounds.maxX + 0.5 {
+                    currentX = bounds.minX
+                    currentY += lineHeight + lineSpacing
+                    lineHeight = 0
+                }
+                subview.place(
+                    at: CGPoint(x: currentX, y: currentY),
+                    proposal: ProposedViewSize(width: size.width, height: size.height)
+                )
+                currentX += size.width + spacing
+                lineHeight = max(lineHeight, size.height)
+            }
+            return
+        }
+
+        // Group subviews into rows for centered / trailing horizontal alignment + vertical row centering
+        var rows: [[(LayoutSubview, CGSize)]] = []
+        var currentRow: [(LayoutSubview, CGSize)] = []
+        var currentRowWidth: CGFloat = 0
 
         for (subview, size) in zip(subviews, sizes) {
-            if currentX > bounds.minX && currentX + size.width > bounds.maxX + 0.5 {
-                currentX = bounds.minX
-                currentY += lineHeight + lineSpacing
-                lineHeight = 0
+            let nextWidth = currentRow.isEmpty ? size.width : currentRowWidth + spacing + size.width
+            if !currentRow.isEmpty && nextWidth > maxWidth + 0.5 {
+                rows.append(currentRow)
+                currentRow = [(subview, size)]
+                currentRowWidth = size.width
+            } else {
+                currentRow.append((subview, size))
+                currentRowWidth = nextWidth
             }
-            subview.place(
-                at: CGPoint(x: currentX, y: currentY),
-                proposal: ProposedViewSize(width: size.width, height: size.height)
-            )
-            currentX += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
+        }
+        if !currentRow.isEmpty {
+            rows.append(currentRow)
+        }
+
+        var currentY = bounds.minY
+        for row in rows {
+            let rowWidth = row.reduce(CGFloat(0)) { $0 + $1.1.width } + spacing * CGFloat(max(0, row.count - 1))
+            let rowHeight = row.reduce(CGFloat(0)) { max($0, $1.1.height) }
+            let startX: CGFloat
+            if alignment == .trailing {
+                startX = bounds.maxX - rowWidth
+            } else {
+                startX = bounds.minX + max(0, (bounds.width - rowWidth) / 2)
+            }
+
+            var x = startX
+            for (subview, size) in row {
+                let y = currentY + (rowHeight - size.height) / 2
+                subview.place(
+                    at: CGPoint(x: x, y: y),
+                    proposal: ProposedViewSize(width: size.width, height: size.height)
+                )
+                x += size.width + spacing
+            }
+            currentY += rowHeight + lineSpacing
         }
     }
 }

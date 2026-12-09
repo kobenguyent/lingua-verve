@@ -58,8 +58,8 @@ public struct PlayStoryAndQuestView: View {
                         bossQuestView
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: 680, alignment: .leading)
+                .padding(28)
+                .frame(maxWidth: 780, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
             .toolbar {
@@ -76,9 +76,7 @@ public struct PlayStoryAndQuestView: View {
                 resetQuest()
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 580, idealWidth: 660, minHeight: 540, idealHeight: 640)
-        #endif
+        .playAdaptiveLessonSheetFrame()
     }
 
     // MARK: - Interactive Story Episode
