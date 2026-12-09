@@ -679,41 +679,14 @@ public struct PlayfulPathNativeView: View {
                         levelFinaleShrineSection
                             .padding(.bottom, 48)
                     }
-                    .background(
-                        GeometryReader { contentGeo in
-                            Color.clear.preference(
-                                key: StreamScrollOffsetPreferenceKey.self,
-                                value: contentGeo.frame(in: .named("celestialStream")).minY
-                            )
-                        }
-                    )
+                    .modifier(LegacyStreamScrollSensorModifier())
                 }
                 .coordinateSpace(name: "celestialStream")
-                .onPreferenceChange(StreamScrollOffsetPreferenceKey.self) { topMinY in
-                    let scrollOffset = -topMinY
-                    let topicAnchors = Self.computeTopicAnchorYs(
-                        topicCount: levelTopics.count,
-                        lessonsPerTopic: 6,
-                        isLevelUnlocked: isCurrentLevelUnlocked
-                    )
-                    var resolved = 1
-                    for (topicNum, anchorY) in topicAnchors {
-                        if scrollOffset + 135 >= anchorY {
-                            resolved = topicNum
-                        }
+                .modifier(
+                    StreamScrollObserverModifier { scrollOffset in
+                        handleStreamScrollOffset(scrollOffset)
                     }
-                    if resolved != visibleTopicNumber {
-                        visibleTopicNumber = resolved
-                    }
-                    let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
-                    let activeAnchorY = topicAnchors.first(where: { $0.topicNumber == activeNum })?.y ?? 0
-                    let shouldShow = abs(scrollOffset - activeAnchorY) > 320
-                    if shouldShow != showScrollToActiveButton {
-                        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                            showScrollToActiveButton = shouldShow
-                        }
-                    }
-                }
+                )
                 .onChange(of: scrollTargetID) { _, target in
                     guard let target else { return }
                     withAnimation(.spring(response: 0.55, dampingFraction: 0.88)) {
@@ -1859,11 +1832,37 @@ private struct DailyQuestItemCard: View {
 }
 
 private extension PlayfulPathNativeView {
+    private func handleStreamScrollOffset(_ scrollOffset: CGFloat) {
+        let topicAnchors = Self.computeTopicAnchorYs(
+            topicCount: levelTopics.count,
+            lessonsPerTopic: 6,
+            isLevelUnlocked: isCurrentLevelUnlocked
+        )
+        var resolved = 1
+        for (topicNum, anchorY) in topicAnchors {
+            if scrollOffset + 135 >= anchorY {
+                resolved = topicNum
+            }
+        }
+        if resolved != visibleTopicNumber {
+            visibleTopicNumber = resolved
+        }
+        let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
+        let activeAnchorY = topicAnchors.first(where: { $0.topicNumber == activeNum })?.y ?? 0
+        let shouldShow = abs(scrollOffset - activeAnchorY) > 320
+        if shouldShow != showScrollToActiveButton {
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                showScrollToActiveButton = shouldShow
+            }
+        }
+    }
+
     static func computeTopicAnchorYs(topicCount: Int, lessonsPerTopic: Int, isLevelUnlocked: Bool) -> [(topicNumber: Int, y: CGFloat)] {
         let nodeStepY: CGFloat = 92
         let gateTopGap: CGFloat = 38
         let gateBottomGap: CGFloat = 122
-        let initialTopY: CGFloat = isLevelUnlocked ? 186 : 84
+        let lockedBannerOffset: CGFloat = isLevelUnlocked ? 0 : 210
+        let initialTopY: CGFloat = (isLevelUnlocked ? 186 : 84) + lockedBannerOffset
 
         var anchors: [(topicNumber: Int, y: CGFloat)] = []
         var cursorY: CGFloat = initialTopY
@@ -1878,6 +1877,41 @@ private extension PlayfulPathNativeView {
             cursorY += CGFloat(lessonsPerTopic) * nodeStepY
         }
         return anchors
+    }
+}
+
+private struct LegacyStreamScrollSensorModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, iOS 18.0, *) {
+            content
+        } else {
+            content.background(
+                GeometryReader { contentGeo in
+                    Color.clear.preference(
+                        key: StreamScrollOffsetPreferenceKey.self,
+                        value: contentGeo.frame(in: .named("celestialStream")).minY
+                    )
+                }
+            )
+        }
+    }
+}
+
+private struct StreamScrollObserverModifier: ViewModifier {
+    let onScrollOffsetChange: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, iOS 18.0, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top
+            } action: { _, newOffset in
+                onScrollOffsetChange(newOffset)
+            }
+        } else {
+            content.onPreferenceChange(StreamScrollOffsetPreferenceKey.self) { topMinY in
+                onScrollOffsetChange(-topMinY)
+            }
+        }
     }
 }
 
