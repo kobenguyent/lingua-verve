@@ -525,32 +525,16 @@ public struct LearningHoursDashboardView: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .center, spacing: 8) {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(accent)
-                                    .frame(width: 5.5, height: 5.5)
-                                    .shadow(color: accent.opacity(0.8), radius: 4)
-                                Text(suggestion.category.uppercased())
-                                    .scaledFont(size: 10, weight: .bold, design: .monospaced)
-                                    .tracking(0.9)
-                                    .foregroundStyle(accent)
-                                    .lineLimit(1)
-                            }
-
-                            Spacer(minLength: 4)
-
-                            Text(suggestion.protocolBadge)
-                                .scaledFont(size: 10, weight: .bold, design: .monospaced)
-                                .foregroundStyle(.secondary)
-                                .fixedSize()
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3.5)
-                                .background(
-                                    Capsule()
-                                        .fill(Color.primary.opacity(isDark ? 0.06 : 0.055))
-                                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09), lineWidth: 1))
-                                )
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 5.5, height: 5.5)
+                                .shadow(color: accent.opacity(0.8), radius: 4)
+                            Text(suggestion.category.uppercased())
+                                .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                                .tracking(1.0)
+                                .foregroundStyle(accent)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         Text(suggestion.title)
@@ -592,25 +576,34 @@ public struct LearningHoursDashboardView: View {
 
                     Spacer(minLength: 4)
 
-                    Button {
-                        store.navigateToSuggestion(suggestion)
-                    } label: {
-                        Text(suggestion.actionTarget.buttonLabel)
-                            .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .fill(Color.primary.opacity(isDark ? 0.055 : 0.06))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                            .strokeBorder(accent.opacity(0.32), lineWidth: 1)
-                                    )
-                            )
-                            .silkyHover(cornerRadius: 11, glowColor: accent, hoverScale: 1.03, showSheen: false)
+                    HStack(alignment: .center, spacing: 8) {
+                        Button {
+                            store.navigateToSuggestion(suggestion)
+                        } label: {
+                            Text(suggestion.actionTarget.buttonLabel)
+                                .scaledFont(size: 12.5, weight: .bold, design: .rounded)
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(Color.primary.opacity(isDark ? 0.055 : 0.06))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .strokeBorder(accent.opacity(0.32), lineWidth: 1)
+                                        )
+                                )
+                                .silkyHover(cornerRadius: 11, glowColor: accent, hoverScale: 1.03, showSheen: false)
+                        }
+                        .silkyTactile(pressedScale: 0.96)
+
+                        Spacer(minLength: 4)
+
+                        Text(suggestion.protocolBadge)
+                            .scaledFont(size: 10, weight: .semibold, design: .monospaced)
+                            .foregroundStyle(.secondary.opacity(0.85))
+                            .lineLimit(1)
                     }
-                    .silkyTactile(pressedScale: 0.96)
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
