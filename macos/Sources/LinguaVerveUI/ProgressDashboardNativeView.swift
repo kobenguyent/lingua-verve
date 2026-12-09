@@ -46,8 +46,10 @@ public struct ProgressDashboardNativeView: View {
 
     @Bindable var store: CurriculumStore
     @Environment(\.appFontScale) private var fontScale
+    @Environment(\.colorScheme) private var colorScheme
     @State private var copiedBackup = false
     @State private var showResetConfirm = false
+    @State private var showBackupPopover = false
     @State private var showExportPicker = false
     @State private var showImportPicker = false
     @State private var exportDocument = ProgressBackupJSONDocument(text: "{}")
@@ -424,49 +426,89 @@ public struct ProgressDashboardNativeView: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Learning Dossier")
-                .scaledFont(.footnote, weight: .semibold)
-                .foregroundStyle(BrandTheme.editorialBlue)
+            Text("LEARNING DOSSIER")
+                .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                .tracking(1.3)
+                .foregroundStyle(PlayPalette.readableSky(for: colorScheme))
             Text("Progress & Milestones")
-                .scaledFont(.largeTitle, weight: .bold, design: .serif)
+                .scaledFont(size: 30, weight: .bold, design: .rounded)
         }
     }
 
     private var backupButtons: some View {
-        FlowLayout(spacing: 8, lineSpacing: 8) {
-            Button {
-                exportDocument = ProgressBackupJSONDocument(text: store.exportProgressJSON())
-                showExportPicker = true
-            } label: {
-                Label("Export .json", systemImage: "square.and.arrow.down")
-            }
-            .buttonStyle(GoldenGateGlassPillButtonStyle(accent: BrandTheme.editorialBlue))
-            .help("Save a portable JSON backup file (auto-backups also run daily in Application Support)")
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        let sky = PlayPalette.readableSky(for: colorScheme)
 
-            Button {
-                showImportPicker = true
-            } label: {
-                Label("Restore .json", systemImage: "arrow.counterclockwise.circle")
+        return Button {
+            showBackupPopover.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(emerald)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: emerald.opacity(0.85), radius: 5)
+                Text("Backups & Data")
+                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
+                    .foregroundStyle(.primary)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(GoldenGateGlassPillButtonStyle(accent: BrandTheme.emeraldMint))
-            .help("Restore progress, milestones, and learning hours from a JSON backup file")
+            .padding(.horizontal, 15)
+            .padding(.vertical, 9)
+            .background(
+                Capsule()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.055 : 0.05))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.10), lineWidth: 1)
+                    )
+            )
+            .silkyHover(cornerRadius: 999, glowColor: sky, hoverScale: 1.025, showSheen: false)
+        }
+        .silkyTactile(pressedScale: 0.96)
+        .popover(isPresented: $showBackupPopover, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle().fill(emerald).frame(width: 6, height: 6)
+                    Text("AUTO-BACKUP ACTIVE · 7-DAY ROLLING")
+                        .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
+                        .tracking(0.8)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                .padding(.bottom, 4)
 
-            Button {
-                PlatformClipboard.copy(store.exportProgressJSON())
-                NativeAudioEngine.shared.playClickSound()
-                copiedBackup = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copiedBackup = false }
-            } label: {
-                Label(copiedBackup ? "Copied" : "Copy JSON", systemImage: copiedBackup ? "checkmark" : "doc.on.doc")
-            }
-            .buttonStyle(GoldenGateGlassPillButtonStyle(isSelected: copiedBackup, accent: BrandTheme.emeraldMint))
+                backupPopoverRow(title: "Export .json File…", icon: "square.and.arrow.down", tint: sky) {
+                    showBackupPopover = false
+                    exportDocument = ProgressBackupJSONDocument(text: store.exportProgressJSON())
+                    showExportPicker = true
+                }
 
-            Button(role: .destructive) {
-                showResetConfirm = true
-            } label: {
-                Text("Reset")
+                backupPopoverRow(title: "Restore from .json File…", icon: "arrow.counterclockwise.circle", tint: emerald) {
+                    showBackupPopover = false
+                    showImportPicker = true
+                }
+
+                backupPopoverRow(title: copiedBackup ? "Copied to Clipboard" : "Copy JSON to Clipboard", icon: copiedBackup ? "checkmark" : "doc.on.doc", tint: .secondary) {
+                    PlatformClipboard.copy(store.exportProgressJSON())
+                    NativeAudioEngine.shared.playClickSound()
+                    copiedBackup = true
+                    showBackupPopover = false
+                    flashBackupStatus("Copied full JSON backup to clipboard.")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copiedBackup = false }
+                }
+
+                Divider().opacity(0.35).padding(.vertical, 3)
+
+                backupPopoverRow(title: "Reset Local Progress…", icon: "trash", tint: PlayPalette.readableRose(for: colorScheme)) {
+                    showBackupPopover = false
+                    showResetConfirm = true
+                }
             }
-            .buttonStyle(GoldenGateGlassPillButtonStyle(accent: .red))
+            .padding(10)
+            .frame(width: 264)
         }
         .fileExporter(
             isPresented: $showExportPicker,
@@ -499,6 +541,26 @@ public struct ProgressDashboardNativeView: View {
                 flashBackupStatus("Import cancelled: \(error.localizedDescription)")
             }
         }
+    }
+
+    private func backupPopoverRow(title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 18)
+                Text(title)
+                    .scaledFont(size: 13, weight: .medium, design: .rounded)
+                    .foregroundStyle(.primary)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .silkyHover(cornerRadius: 9, glowColor: tint, hoverScale: 1.01, showSheen: false)
+        }
+        .buttonStyle(.plain)
     }
 
     private func flashBackupStatus(_ message: String) {

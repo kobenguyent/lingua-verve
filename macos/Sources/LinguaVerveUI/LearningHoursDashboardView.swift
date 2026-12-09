@@ -2,7 +2,7 @@ import SwiftUI
 import Combine
 import LinguaVerveCore
 
-// MARK: - Option 01: Fitness Rings & Glass Bento Learning Hours Dashboard
+// MARK: - Prototype C: Unified Glass Monolith Learning Hours Dashboard
 
 /// Local-first Learning Hours, Pattern Analysis & Smart Suggestions dashboard (Issue #1).
 public struct LearningHoursDashboardView: View {
@@ -22,72 +22,116 @@ public struct LearningHoursDashboardView: View {
         let snapshot = store.learningAnalyticsSnapshot()
 
         VStack(alignment: .leading, spacing: 18) {
-            // 1. Hero Focus Ring + 4 KPI Tiles
-            heroFocusCard(snapshot: snapshot)
+            // 1. Unified Hero Monolith (Focus Ring + Borderless Hairline KPI Grid)
+            unifiedHeroMonolith(snapshot: snapshot)
 
-            // 2. 2-Column Analytics Bento: Study Cadence (7D/14D) + Peak Focus Windows & Activity Mix
+            // 2. 2-Column Analytics Stage (Recessed Dark-Glass Chart Well + Focus Rhythm)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 18) {
                     cadenceChartCard(snapshot: snapshot)
                         .frame(maxWidth: .infinity)
-                    patternAnalysisCard(snapshot: snapshot)
+                    focusRhythmCard(snapshot: snapshot)
                         .frame(maxWidth: .infinity)
                 }
                 VStack(alignment: .leading, spacing: 18) {
                     cadenceChartCard(snapshot: snapshot)
-                    patternAnalysisCard(snapshot: snapshot)
+                    focusRhythmCard(snapshot: snapshot)
                 }
             }
 
-            // 3. Smart Suggestions Deck (3 Prioritized Actionable Cards)
+            // 3. Top-Shimmer Smart Suggestions Trio
             suggestionsDeck(snapshot: snapshot)
         }
     }
 
-    // MARK: - 1. Hero Focus Ring + 4 KPIs
+    // MARK: - 1. Unified Hero Monolith
 
-    private func heroFocusCard(snapshot: LearningAnalyticsSnapshot) -> some View {
+    private func unifiedHeroMonolith(snapshot: LearningAnalyticsSnapshot) -> some View {
         let isDark = colorScheme == .dark
         let sky = PlayPalette.readableSky(for: colorScheme)
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
         let lilac = PlayPalette.readableFocusLilac(for: colorScheme)
         let amber = PlayPalette.readableAmber(for: colorScheme)
-
         let pct = min(100, Int((snapshot.todayProgressFraction * 100.0).rounded()))
 
         return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 24) {
-                dailyRingBlock(snapshot: snapshot, pct: pct, sky: sky, emerald: emerald)
-                    .frame(width: 280, alignment: .leading)
+            // Wide desktop: Ring + Goal Segmented Bar | 4 equal hairline-separated KPI columns
+            HStack(alignment: .center, spacing: 26) {
+                ringAndGoalCluster(snapshot: snapshot, pct: pct, sky: sky, emerald: emerald)
+                    .fixedSize(horizontal: true, vertical: false)
 
-                Rectangle()
-                    .fill(Color.primary.opacity(isDark ? 0.09 : 0.10))
-                    .frame(width: 1, height: 108)
-
-                kpiTilesGrid(snapshot: snapshot, sky: sky, emerald: emerald, lilac: lilac, amber: amber)
-                    .frame(maxWidth: .infinity)
+                HStack(alignment: .top, spacing: 18) {
+                    kpiColumn(title: "7-Day Learning", value: snapshot.sevenDayHoursFormatted, subtitle: wowSubtitle(snapshot), accent: emerald)
+                    kpiColumn(title: "Lifetime Hours", value: snapshot.lifetimeHoursFormatted, subtitle: "\(snapshot.lifetimeSessionCount) active sessions", accent: sky)
+                    kpiColumn(title: "Avg Session", value: snapshot.averageSessionMinutes > 0 ? "\(snapshot.averageSessionMinutes)m" : "—", subtitle: depthSubtitle(snapshot), accent: lilac)
+                    kpiColumn(title: "Peak Window", value: snapshot.peakWindow?.shortRangeLabel ?? "—", subtitle: peakSubtitle(snapshot), accent: amber)
+                }
+                .frame(maxWidth: .infinity)
             }
 
-            VStack(alignment: .leading, spacing: 18) {
-                dailyRingBlock(snapshot: snapshot, pct: pct, sky: sky, emerald: emerald)
-                GoldenGateSectionHairline()
-                kpiTilesGrid(snapshot: snapshot, sky: sky, emerald: emerald, lilac: lilac, amber: amber)
+            // Medium desktop: Ring + Goal | Symmetrical 2x2 hairline KPI grid (never 3+1 orphan!)
+            HStack(alignment: .center, spacing: 26) {
+                ringAndGoalCluster(snapshot: snapshot, pct: pct, sky: sky, emerald: emerald)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 18) {
+                    GridRow {
+                        kpiColumn(title: "7-Day Learning", value: snapshot.sevenDayHoursFormatted, subtitle: wowSubtitle(snapshot), accent: emerald)
+                        kpiColumn(title: "Lifetime Hours", value: snapshot.lifetimeHoursFormatted, subtitle: "\(snapshot.lifetimeSessionCount) active sessions", accent: sky)
+                    }
+                    GridRow {
+                        kpiColumn(title: "Avg Session", value: snapshot.averageSessionMinutes > 0 ? "\(snapshot.averageSessionMinutes)m" : "—", subtitle: depthSubtitle(snapshot), accent: lilac)
+                        kpiColumn(title: "Peak Window", value: snapshot.peakWindow?.shortRangeLabel ?? "—", subtitle: peakSubtitle(snapshot), accent: amber)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+
+            // Compact / iPhone: Stacked cleanly with 2x2 KPI grid below
+            VStack(alignment: .leading, spacing: 20) {
+                ringAndGoalCluster(snapshot: snapshot, pct: pct, sky: sky, emerald: emerald)
+                fadeHairline
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 16) {
+                    GridRow {
+                        kpiColumn(title: "7-Day Learning", value: snapshot.sevenDayHoursFormatted, subtitle: wowSubtitle(snapshot), accent: emerald)
+                        kpiColumn(title: "Lifetime Hours", value: snapshot.lifetimeHoursFormatted, subtitle: "\(snapshot.lifetimeSessionCount) active sessions", accent: sky)
+                    }
+                    GridRow {
+                        kpiColumn(title: "Avg Session", value: snapshot.averageSessionMinutes > 0 ? "\(snapshot.averageSessionMinutes)m" : "—", subtitle: depthSubtitle(snapshot), accent: lilac)
+                        kpiColumn(title: "Peak Window", value: snapshot.peakWindow?.shortRangeLabel ?? "—", subtitle: peakSubtitle(snapshot), accent: amber)
+                    }
+                }
             }
         }
-        .padding(22)
-        .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+        .padding(.horizontal, 26)
+        .padding(.vertical, 24)
+        .background(
+            ZStack {
+                monolithSurfaceFill(isDark: isDark)
+                RadialGradient(
+                    colors: [sky.opacity(isDark ? 0.11 : 0.07), Color.clear],
+                    center: UnitPoint(x: 0.28, y: 0.0),
+                    startRadius: 12,
+                    endRadius: 380
+                )
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(monolithStroke(cornerRadius: 24, isDark: isDark))
+        .shadow(color: Color.black.opacity(isDark ? 0.36 : 0.08), radius: 26, y: 12)
     }
 
-    private func dailyRingBlock(
+    private func ringAndGoalCluster(
         snapshot: LearningAnalyticsSnapshot,
         pct: Int,
         sky: Color,
         emerald: Color
     ) -> some View {
-        HStack(spacing: 18) {
+        let isDark = colorScheme == .dark
+        return HStack(spacing: 18) {
             ZStack {
                 Circle()
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 10)
+                    .stroke(Color.primary.opacity(isDark ? 0.08 : 0.09), lineWidth: 9.5)
 
                 Circle()
                     .trim(from: 0, to: max(0.02, snapshot.todayProgressFraction))
@@ -96,29 +140,22 @@ public struct LearningHoursDashboardView: View {
                             gradient: Gradient(colors: [sky, emerald, sky]),
                             center: .center
                         ),
-                        style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                        style: StrokeStyle(lineWidth: 9.5, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: emerald.opacity(snapshot.todayProgressFraction >= 1.0 ? 0.40 : 0.18), radius: 8)
+                    .shadow(color: emerald.opacity(snapshot.todayProgressFraction >= 1.0 ? 0.42 : 0.20), radius: 8)
                     .animation(.spring(response: 0.55, dampingFraction: 0.84), value: snapshot.todayProgressFraction)
 
-                VStack(spacing: 1) {
-                    Text("\(pct)%")
-                        .scaledFont(size: 16, weight: .bold, design: .rounded)
-                        .monospacedDigit()
-                    if snapshot.todayProgressFraction >= 1.0 {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(emerald)
-                    }
-                }
+                Text("\(pct)%")
+                    .scaledFont(size: 16, weight: .bold, design: .rounded)
+                    .monospacedDigit()
             }
-            .frame(width: 88, height: 88)
+            .frame(width: 82, height: 82)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("TODAY'S FOCUS")
+            VStack(alignment: .leading, spacing: 5) {
+                Text("TODAY")
                     .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
-                    .tracking(1.1)
+                    .tracking(1.2)
                     .foregroundStyle(sky)
 
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -131,11 +168,8 @@ public struct LearningHoursDashboardView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text(snapshot.todayProgressFraction >= 1.0 ? "Daily goal achieved!" : "\(max(0, snapshot.dailyGoalMinutes - snapshot.todayMinutes))m left today")
-                    .scaledFont(size: 12, weight: .medium, design: .rounded)
-                    .foregroundStyle(snapshot.todayProgressFraction >= 1.0 ? emerald : .secondary)
-
-                HStack(spacing: 6) {
+                // Segmented Goal Bar (Guaranteed single-line pills via .fixedSize())
+                HStack(spacing: 3) {
                     ForEach(goalPresets, id: \.self) { mins in
                         let active = snapshot.dailyGoalMinutes == mins
                         Button {
@@ -144,101 +178,72 @@ public struct LearningHoursDashboardView: View {
                             }
                         } label: {
                             Text("\(mins)m")
-                                .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                                .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                                .fixedSize()
                                 .foregroundStyle(active ? emerald : .secondary)
-                                .padding(.horizontal, 7.5)
-                                .padding(.vertical, 4)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
                                 .background(
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .fill(active ? emerald.opacity(0.16) : Color.primary.opacity(0.04))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                .strokeBorder(active ? emerald.opacity(0.45) : Color.primary.opacity(0.10), lineWidth: 1)
-                                        )
+                                        .fill(active ? emerald.opacity(0.20) : Color.clear)
                                 )
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.top, 5)
+                .padding(3)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.black.opacity(isDark ? 0.30 : 0.05))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                        )
+                )
+                .padding(.top, 2)
             }
         }
     }
 
-    private func kpiTilesGrid(
-        snapshot: LearningAnalyticsSnapshot,
-        sky: Color,
-        emerald: Color,
-        lilac: Color,
-        amber: Color
-    ) -> some View {
-        let wowSubtitle: String = {
-            if let delta = snapshot.weekOverWeekDeltaPercent {
-                if delta > 0 { return "↑ \(delta)% vs last week" }
-                if delta < 0 { return "↓ \(abs(delta))% vs last week" }
-                return "Steady vs last week"
+    private func kpiColumn(title: String, value: String, subtitle: String, accent: Color) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: [Color.clear, Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.11), Color.clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: 1, height: 56)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(value)
+                    .scaledFont(size: 24, weight: .bold, design: .rounded)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                Text(subtitle)
+                    .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                    .foregroundStyle(accent)
+                    .lineLimit(1)
             }
-            return "\(snapshot.sevenDayGoalHitCount)/7 goal days"
-        }()
-
-        let depthSubtitle: String = {
-            if snapshot.averageSessionMinutes == 0 { return "No sessions yet" }
-            if snapshot.averageSessionMinutes < 8 { return "Quick micro-bursts" }
-            if snapshot.averageSessionMinutes <= 45 { return "Optimal focus depth" }
-            return "Long marathon blocks"
-        }()
-
-        let peakValue = snapshot.peakWindow?.shortRangeLabel ?? "—"
-        let peakSubtitle: String = {
-            if let peak = snapshot.peakWindow {
-                if let acc = snapshot.peakWindowAccuracy {
-                    return "\(peak.displayName) · \(acc)% acc"
-                }
-                return "\(peak.displayName) leader"
-            }
-            let needed = max(0, LearningPatternAnalyzer.minimumSessionsForPeakWindow - snapshot.lifetimeSessionCount)
-            return needed > 0 ? "Calibrating (\(needed) more)" : "Gathering data"
-        }()
-
-        return LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(140, scale: fontScale)), spacing: 12)],
-            spacing: 12
-        ) {
-            bentoKPI(title: "7-Day Learning", value: snapshot.sevenDayHoursFormatted, subtitle: wowSubtitle, accent: emerald)
-            bentoKPI(title: "Lifetime Hours", value: snapshot.lifetimeHoursFormatted, subtitle: "\(snapshot.lifetimeSessionCount) active sessions", accent: sky)
-            bentoKPI(title: "Avg Session", value: snapshot.averageSessionMinutes > 0 ? "\(snapshot.averageSessionMinutes)m" : "—", subtitle: depthSubtitle, accent: lilac)
-            bentoKPI(title: "Peak Window", value: peakValue, subtitle: peakSubtitle, accent: amber)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func bentoKPI(title: String, value: String, subtitle: String, accent: Color) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Text(value)
-                .scaledFont(size: 22, weight: .bold, design: .rounded)
-                .monospacedDigit()
-                .lineLimit(1)
-            Text(subtitle)
-                .scaledFont(size: 11, weight: .semibold, design: .rounded)
-                .foregroundStyle(accent)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .goldenGateSurface(cornerRadius: 15)
-    }
-
-    // MARK: - 2A. Study Cadence Bar Chart (7D / 14D)
+    // MARK: - 2A. Study Cadence Chart with Architectural Column Wells
 
     private func cadenceChartCard(snapshot: LearningAnalyticsSnapshot) -> some View {
+        let isDark = colorScheme == .dark
         let sky = PlayPalette.readableSky(for: colorScheme)
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
         let series = selectedRangeDays == 7 ? snapshot.dailySeries7 : snapshot.dailySeries14
         let maxMinutes = max(snapshot.dailyGoalMinutes + 10, series.map(\.minutes).max() ?? snapshot.dailyGoalMinutes)
-        let chartHeight: CGFloat = 140
+        let trackHeight: CGFloat = 122
         let goalYFraction = min(0.95, max(0.08, Double(snapshot.dailyGoalMinutes) / Double(max(1, maxMinutes))))
 
         return VStack(alignment: .leading, spacing: 16) {
@@ -246,10 +251,10 @@ public struct LearningHoursDashboardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("STUDY CADENCE")
                         .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
-                        .tracking(1.1)
+                        .tracking(1.2)
                         .foregroundStyle(sky)
-                    Text("Daily Active Minutes")
-                        .scaledFont(size: 16.5, weight: .bold, design: .rounded)
+                    Text(selectedRangeDays == 7 ? "7-Day Active Minutes" : "14-Day Active Minutes")
+                        .scaledFont(size: 17, weight: .bold, design: .rounded)
                 }
 
                 Spacer()
@@ -261,58 +266,77 @@ public struct LearningHoursDashboardView: View {
                 .padding(3)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
+                        .fill(Color.black.opacity(isDark ? 0.30 : 0.05))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.09), lineWidth: 1))
                 )
             }
 
-            // Custom Smooth Bar Chart with Dashed Daily Goal Reference Line
+            // Recessed Dark-Glass Chart Well
             ZStack(alignment: .bottom) {
-                // Dashed Goal Line
-                VStack {
+                // Dashed Goal Reference Line + Pill
+                VStack(spacing: 0) {
                     Spacer()
-                    HStack(spacing: 6) {
+                    ZStack(alignment: .topTrailing) {
                         Rectangle()
                             .stroke(style: StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
-                            .foregroundStyle(emerald.opacity(0.45))
+                            .foregroundStyle(emerald.opacity(0.42))
                             .frame(height: 1)
-                        Text("\(snapshot.dailyGoalMinutes)m")
+
+                        Text("\(snapshot.dailyGoalMinutes)m goal")
                             .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
                             .foregroundStyle(emerald)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(emerald.opacity(0.14)))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(
+                                Capsule()
+                                    .fill(emerald.opacity(0.15))
+                                    .overlay(Capsule().strokeBorder(emerald.opacity(0.32), lineWidth: 1))
+                            )
+                            .offset(y: -22)
                     }
-                    .padding(.bottom, CGFloat(goalYFraction) * chartHeight + 22)
+                    .padding(.bottom, CGFloat(goalYFraction) * trackHeight + 22)
                 }
                 .allowsHitTesting(false)
 
-                HStack(alignment: .bottom, spacing: selectedRangeDays == 7 ? 12 : 6) {
+                HStack(alignment: .bottom, spacing: selectedRangeDays == 7 ? 14 : 6) {
                     ForEach(series) { point in
-                        let barHeight = max(6, CGFloat(Double(point.minutes) / Double(max(1, maxMinutes))) * chartHeight)
+                        let fillHeight = point.minutes > 0
+                            ? max(8, CGFloat(Double(point.minutes) / Double(max(1, maxMinutes))) * trackHeight)
+                            : 0
                         let isHovered = hoveredDayKey == point.dayKey
 
-                        VStack(spacing: 6) {
+                        VStack(spacing: 7) {
                             Text(point.minutes > 0 ? "\(point.minutes)" : "")
                                 .scaledFont(size: selectedRangeDays == 7 ? 10.5 : 9, weight: .bold, design: .monospaced)
                                 .foregroundStyle(point.metGoal ? emerald : .secondary)
-                                .frame(height: 13)
+                                .frame(height: 14)
 
-                            RoundedRectangle(cornerRadius: selectedRangeDays == 7 ? 8 : 5, style: .continuous)
-                                .fill(
-                                    point.minutes == 0
-                                        ? LinearGradient(colors: [Color.primary.opacity(0.06), Color.primary.opacity(0.04)], startPoint: .top, endPoint: .bottom)
-                                        : (point.metGoal
-                                           ? LinearGradient(colors: [emerald, emerald.opacity(0.35)], startPoint: .top, endPoint: .bottom)
-                                           : LinearGradient(colors: [sky, sky.opacity(0.32)], startPoint: .top, endPoint: .bottom))
-                                )
-                                .frame(maxWidth: selectedRangeDays == 7 ? 34 : 18, minHeight: barHeight, maxHeight: barHeight)
-                                .shadow(color: point.metGoal ? emerald.opacity(isHovered ? 0.45 : 0.22) : .clear, radius: 8)
-                                .scaleEffect(y: isHovered ? 1.04 : 1.0, anchor: .bottom)
-                                .animation(.spring(response: 0.30, dampingFraction: 0.84), value: barHeight)
+                            // Architectural Glass Column Well (crisp even at 0m!)
+                            ZStack(alignment: .bottom) {
+                                RoundedRectangle(cornerRadius: selectedRangeDays == 7 ? 10 : 6, style: .continuous)
+                                    .fill(Color.primary.opacity(isDark ? 0.032 : 0.045))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: selectedRangeDays == 7 ? 10 : 6, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(isDark ? 0.05 : 0.06), lineWidth: 1)
+                                    )
+
+                                if fillHeight > 0 {
+                                    RoundedRectangle(cornerRadius: selectedRangeDays == 7 ? 9 : 5, style: .continuous)
+                                        .fill(
+                                            point.metGoal
+                                                ? LinearGradient(colors: [emerald, emerald.opacity(0.36)], startPoint: .top, endPoint: .bottom)
+                                                : LinearGradient(colors: [sky, sky.opacity(0.34)], startPoint: .top, endPoint: .bottom)
+                                        )
+                                        .frame(height: fillHeight)
+                                        .shadow(color: (point.metGoal ? emerald : sky).opacity(isHovered ? 0.45 : 0.22), radius: 8)
+                                        .animation(.spring(response: 0.34, dampingFraction: 0.84), value: fillHeight)
+                                }
+                            }
+                            .frame(maxWidth: selectedRangeDays == 7 ? 34 : 18, minHeight: trackHeight, maxHeight: trackHeight)
+                            .scaleEffect(y: isHovered ? 1.03 : 1.0, anchor: .bottom)
 
                             Text(selectedRangeDays == 7 ? point.shortLabel : String(point.shortLabel.prefix(1)))
-                                .scaledFont(size: 10.5, weight: point.isToday ? .bold : .medium, design: .monospaced)
+                                .scaledFont(size: 11, weight: point.isToday ? .bold : .medium, design: .monospaced)
                                 .foregroundStyle(point.isToday ? .primary : .secondary)
                         }
                         .frame(maxWidth: .infinity)
@@ -321,11 +345,24 @@ public struct LearningHoursDashboardView: View {
                         }
                     }
                 }
-                .frame(height: chartHeight + 42, alignment: .bottom)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 18)
+            .padding(.bottom, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color.black.opacity(isDark ? 0.24 : 0.035))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(isDark ? 0.06 : 0.07), lineWidth: 1)
+                    )
+            )
         }
-        .padding(20)
-        .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+        .padding(22)
+        .background(monolithSurfaceFill(isDark: isDark))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(monolithStroke(cornerRadius: 24, isDark: isDark))
+        .shadow(color: Color.black.opacity(isDark ? 0.30 : 0.06), radius: 22, y: 10)
     }
 
     private func rangePill(days: Int, label: String, sky: Color) -> some View {
@@ -337,6 +374,7 @@ public struct LearningHoursDashboardView: View {
         } label: {
             Text(label)
                 .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                .fixedSize()
                 .foregroundStyle(active ? sky : .secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -348,74 +386,96 @@ public struct LearningHoursDashboardView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - 2B. Peak Focus Windows & Activity Mix
+    // MARK: - 2B. Focus Rhythm & Activity Mix
 
-    private func patternAnalysisCard(snapshot: LearningAnalyticsSnapshot) -> some View {
+    private func focusRhythmCard(snapshot: LearningAnalyticsSnapshot) -> some View {
+        let isDark = colorScheme == .dark
         let sky = PlayPalette.readableSky(for: colorScheme)
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
 
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("PATTERN ANALYSIS")
+                Text("FOCUS RHYTHM")
                     .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
-                    .tracking(1.1)
+                    .tracking(1.2)
                     .foregroundStyle(sky)
-                Text("Peak Focus Windows & Activity Mix")
-                    .scaledFont(size: 16.5, weight: .bold, design: .rounded)
+                Text("Peak Time Windows & Activity Mix")
+                    .scaledFont(size: 17, weight: .bold, design: .rounded)
             }
 
-            VStack(spacing: 11) {
+            VStack(spacing: 12) {
                 ForEach(snapshot.bucketStats) { stat in
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 6) {
-                            Image(systemName: stat.bucket.systemImage)
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(stat.isPeak ? emerald : .secondary)
-                            Text("\(stat.bucket.displayName) (\(stat.bucket.shortRangeLabel))")
-                                .scaledFont(size: 12.5, weight: stat.isPeak ? .bold : .medium, design: .rounded)
-                                .foregroundStyle(stat.isPeak ? .primary : .secondary)
-                            if stat.isPeak {
-                                Text("PEAK")
-                                    .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
-                                    .foregroundStyle(emerald)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(emerald.opacity(0.16)))
-                            }
-                            Spacer()
-                            Text(stat.averageAccuracy.map { "\(stat.totalMinutes)m · \($0)% acc" } ?? "\(stat.totalMinutes)m")
-                                .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
-                                .monospacedDigit()
-                                .foregroundStyle(stat.isPeak ? emerald : .secondary)
-                        }
-
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.07))
-                                Capsule()
-                                    .fill(
-                                        stat.isPeak
-                                            ? LinearGradient(colors: [sky, emerald], startPoint: .leading, endPoint: .trailing)
-                                            : LinearGradient(colors: [bucketColor(stat.bucket).opacity(0.80), bucketColor(stat.bucket).opacity(0.45)], startPoint: .leading, endPoint: .trailing)
+                    let accent = stat.isPeak ? emerald : bucketColor(stat.bucket)
+                    HStack(spacing: 12) {
+                        Image(systemName: stat.bucket.systemImage)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(stat.isPeak ? emerald : accent.opacity(0.85))
+                            .frame(width: 32, height: 32)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(stat.isPeak ? emerald.opacity(0.16) : Color.primary.opacity(isDark ? 0.045 : 0.05))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(stat.isPeak ? emerald.opacity(0.42) : Color.primary.opacity(0.08), lineWidth: 1)
                                     )
-                                    .frame(width: stat.totalMinutes > 0 ? max(8, geo.size.width * stat.shareOfMax) : 0)
+                            )
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Text("\(stat.bucket.displayName) (\(stat.bucket.shortRangeLabel))")
+                                    .scaledFont(size: 12.5, weight: stat.isPeak ? .bold : .medium, design: .rounded)
+                                    .foregroundStyle(stat.isPeak ? .primary : .secondary)
+                                if stat.isPeak {
+                                    Text("PEAK")
+                                        .scaledFont(size: 9.5, weight: .bold, design: .monospaced)
+                                        .foregroundStyle(emerald)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(emerald.opacity(0.16)))
+                                }
+                                Spacer()
+                                Text(stat.averageAccuracy.map { "\(stat.totalMinutes)m · \($0)%" } ?? "\(stat.totalMinutes)m")
+                                    .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
+                                    .monospacedDigit()
+                                    .foregroundStyle(stat.isPeak ? emerald : .secondary)
                             }
+
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(Color.primary.opacity(0.065))
+                                    Capsule()
+                                        .fill(
+                                            stat.isPeak
+                                                ? LinearGradient(colors: [sky, emerald], startPoint: .leading, endPoint: .trailing)
+                                                : LinearGradient(colors: [accent.opacity(0.82), accent.opacity(0.45)], startPoint: .leading, endPoint: .trailing)
+                                        )
+                                        .frame(width: stat.totalMinutes > 0 ? max(8, geo.size.width * stat.shareOfMax) : 0)
+                                }
+                            }
+                            .frame(height: 7)
                         }
-                        .frame(height: 7)
                     }
                 }
             }
 
-            // Activity Mix Segmented Bar + Legend
+            // Activity Mix Strip
             VStack(alignment: .leading, spacing: 9) {
                 if snapshot.activityMix.isEmpty {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.06))
-                        .frame(height: 9)
-                    Text("Complete any lesson, exam, or AI Coach session to map your activity mix.")
-                        .scaledFont(size: 11.5, weight: .medium, design: .rounded)
+                    Text("Complete your first lesson or AI Coach session to map your activity mix.")
+                        .scaledFont(size: 12, weight: .medium, design: .rounded)
                         .foregroundStyle(.secondary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color.black.opacity(isDark ? 0.22 : 0.03))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+                                )
+                        )
                 } else {
                     GeometryReader { geo in
                         HStack(spacing: 3) {
@@ -426,7 +486,7 @@ public struct LearningHoursDashboardView: View {
                             }
                         }
                     }
-                    .frame(height: 9)
+                    .frame(height: 8)
 
                     FlowLayout(spacing: 12, lineSpacing: 6) {
                         ForEach(snapshot.activityMix) { item in
@@ -442,79 +502,154 @@ public struct LearningHoursDashboardView: View {
                     }
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
         }
-        .padding(20)
-        .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+        .padding(22)
+        .background(monolithSurfaceFill(isDark: isDark))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(monolithStroke(cornerRadius: 24, isDark: isDark))
+        .shadow(color: Color.black.opacity(isDark ? 0.30 : 0.06), radius: 22, y: 10)
     }
 
-    // MARK: - 3. Smart Suggestions Deck
+    // MARK: - 3. Top-Shimmer Smart Suggestions Deck
 
     private func suggestionsDeck(snapshot: LearningAnalyticsSnapshot) -> some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(270, scale: fontScale)), spacing: 14)],
-            spacing: 14
+        let isDark = colorScheme == .dark
+
+        return LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(270, scale: fontScale)), spacing: 16)],
+            spacing: 16
         ) {
             ForEach(snapshot.suggestions) { suggestion in
                 let accent = suggestionColor(suggestion.accent)
 
-                HStack(spacing: 0) {
-                    Capsule()
-                        .fill(accent)
-                        .frame(width: 3)
-                        .padding(.vertical, 14)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("✦ \(suggestion.category.uppercased())")
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 5.5, height: 5.5)
+                                .shadow(color: accent.opacity(0.8), radius: 4)
+                            Text(suggestion.category.uppercased())
                                 .scaledFont(size: 10, weight: .bold, design: .monospaced)
-                                .tracking(0.9)
+                                .tracking(1.0)
                                 .foregroundStyle(accent)
-
-                            Text(suggestion.title)
-                                .scaledFont(size: 15, weight: .bold, design: .rounded)
-                                .fixedSize(horizontal: false, vertical: true)
-
-                            Text(suggestion.detail)
-                                .scaledFont(size: 12.5, weight: .regular, design: .rounded)
-                                .foregroundStyle(.secondary)
-                                .lineSpacing(2)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        Spacer(minLength: 4)
+                        Text(suggestion.title)
+                            .scaledFont(size: 15.5, weight: .bold, design: .rounded)
+                            .fixedSize(horizontal: false, vertical: true)
 
-                        Button {
-                            store.navigateToSuggestionTarget(suggestion.actionTarget)
-                        } label: {
-                            Text(suggestion.actionTarget.buttonLabel)
-                                .scaledFont(size: 12, weight: .bold, design: .rounded)
-                                .foregroundStyle(.primary)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 7)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(Color.primary.opacity(0.06))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .strokeBorder(accent.opacity(0.32), lineWidth: 1)
-                                        )
-                                )
-                                .silkyHover(cornerRadius: 10, glowColor: accent, hoverScale: 1.03, showSheen: false)
-                        }
-                        .silkyTactile(pressedScale: 0.96)
+                        Text(suggestion.detail)
+                            .scaledFont(size: 13, weight: .regular, design: .rounded)
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.leading, 14)
-                    .padding(.trailing, 16)
-                    .padding(.vertical, 16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        store.navigateToSuggestionTarget(suggestion.actionTarget)
+                    } label: {
+                        Text(suggestion.actionTarget.buttonLabel)
+                            .scaledFont(size: 12.5, weight: .bold, design: .rounded)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(Color.primary.opacity(isDark ? 0.055 : 0.06))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            .strokeBorder(accent.opacity(0.32), lineWidth: 1)
+                                    )
+                            )
+                            .silkyHover(cornerRadius: 11, glowColor: accent, hoverScale: 1.03, showSheen: false)
+                    }
+                    .silkyTactile(pressedScale: 0.96)
                 }
-                .goldenGateSurface(cornerRadius: 18)
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(monolithSurfaceFill(isDark: isDark))
+                .overlay(alignment: .top) {
+                    LinearGradient(
+                        colors: [Color.clear, accent.opacity(0.85), Color.clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(height: 2)
+                    .padding(.horizontal, 22)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(monolithStroke(cornerRadius: 20, isDark: isDark))
+                .shadow(color: Color.black.opacity(isDark ? 0.28 : 0.05), radius: 18, y: 8)
             }
         }
     }
 
-    // MARK: - Color Helpers
+    // MARK: - Surface & Text Helpers
+
+    private func monolithSurfaceFill(isDark: Bool) -> LinearGradient {
+        LinearGradient(
+            colors: isDark
+                ? [Color.white.opacity(0.052), Color.white.opacity(0.018)]
+                : [Color.white.opacity(0.94), Color.white.opacity(0.82)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    private func monolithStroke(cornerRadius: CGFloat, isDark: Bool) -> some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.primary.opacity(isDark ? 0.13 : 0.10),
+                        Color.primary.opacity(isDark ? 0.05 : 0.05)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                lineWidth: 1
+            )
+    }
+
+    private var fadeHairline: some View {
+        LinearGradient(
+            colors: [Color.clear, Color.primary.opacity(0.10), Color.clear],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+        .frame(height: 1)
+    }
+
+    private func wowSubtitle(_ snapshot: LearningAnalyticsSnapshot) -> String {
+        if let delta = snapshot.weekOverWeekDeltaPercent {
+            if delta > 0 { return "↑ \(delta)% vs last week" }
+            if delta < 0 { return "↓ \(abs(delta))% vs last week" }
+            return "Steady vs last week"
+        }
+        return "\(snapshot.sevenDayGoalHitCount)/7 goal days"
+    }
+
+    private func depthSubtitle(_ snapshot: LearningAnalyticsSnapshot) -> String {
+        if snapshot.averageSessionMinutes == 0 { return "No sessions yet" }
+        if snapshot.averageSessionMinutes < 8 { return "Quick micro-bursts" }
+        if snapshot.averageSessionMinutes <= 45 { return "Optimal focus depth" }
+        return "Long marathon blocks"
+    }
+
+    private func peakSubtitle(_ snapshot: LearningAnalyticsSnapshot) -> String {
+        if let peak = snapshot.peakWindow {
+            if let acc = snapshot.peakWindowAccuracy {
+                return "\(peak.displayName) · \(acc)% acc"
+            }
+            return "\(peak.displayName) leader"
+        }
+        let needed = max(0, LearningPatternAnalyzer.minimumSessionsForPeakWindow - snapshot.lifetimeSessionCount)
+        return needed > 0 ? "Calibrating (\(needed) more)" : "Gathering data"
+    }
 
     private func bucketColor(_ bucket: StudyTimeBucket) -> Color {
         switch bucket {
