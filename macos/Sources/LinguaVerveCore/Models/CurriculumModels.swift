@@ -1896,10 +1896,14 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
     public var unitProgress: [String: UnitStudyProgress]
     public var latestReadinessReport: ExamHistoryReadinessReport?
     public var playProfile: PlayProfileState
+    public var studyTimeSessions: [StudyTimeSession]
+    public var dailyStudyRollups: [DailyStudyRollup]
+    public var dailyLearningGoalMinutes: Int
 
     enum CodingKeys: String, CodingKey {
         case version, learnerName, completedModuleIds, enrolledCourseIds, preTestHistory, examHistory
         case aiSessionHistory, activityLog, studyDays, unitProgress, latestReadinessReport, playProfile
+        case studyTimeSessions, dailyStudyRollups, dailyLearningGoalMinutes
     }
 
     public init(
@@ -1914,7 +1918,10 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         studyDays: [String] = [],
         unitProgress: [String: UnitStudyProgress] = [:],
         latestReadinessReport: ExamHistoryReadinessReport? = nil,
-        playProfile: PlayProfileState = PlayProfileState()
+        playProfile: PlayProfileState = PlayProfileState(),
+        studyTimeSessions: [StudyTimeSession] = [],
+        dailyStudyRollups: [DailyStudyRollup] = [],
+        dailyLearningGoalMinutes: Int = 30
     ) {
         self.version = version
         self.learnerName = learnerName
@@ -1928,6 +1935,9 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         self.unitProgress = unitProgress
         self.latestReadinessReport = latestReadinessReport
         self.playProfile = playProfile
+        self.studyTimeSessions = studyTimeSessions
+        self.dailyStudyRollups = dailyStudyRollups
+        self.dailyLearningGoalMinutes = max(5, min(240, dailyLearningGoalMinutes))
     }
 
     public init(from decoder: Decoder) throws {
@@ -1945,6 +1955,10 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         self.unitProgress = try c.decodeIfPresent([String: UnitStudyProgress].self, forKey: .unitProgress) ?? [:]
         self.latestReadinessReport = try c.decodeIfPresent(ExamHistoryReadinessReport.self, forKey: .latestReadinessReport)
         self.playProfile = try c.decodeIfPresent(PlayProfileState.self, forKey: .playProfile) ?? PlayProfileState()
+        self.studyTimeSessions = try c.decodeIfPresent([StudyTimeSession].self, forKey: .studyTimeSessions) ?? []
+        self.dailyStudyRollups = try c.decodeIfPresent([DailyStudyRollup].self, forKey: .dailyStudyRollups) ?? []
+        let decodedGoal = try c.decodeIfPresent(Int.self, forKey: .dailyLearningGoalMinutes) ?? 30
+        self.dailyLearningGoalMinutes = max(5, min(240, decodedGoal))
     }
 }
 

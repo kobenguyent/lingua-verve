@@ -1,5 +1,27 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import LinguaVerveCore
+
+private struct ProgressBackupJSONDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var text: String
+
+    init(text: String) {
+        self.text = text
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents,
+              let str = String(data: data, encoding: .utf8) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.text = str
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
+}
 
 public struct ProgressDashboardNativeView: View {
     private enum ProgressLanguageFilter: String, CaseIterable, Identifiable, Hashable {
@@ -26,6 +48,10 @@ public struct ProgressDashboardNativeView: View {
     @Environment(\.appFontScale) private var fontScale
     @State private var copiedBackup = false
     @State private var showResetConfirm = false
+    @State private var showExportPicker = false
+    @State private var showImportPicker = false
+    @State private var exportDocument = ProgressBackupJSONDocument(text: "{}")
+    @State private var backupStatusMessage: String? = nil
     @State private var filterLang: String = "all"
     @State private var selectedAttempt: ExamAttemptRecord? = nil
     @State private var certificateAttempt: ExamAttemptRecord? = nil
@@ -63,6 +89,22 @@ public struct ProgressDashboardNativeView: View {
                     }
 
                     GoldenGateSectionHairline()
+
+                    if let backupStatusMessage {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .foregroundStyle(BrandTheme.emeraldMint)
+                            Text(backupStatusMessage)
+                                .scaledFont(.footnote, weight: .semibold)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .goldenGateSurface(cornerRadius: 12)
+                    }
+
+                    // Personal Learning Hours, Pattern Analysis & Smart Suggestions (Issue #1 — Option 01)
+                    LearningHoursDashboardView(store: store)
 
                     // KPI Grid
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(165, scale: fontScale)), spacing: 12)], spacing: 12) {
@@ -391,14 +433,31 @@ public struct ProgressDashboardNativeView: View {
     }
 
     private var backupButtons: some View {
-        HStack(spacing: 8) {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+            Button {
+                exportDocument = ProgressBackupJSONDocument(text: store.exportProgressJSON())
+                showExportPicker = true
+            } label: {
+                Label("Export .json", systemImage: "square.and.arrow.down")
+            }
+            .buttonStyle(GoldenGateGlassPillButtonStyle(accent: BrandTheme.editorialBlue))
+            .help("Save a portable JSON backup file (auto-backups also run daily in Application Support)")
+
+            Button {
+                showImportPicker = true
+            } label: {
+                Label("Restore .json", systemImage: "arrow.counterclockwise.circle")
+            }
+            .buttonStyle(GoldenGateGlassPillButtonStyle(accent: BrandTheme.emeraldMint))
+            .help("Restore progress, milestones, and learning hours from a JSON backup file")
+
             Button {
                 PlatformClipboard.copy(store.exportProgressJSON())
                 NativeAudioEngine.shared.playClickSound()
                 copiedBackup = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copiedBackup = false }
             } label: {
-                Label(copiedBackup ? "Copied JSON" : "Copy JSON Backup", systemImage: copiedBackup ? "checkmark" : "square.and.arrow.up")
+                Label(copiedBackup ? "Copied" : "Copy JSON", systemImage: copiedBackup ? "checkmark" : "doc.on.doc")
             }
             .buttonStyle(GoldenGateGlassPillButtonStyle(isSelected: copiedBackup, accent: BrandTheme.emeraldMint))
 
@@ -408,6 +467,50 @@ public struct ProgressDashboardNativeView: View {
                 Text("Reset")
             }
             .buttonStyle(GoldenGateGlassPillButtonStyle(accent: .red))
+        }
+        .fileExporter(
+            isPresented: $showExportPicker,
+            document: exportDocument,
+            contentType: .json,
+            defaultFilename: "linguaverve-backup-\(LearningPatternAnalyzer.dayKey(from: Date()))"
+        ) { result in
+            switch result {
+            case .success:
+                flashBackupStatus("Backup exported cleanly to JSON.")
+            case .failure(let error):
+                flashBackupStatus("Export failed: \(error.localizedDescription)")
+            }
+        }
+        .fileImporter(
+            isPresented: $showImportPicker,
+            allowedContentTypes: [.json],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                do {
+                    try store.importProgressFile(from: url)
+                    flashBackupStatus("Restored progress & learning hours from \(url.lastPathComponent).")
+                } catch {
+                    flashBackupStatus("Restore failed: \(error.localizedDescription)")
+                }
+            case .failure(let error):
+                flashBackupStatus("Import cancelled: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func flashBackupStatus(_ message: String) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            backupStatusMessage = message
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            withAnimation(.easeOut(duration: 0.25)) {
+                if backupStatusMessage == message {
+                    backupStatusMessage = nil
+                }
+            }
         }
     }
 

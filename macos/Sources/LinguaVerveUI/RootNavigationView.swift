@@ -10,6 +10,7 @@ public struct RootNavigationView: View {
     @Binding var showFalseFriendsSheet: Bool
     @Binding var showAISettingsSheet: Bool
     @Environment(\.appFontScale) private var fontScale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showVoiceStudioSheet: Bool = false
     @State private var showDisplaySettingsSheet: Bool = false
     @State private var showProfileSheet: Bool = false
@@ -106,6 +107,34 @@ public struct RootNavigationView: View {
             LeagueLeaderboardNativeView(store: store)
                 .applyAppFontScale(store)
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .active:
+                store.resumeLearningSession()
+            case .inactive, .background:
+                store.pauseLearningSession()
+            @unknown default:
+                break
+            }
+        }
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            store.pauseLearningSession()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.resumeLearningSession()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in
+            store.pauseLearningSession()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            store.flushAllBeforeTermination()
+        }
+        #elseif canImport(UIKit)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            store.flushAllBeforeTermination()
+        }
+        #endif
         .task {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -337,7 +366,10 @@ public struct RootNavigationView: View {
             .tag(WorkspaceSection.courses)
 
             NavigationStack {
-                withDetailUpdateBanner(PreTestNativeView(store: store))
+                withDetailUpdateBanner(
+                    PreTestNativeView(store: store)
+                        .trackLearningSession(store: store, activity: .preTest, languageId: store.courseLanguageId)
+                )
                     .navigationTitle("Pre-Test")
                     .toolbar { sharedToolbarItems }
             }
@@ -347,7 +379,10 @@ public struct RootNavigationView: View {
             .tag(WorkspaceSection.pretest)
 
             NavigationStack {
-                withDetailUpdateBanner(ExamSimulatorNativeView(store: store, showAISettingsSheet: $showAISettingsSheet))
+                withDetailUpdateBanner(
+                    ExamSimulatorNativeView(store: store, showAISettingsSheet: $showAISettingsSheet)
+                        .trackLearningSession(store: store, activity: .examSimulator, languageId: store.courseLanguageId, cefrLevel: store.examTargetLevel)
+                )
                     .navigationTitle("Exam Sim")
                     .toolbar { sharedToolbarItems }
             }
@@ -357,7 +392,10 @@ public struct RootNavigationView: View {
             .tag(WorkspaceSection.simulator)
 
             NavigationStack {
-                withDetailUpdateBanner(AICoachNativeView(store: store, showAISettingsSheet: $showAISettingsSheet))
+                withDetailUpdateBanner(
+                    AICoachNativeView(store: store, showAISettingsSheet: $showAISettingsSheet)
+                        .trackLearningSession(store: store, activity: .aiCoach, languageId: store.courseLanguageId, cefrLevel: store.aiCoachLevel)
+                )
                     .navigationTitle("AI Coach")
                     .toolbar { sharedToolbarItems }
             }
@@ -396,14 +434,18 @@ public struct RootNavigationView: View {
             IntensiveCoursesNativeView(store: store)
         case .pretest:
             PreTestNativeView(store: store)
+                .trackLearningSession(store: store, activity: .preTest, languageId: store.courseLanguageId)
         case .simulator:
             ExamSimulatorNativeView(store: store, showAISettingsSheet: $showAISettingsSheet)
+                .trackLearningSession(store: store, activity: .examSimulator, languageId: store.courseLanguageId, cefrLevel: store.examTargetLevel)
         case .aiCoach:
             AICoachNativeView(store: store, showAISettingsSheet: $showAISettingsSheet)
+                .trackLearningSession(store: store, activity: .aiCoach, languageId: store.courseLanguageId, cefrLevel: store.aiCoachLevel)
         case .progress:
             ProgressDashboardNativeView(store: store)
         case .manual:
             FieldManualView(store: store)
+                .trackLearningSession(store: store, activity: .fieldManual, languageId: store.activeLanguageId == "all" ? store.courseLanguageId : store.activeLanguageId)
         }
     }
 

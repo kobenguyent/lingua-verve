@@ -36,6 +36,30 @@ public final class CurriculumStore {
     public private(set) var generatedExams: [MockExam] = []
     public var aiConfig: AIProviderConfig
 
+    // Active Learning Hours Telemetry (Local-First, Monotonic Clock + 3m Idle Guard)
+    public private(set) var liveStudySessionSeconds: Int = 0
+    public private(set) var activeStudyActivityKind: StudyActivityKind? = nil
+
+    private struct ActiveStudySessionState {
+        let token: UUID
+        let sessionId: String
+        let activityKind: StudyActivityKind
+        let languageId: String
+        let cefrLevel: CEFRLevel?
+        let startedAt: Date
+        var accumulatedSeconds: Double
+        var lastFlushedSeconds: Int
+        var lastTickUptime: TimeInterval
+        var lastInteractionUptime: TimeInterval
+        var isPaused: Bool
+        var accuracyPercent: Int?
+        var xpEarned: Int
+    }
+
+    @ObservationIgnored private var activeStudySession: ActiveStudySessionState? = nil
+    public static let learningSessionIdleTimeoutSeconds: TimeInterval = 180
+    public static let minimumPersistedSessionSeconds: Int = 15
+
     // Overall App Typography Scale (0.85x – 1.60x, persisted across launches)
     public static let fontScalePresets: [(label: String, scale: Double)] = [
         ("Compact", 0.90),
@@ -99,6 +123,7 @@ public final class CurriculumStore {
     private let terminateAppHandler: @MainActor () -> Void
     private let terminationDelayMs: UInt64
     private let defaults: UserDefaults
+    public let backupManager: LocalBackupManager
     @ObservationIgnored private let persistSynchronously: Bool
     @ObservationIgnored private let persistQueue = DispatchQueue(label: "com.linguaverve.store.persistence", qos: .utility)
 
@@ -126,10 +151,19 @@ public final class CurriculumStore {
         currentAppVersion: String = SemanticVersion.currentAppVersion(),
         terminationDelayMs: UInt64 = 250,
         persistSynchronously: Bool? = nil,
+        backupDirectory: URL? = nil,
         terminateAppHandler: (@MainActor () -> Void)? = nil
     ) {
         self.defaults = defaults
-        self.persistSynchronously = persistSynchronously ?? (defaults !== UserDefaults.standard)
+        let isStandardDefaults = (defaults === UserDefaults.standard)
+        let resolvedBackupDir = backupDirectory ?? (
+            isStandardDefaults
+                ? LocalBackupManager.defaultBackupDirectory()
+                : FileManager.default.temporaryDirectory
+                    .appendingPathComponent("linguaverve-test-backups-\(UUID().uuidString)", isDirectory: true)
+        )
+        self.backupManager = LocalBackupManager(backupDirectory: resolvedBackupDir)
+        self.persistSynchronously = persistSynchronously ?? !isStandardDefaults
         self.updateService = updateService
         self.currentAppVersion = SemanticVersion.normalize(currentAppVersion)
         self.terminationDelayMs = terminationDelayMs
@@ -269,8 +303,28 @@ public final class CurriculumStore {
         persistQueue.sync {}
     }
 
-    private func persistLearnerState() {
-        persistEncoded(learnerState, forKey: learnerStateKey)
+    private func persistLearnerState(writeLocalBackup: Bool = true) {
+        let snapshot = learnerState
+        let storage = defaults
+        let key = learnerStateKey
+        let manager = backupManager
+        if persistSynchronously {
+            if let encoded = try? JSONEncoder().encode(snapshot) {
+                storage.set(encoded, forKey: key)
+            }
+            if writeLocalBackup {
+                try? manager.writeSnapshot(snapshot)
+            }
+        } else {
+            persistQueue.async {
+                if let encoded = try? JSONEncoder().encode(snapshot) {
+                    storage.set(encoded, forKey: key)
+                }
+                if writeLocalBackup {
+                    try? manager.writeSnapshot(snapshot)
+                }
+            }
+        }
     }
 
     public func saveAIConfig(_ nextConfig: AIProviderConfig) {
@@ -1349,10 +1403,36 @@ public final class CurriculumStore {
         persistLearnerState()
     }
 
+    public func importProgressFile(from url: URL) throws {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        let restored = try backupManager.loadState(from: url)
+        self.learnerState = restored
+        rebuildLearnerIndices()
+        persistLearnerState()
+    }
+
+    public func restoreLatestLocalBackup() throws {
+        guard let restored = backupManager.loadLatestSnapshot() else {
+            throw NSError(
+                domain: "LinguaVerve",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "No local backup file found yet."]
+            )
+        }
+        self.learnerState = restored
+        rebuildLearnerIndices()
+        persistLearnerState(writeLocalBackup: false)
+    }
+
     public func resetLearnerProgress() {
         self.learnerState = LearnerProgressState()
         rebuildLearnerIndices()
-        persistLearnerState()
+        persistLearnerState(writeLocalBackup: false)
     }
 
     // MARK: - Cross-Workspace Navigation Shortcuts
@@ -1733,5 +1813,283 @@ public final class CurriculumStore {
             UIApplication.shared.open(resolvedURL)
         }
         #endif
+    }
+
+    // MARK: - Learning Hours Active-Time Tracker & Analytics (Issue #1)
+
+    /// Starts tracking a foreground learning session. Any existing active session is cleanly flushed first so time is never double-counted.
+    @discardableResult
+    public func beginLearningSession(
+        activity: StudyActivityKind,
+        languageId: String? = nil,
+        cefrLevel: CEFRLevel? = nil,
+        now: Date = Date(),
+        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) -> UUID {
+        if let existing = activeStudySession {
+            endLearningSession(token: existing.token, now: now, uptime: uptime)
+        }
+        let token = UUID()
+        let resolvedLang = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        activeStudySession = ActiveStudySessionState(
+            token: token,
+            sessionId: token.uuidString,
+            activityKind: activity,
+            languageId: resolvedLang,
+            cefrLevel: cefrLevel,
+            startedAt: now,
+            accumulatedSeconds: 0,
+            lastFlushedSeconds: 0,
+            lastTickUptime: uptime,
+            lastInteractionUptime: uptime,
+            isPaused: false,
+            accuracyPercent: nil,
+            xpEarned: 0
+        )
+        activeStudyActivityKind = activity
+        liveStudySessionSeconds = 0
+        return token
+    }
+
+    /// Advances the active session using monotonic uptime, respecting the 3-minute idle timeout.
+    public func tickLearningSession(uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard var session = activeStudySession, !session.isPaused else { return }
+        let delta = max(0, uptime - session.lastTickUptime)
+        guard delta > 0 else { return }
+
+        // Cap any single delta to the idle window so unexpected stalls never inflate hours
+        let idleAge = max(0, uptime - session.lastInteractionUptime)
+        if idleAge <= Self.learningSessionIdleTimeoutSeconds {
+            session.accumulatedSeconds += min(delta, Self.learningSessionIdleTimeoutSeconds)
+        } else {
+            let activeBeforeIdle = max(0, (session.lastInteractionUptime + Self.learningSessionIdleTimeoutSeconds) - session.lastTickUptime)
+            session.accumulatedSeconds += min(delta, activeBeforeIdle)
+            session.isPaused = true
+        }
+        session.lastTickUptime = uptime
+        activeStudySession = session
+        liveStudySessionSeconds = Int(session.accumulatedSeconds)
+
+        // Crash-safe periodic checkpoint every 60 active seconds (upserts same sessionId in place)
+        if Int(session.accumulatedSeconds) - session.lastFlushedSeconds >= 60 {
+            checkpointActiveLearningSession(now: Date(), calendar: .current)
+        }
+    }
+
+    /// Records a learner interaction (tap, keypress, audio play, answer check), resuming automatically if idle-paused.
+    public func recordLearningInteraction(uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard var session = activeStudySession else { return }
+        if !session.isPaused {
+            tickLearningSession(uptime: uptime)
+            session = activeStudySession ?? session
+        } else {
+            session.isPaused = false
+            session.lastTickUptime = uptime
+        }
+        session.lastInteractionUptime = uptime
+        activeStudySession = session
+    }
+
+    /// Pauses accumulation immediately when the app backgrounds, resigns active, or screen sleeps,
+    /// and checkpoints any accumulated >= 15s progress to disk so background termination never loses data.
+    public func pauseLearningSession(
+        now: Date = Date(),
+        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+        calendar: Calendar = .current
+    ) {
+        guard var session = activeStudySession else {
+            flushPersistence()
+            return
+        }
+        if !session.isPaused {
+            tickLearningSession(uptime: uptime)
+            session = activeStudySession ?? session
+            session.isPaused = true
+            session.lastTickUptime = uptime
+            activeStudySession = session
+        }
+        checkpointActiveLearningSession(now: now, calendar: calendar)
+        flushPersistence()
+    }
+
+    /// Upserts the currently active learning session in place (by `sessionId`) without ending it,
+    /// ensuring even a sudden crash or force-quit loses zero completed minutes.
+    public func checkpointActiveLearningSession(
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        guard var session = activeStudySession else { return }
+        let activeSeconds = Int(session.accumulatedSeconds.rounded())
+        guard activeSeconds >= Self.minimumPersistedSessionSeconds,
+              activeSeconds > session.lastFlushedSeconds else { return }
+
+        upsertSessionEntries(
+            for: session,
+            activeSeconds: activeSeconds,
+            endedAt: now,
+            calendar: calendar
+        )
+        session.lastFlushedSeconds = activeSeconds
+        activeStudySession = session
+        touchStudyDay()
+        persistLearnerState()
+    }
+
+    /// Synchronously flushes any active learning session and pending persistence writes before app termination.
+    public func flushAllBeforeTermination(
+        now: Date = Date(),
+        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+        calendar: Calendar = .current
+    ) {
+        if let current = activeStudySession {
+            endLearningSession(token: current.token, now: now, uptime: uptime, calendar: calendar)
+        }
+        flushPersistence()
+        defaults.synchronize()
+    }
+
+    /// Resumes accumulation when the app returns to the foreground without counting backgrounded time.
+    public func resumeLearningSession(uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard var session = activeStudySession else { return }
+        session.isPaused = false
+        session.lastTickUptime = uptime
+        session.lastInteractionUptime = uptime
+        activeStudySession = session
+    }
+
+    /// Attaches an outcome accuracy (0–100) and/or XP reward to the active session before it flushes.
+    public func recordLearningSessionOutcome(accuracyPercent: Int? = nil, xpEarned: Int = 0) {
+        guard var session = activeStudySession else { return }
+        if let acc = accuracyPercent {
+            let clamped = min(100, max(0, acc))
+            if let existing = session.accuracyPercent {
+                session.accuracyPercent = (existing + clamped) / 2
+            } else {
+                session.accuracyPercent = clamped
+            }
+        }
+        session.xpEarned += max(0, xpEarned)
+        activeStudySession = session
+    }
+
+    /// Ends and flushes the matching active session if it meets the 15-second minimum threshold.
+    public func endLearningSession(
+        token: UUID? = nil,
+        now: Date = Date(),
+        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+        calendar: Calendar = .current
+    ) {
+        guard let current = activeStudySession else { return }
+        if let token, current.token != token { return }
+
+        if !current.isPaused {
+            tickLearningSession(uptime: uptime)
+        }
+        let finalSession = activeStudySession ?? current
+        activeStudySession = nil
+        activeStudyActivityKind = nil
+        liveStudySessionSeconds = 0
+
+        let activeSeconds = Int(finalSession.accumulatedSeconds.rounded())
+        guard activeSeconds >= Self.minimumPersistedSessionSeconds else { return }
+
+        upsertSessionEntries(
+            for: finalSession,
+            activeSeconds: activeSeconds,
+            endedAt: now,
+            calendar: calendar
+        )
+        let compacted = LearningPatternAnalyzer.compactOldSessions(
+            sessions: learnerState.studyTimeSessions,
+            rollups: learnerState.dailyStudyRollups,
+            retentionDays: 90,
+            referenceDate: now,
+            calendar: calendar
+        )
+        learnerState.studyTimeSessions = compacted.sessions
+        learnerState.dailyStudyRollups = compacted.rollups
+        touchStudyDay()
+        persistLearnerState()
+    }
+
+    private func upsertSessionEntries(
+        for session: ActiveStudySessionState,
+        activeSeconds: Int,
+        endedAt: Date,
+        calendar: Calendar
+    ) {
+        let splitEntries = LearningPatternAnalyzer.splitAcrossMidnight(
+            startedAt: session.startedAt,
+            endedAt: endedAt,
+            activeSeconds: activeSeconds,
+            activityKind: session.activityKind,
+            languageId: session.languageId,
+            cefrLevel: session.cefrLevel,
+            accuracyPercent: session.accuracyPercent,
+            xpEarned: session.xpEarned,
+            calendar: calendar
+        )
+        guard !splitEntries.isEmpty else { return }
+
+        // Remove any prior checkpoint entries for this same live session before inserting updated entries
+        let prefix = "\(session.sessionId)::"
+        learnerState.studyTimeSessions.removeAll { $0.id == session.sessionId || $0.id.hasPrefix(prefix) }
+
+        let keyedEntries: [StudyTimeSession] = splitEntries.enumerated().map { idx, entry in
+            StudyTimeSession(
+                id: splitEntries.count == 1 ? session.sessionId : "\(prefix)\(idx)",
+                startedAt: entry.startedAt,
+                endedAt: entry.endedAt,
+                dayKey: entry.dayKey,
+                activeSeconds: entry.activeSeconds,
+                activityKind: entry.activityKind,
+                languageId: entry.languageId,
+                cefrLevel: entry.cefrLevel,
+                accuracyPercent: entry.accuracyPercent,
+                xpEarned: entry.xpEarned
+            )
+        }
+        learnerState.studyTimeSessions.append(contentsOf: keyedEntries)
+    }
+
+    /// Updates the user's personalized daily learning goal (in minutes) and persists locally.
+    public func setDailyLearningGoal(minutes: Int) {
+        let clamped = max(5, min(240, minutes))
+        guard learnerState.dailyLearningGoalMinutes != clamped else { return }
+        learnerState.dailyLearningGoalMinutes = clamped
+        persistLearnerState()
+    }
+
+    /// Computes a fresh pattern-analysis & smart-suggestion snapshot from local history + unflushed live session seconds.
+    public func learningAnalyticsSnapshot(
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> LearningAnalyticsSnapshot {
+        let unflushedLiveSeconds = max(0, liveStudySessionSeconds - (activeStudySession?.lastFlushedSeconds ?? 0))
+        return LearningPatternAnalyzer.analyze(
+            sessions: learnerState.studyTimeSessions,
+            rollups: learnerState.dailyStudyRollups,
+            dailyGoalMinutes: learnerState.dailyLearningGoalMinutes,
+            liveSessionSeconds: unflushedLiveSeconds,
+            liveActivityKind: activeStudyActivityKind,
+            referenceDate: referenceDate,
+            calendar: calendar
+        )
+    }
+
+    /// Routes one-click Smart Suggestion CTAs directly to the recommended workspace.
+    public func navigateToSuggestionTarget(_ target: SuggestionActionTarget) {
+        switch target {
+        case .playPath, .classicCourses:
+            activeWorkspace = .courses
+        case .aiCoach:
+            activeWorkspace = .aiCoach
+        case .examSimulator:
+            activeWorkspace = .simulator
+        case .preTest:
+            activeWorkspace = .pretest
+        case .fieldManual:
+            activeWorkspace = .manual
+        }
     }
 }

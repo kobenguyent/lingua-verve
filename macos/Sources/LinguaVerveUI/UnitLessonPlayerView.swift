@@ -194,6 +194,7 @@ public struct UnitLessonPlayerView: View {
             stopSpeech()
             persistProgress()
         }
+        .trackLearningSession(store: store, activity: .classicCourse, languageId: course.languageId, cefrLevel: course.level)
     }
 
     // MARK: - Header & 5-Step Stepper

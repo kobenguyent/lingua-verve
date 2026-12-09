@@ -170,8 +170,10 @@ public struct PlayMiniGameView: View {
         }
         .focusable()
         .onKeyPress { press in
-            handleKeyboardShortcut(press)
+            store.recordLearningInteraction()
+            return handleKeyboardShortcut(press)
         }
+        .trackLearningSession(store: store, activity: .playPath, languageId: "german", cefrLevel: topic.level)
         .playAdaptiveLessonSheetFrame()
     }
 
@@ -1459,6 +1461,7 @@ public struct PlayMiniGameView: View {
                 NativeAudioEngine.shared.speak(spoken, languageId: "german", slow: false)
             }
             let gained = store.completePlayLesson(lessonId: lesson.id, kind: .audioCloze, baseXP: 20, comboMultiplier: 1)
+            store.recordLearningSessionOutcome(accuracyPercent: combo > 1 ? 100 : 85, xpEarned: gained)
             earnedXP = gained
             onEarnedXP(gained)
         } else {
@@ -1484,6 +1487,7 @@ public struct PlayMiniGameView: View {
                 NativeAudioEngine.shared.speak(spoken, languageId: "german", slow: false)
             }
             let gained = store.completePlayLesson(lessonId: lesson.id, kind: .sentenceBuilder, baseXP: 20, comboMultiplier: combo)
+            store.recordLearningSessionOutcome(accuracyPercent: combo > 1 ? 100 : 85, xpEarned: gained)
             earnedXP = gained
             onEarnedXP(gained)
         } else {
@@ -1506,6 +1510,7 @@ public struct PlayMiniGameView: View {
                 blitzFinished = true
                 PlaySoundFXEngine.shared.play(.celebrate, enabled: store.playProfile.soundEffectsEnabled)
                 let gained = store.completePlayLesson(lessonId: lesson.id, kind: .vocabBlitz, baseXP: 25, comboMultiplier: 1)
+                store.recordLearningSessionOutcome(accuracyPercent: 100, xpEarned: gained)
                 earnedXP = gained
                 onEarnedXP(gained)
             } else {

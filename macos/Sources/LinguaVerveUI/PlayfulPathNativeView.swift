@@ -130,6 +130,7 @@ public struct PlayfulPathNativeView: View {
         }
         .sheet(item: $guidebookTopic) { topic in
             TopicGuidebookSheetView(topic: topic)
+                .trackLearningSession(store: store, activity: .playPath, languageId: "german", cefrLevel: topic.level)
                 .applyAppFontScale(store)
         }
         .sheet(item: $activeActivity) { selection in

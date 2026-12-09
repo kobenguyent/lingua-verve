@@ -75,6 +75,17 @@ public struct PlayJumpTestSheetView: View {
                 .frame(maxWidth: .infinity)
             }
         }
+        .trackLearningSession(
+            store: store,
+            activity: .playPath,
+            languageId: "german",
+            cefrLevel: {
+                switch target {
+                case .level(let level): return level
+                case .topic(let topic): return topic.level
+                }
+            }()
+        )
         .playAdaptiveLessonSheetFrame()
         .onAppear {
             if questions.isEmpty {

@@ -76,6 +76,7 @@ public struct PlayStoryAndQuestView: View {
                 resetQuest()
             }
         }
+        .trackLearningSession(store: store, activity: .playPath, languageId: "german", cefrLevel: topic.level)
         .playAdaptiveLessonSheetFrame()
     }
 
