@@ -24,6 +24,7 @@ import {
   SkillType,
 } from '../types';
 import { soundEngine } from '../utils/audio';
+import { CorrectionDiff } from './visuals/AutoVisualizers';
 
 interface ExamAIAssessmentPanelProps {
   attempt: ExamAttemptRecord;
@@ -295,17 +296,29 @@ export const ExamAIAssessmentPanel: React.FC<ExamAIAssessmentPanelProps> = ({
                         {item.sectionTag}
                       </span>
                     )}
-                    {item.original && (
-                      <div className="text-rose-700 dark:text-rose-300">
-                        <span className="font-bold mr-1">✗</span>
-                        {item.original}
+                    {item.original && item.corrected ? (
+                      <div className="space-y-1">
+                        <CorrectionDiff original={item.original} corrected={item.corrected} compact />
+                        <div className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                          <span className="font-bold mr-1">✓</span>
+                          {item.corrected}
+                        </div>
                       </div>
-                    )}
-                    {item.corrected && (
-                      <div className="text-emerald-700 dark:text-emerald-300 font-semibold">
-                        <span className="font-bold mr-1">✓</span>
-                        {item.corrected}
-                      </div>
+                    ) : (
+                      <>
+                        {item.original && (
+                          <div className="text-rose-700 dark:text-rose-300">
+                            <span className="font-bold mr-1">✗</span>
+                            {item.original}
+                          </div>
+                        )}
+                        {item.corrected && (
+                          <div className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                            <span className="font-bold mr-1">✓</span>
+                            {item.corrected}
+                          </div>
+                        )}
+                      </>
                     )}
                     {item.explanation && (
                       <div className="text-slate-600 dark:text-slate-400">{item.explanation}</div>

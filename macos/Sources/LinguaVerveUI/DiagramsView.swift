@@ -14,13 +14,17 @@ public struct DiagramsView: View {
         VStack(alignment: .leading, spacing: 12) {
             switch diagramType {
             case .prepositionPyramid:
-                PrepositionPyramidView()
+                EnglishAtOnIn3DSceneView()
             case .germanGender:
                 GermanGenderCardsView()
             case .twoWayPrepositions:
-                TwoWayPrepositionsView()
+                TwoWayDoorwaySceneView()
             case .mouthPhonetics:
-                MouthPhoneticsView(languageId: languageId)
+                if languageId == "japanese" {
+                    MouthPhoneticsView(languageId: languageId)
+                } else {
+                    VocalTractSceneView(languageId: languageId)
+                }
             }
         }
         .padding(16)
@@ -239,7 +243,8 @@ private struct MouthPhoneticsView: View {
     }
 
     private var phoneticItems: [PhonemeItem] {
-        if languageId == "german" {
+        switch languageId {
+        case "german":
             return [
                 PhonemeItem(
                     symbol: "[ç] Ich-Laut",
@@ -263,7 +268,55 @@ private struct MouthPhoneticsView: View {
                     sample: "für · über · grün"
                 )
             ]
-        } else {
+        case "french":
+            return [
+                PhonemeItem(
+                    symbol: "[ɑ̃ / ɔ̃ / ɛ̃] Nasals",
+                    title: "Open Soft-Palate Nasal Vowels",
+                    articulation: "Nose + Mouth · No N-Touch",
+                    tongue: "Lower the soft palate so air resonates through the nose without letting the tongue tip touch for 'n'.",
+                    sample: "sans · bon · vin · pain"
+                ),
+                PhonemeItem(
+                    symbol: "[ʁ] Uvular R",
+                    title: "Back Uvular Fricative",
+                    articulation: "Soft Throat · Tongue Down",
+                    tongue: "Rest tongue tip behind bottom teeth and create gentle friction at the uvula.",
+                    sample: "rue · Paris · merci"
+                ),
+                PhonemeItem(
+                    symbol: "[y] U vs [u] OU",
+                    title: "Front Rounded vs Back Rounded",
+                    articulation: "Tight Lips · Front Tongue",
+                    tongue: "Round lips tightly like 'oo' while sliding the tongue forward into an 'ee' position.",
+                    sample: "tu · tout · rue · roue"
+                )
+            ]
+        case "japanese":
+            return [
+                PhonemeItem(
+                    symbol: "拍 Long Vowels",
+                    title: "Equal-Beat Mora Timing (4 vs 5)",
+                    articulation: "Metronome Beats · Length Matters",
+                    tongue: "Give every kana one equal beat: お-ば-さ-ん (4 beats, aunt) vs お-ば-あ-さ-ん (5 beats, grandmother).",
+                    sample: "おばさん · おばあさん · コーヒー"
+                ),
+                PhonemeItem(
+                    symbol: "っ Geminate Hold",
+                    title: "One-Beat Consonant Pause",
+                    articulation: "1 Silent Beat · Crisp Release",
+                    tongue: "Close the consonant for one full silent beat before releasing: き-て (come) vs き-[っ]-て (stamp).",
+                    sample: "きて · きって · ちょっと"
+                ),
+                PhonemeItem(
+                    symbol: "[ɾ] Tap R",
+                    title: "Light Alveolar Tap",
+                    articulation: "Single Quick Flick",
+                    tongue: "Tap the tongue tip once lightly against the ridge behind your upper teeth (between English R and D).",
+                    sample: "らりるれろ · ありがとう"
+                )
+            ]
+        default:
             return [
                 PhonemeItem(
                     symbol: "/ə/ Schwa",

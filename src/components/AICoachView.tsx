@@ -33,6 +33,7 @@ import {
   parseCoachReply,
 } from '../utils/aiClient';
 import { resolveAIConfigForLanguage } from '../utils/aiModelAdvisor';
+import { ExplanationVisualRenderer } from './visuals/ExplanationVisualRenderer';
 import {
   getLearningLanguageMeta,
   LEARNING_LANGUAGE_IDS,
@@ -471,6 +472,9 @@ export const AICoachView: React.FC<AICoachViewProps> = ({
                             <Square className="w-2.5 h-2.5" />
                           </button>
                         </div>
+                      )}
+                      {parsed.visual && (
+                        <ExplanationVisualRenderer visual={parsed.visual} languageId={coachLang} />
                       )}
                       {parsed.coachNote && (
                         <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 space-y-1">

@@ -197,6 +197,7 @@ public struct TopicGuidebook: Codable, Equatable, Sendable, Hashable {
     public let trapReason: String
     public let pronunciationTip: String
     public let phrases: [GuidebookPhrase]
+    public let visual: ExplanationVisual?
 
     public init(
         conceptHeading: String,
@@ -208,7 +209,8 @@ public struct TopicGuidebook: Codable, Equatable, Sendable, Hashable {
         trapRight: String,
         trapReason: String,
         pronunciationTip: String,
-        phrases: [GuidebookPhrase]
+        phrases: [GuidebookPhrase],
+        visual: ExplanationVisual? = nil
     ) {
         self.conceptHeading = conceptHeading
         self.plainExplanation = plainExplanation
@@ -220,6 +222,7 @@ public struct TopicGuidebook: Codable, Equatable, Sendable, Hashable {
         self.trapReason = trapReason
         self.pronunciationTip = pronunciationTip
         self.phrases = phrases
+        self.visual = visual
     }
 }
 

@@ -112,11 +112,11 @@ public struct AICoachNativeView: View {
                 HStack(alignment: .center, spacing: 12) {
                     coachTitleBlock(langName: langName)
                     Spacer(minLength: 12)
-                    coachHeaderActions(effectiveConfig: effectiveConfig)
+                    coachHeaderActions(effectiveConfig: effectiveConfig, wrap: false)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     coachTitleBlock(langName: langName)
-                    coachHeaderActions(effectiveConfig: effectiveConfig)
+                    coachHeaderActions(effectiveConfig: effectiveConfig, wrap: true)
                 }
             }
 
@@ -206,43 +206,56 @@ public struct AICoachNativeView: View {
         }
     }
 
-    private func coachHeaderActions(effectiveConfig: AIProviderConfig) -> some View {
-        FlowLayout(spacing: 8, lineSpacing: 8) {
-            Button {
-                NativeAudioEngine.shared.playClickSound()
-                withAnimation(GoldenGateMetrics.snappySpring) {
-                    autoSpeak.toggle()
-                }
-            } label: {
-                Label("Auto-Speak", systemImage: autoSpeak ? "speaker.wave.2.fill" : "speaker.slash")
+    @ViewBuilder
+    private func coachHeaderActions(effectiveConfig: AIProviderConfig, wrap: Bool) -> some View {
+        if wrap {
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                coachHeaderActionButtons(effectiveConfig: effectiveConfig)
             }
-            .buttonStyle(GoldenGateGlassPillButtonStyle(isSelected: autoSpeak, accent: BrandTheme.emeraldMint))
-
-            if !messages.isEmpty || offlineEval != nil {
-                Button {
-                    NativeAudioEngine.shared.playClickSound()
-                    withAnimation(GoldenGateMetrics.panelAnimation) {
-                        messages = []
-                        offlineEval = nil
-                        errorMessage = nil
-                    }
-                } label: {
-                    Label("Clear", systemImage: "trash")
-                }
-                .buttonStyle(GoldenGateGlassPillButtonStyle())
+        } else {
+            HStack(spacing: 8) {
+                coachHeaderActionButtons(effectiveConfig: effectiveConfig)
             }
-
-            Button {
-                NativeAudioEngine.shared.playClickSound()
-                showAISettingsSheet = true
-            } label: {
-                Label(
-                    effectiveConfig.isReady ? ExamSimulatorNativeView.examinerStatusLabel(for: effectiveConfig) : "Connect AI",
-                    systemImage: "cpu"
-                )
-            }
-            .buttonStyle(GoldenGateGlassPillButtonStyle(isSelected: effectiveConfig.isReady, accent: BrandTheme.emeraldMint))
+            .fixedSize(horizontal: true, vertical: false)
         }
+    }
+
+    @ViewBuilder
+    private func coachHeaderActionButtons(effectiveConfig: AIProviderConfig) -> some View {
+        Button {
+            NativeAudioEngine.shared.playClickSound()
+            withAnimation(GoldenGateMetrics.snappySpring) {
+                autoSpeak.toggle()
+            }
+        } label: {
+            Label("Auto-Speak", systemImage: autoSpeak ? "speaker.wave.2.fill" : "speaker.slash")
+        }
+        .buttonStyle(GoldenGateGlassPillButtonStyle(isSelected: autoSpeak, accent: BrandTheme.emeraldMint))
+
+        if !messages.isEmpty || offlineEval != nil {
+            Button {
+                NativeAudioEngine.shared.playClickSound()
+                withAnimation(GoldenGateMetrics.panelAnimation) {
+                    messages = []
+                    offlineEval = nil
+                    errorMessage = nil
+                }
+            } label: {
+                Label("Clear", systemImage: "trash")
+            }
+            .buttonStyle(GoldenGateGlassPillButtonStyle())
+        }
+
+        Button {
+            NativeAudioEngine.shared.playClickSound()
+            showAISettingsSheet = true
+        } label: {
+            Label(
+                effectiveConfig.isReady ? ExamSimulatorNativeView.examinerStatusLabel(for: effectiveConfig) : "Connect AI",
+                systemImage: "cpu"
+            )
+        }
+        .buttonStyle(GoldenGateGlassPillButtonStyle(isSelected: effectiveConfig.isReady, accent: BrandTheme.emeraldMint))
     }
 
     // MARK: - Chat Feed Subviews
@@ -356,6 +369,10 @@ public struct AICoachNativeView: View {
                             .buttonStyle(GoldenGateGlassPillButtonStyle())
                             .help("Stop Audio")
                         }
+                    }
+
+                    if let visual = parsed.visual {
+                        ExplanationVisualView(visual: visual, languageId: languageId)
                     }
 
                     if let note = parsed.coachNote, !note.isEmpty {

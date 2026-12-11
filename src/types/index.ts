@@ -74,6 +74,67 @@ export type VisualDiagramType =
   | 'two-way-prepositions'
   | 'mouth-phonetics';
 
+export type ExplanationVisualKind =
+  | 'tense-timeline'
+  | 'sentence-bracket'
+  | 'decision-flow'
+  | 'spatial-map'
+  | 'phonetic-articulatory'
+  | 'register-ladder'
+  | 'contrast-matrix'
+  | 'word-anatomy';
+
+export type VisualScenePreset =
+  | 'german-v2-machine'
+  | 'german-two-way-doorway'
+  | 'english-at-on-in-3d'
+  | 'japanese-kosoado-people'
+  | 'japanese-giving-arrows'
+  | 'tense-wave-flash'
+  | 'vocal-tract-sagittal'
+  | 'japanese-mora-pitch'
+  | 'separable-verb-launch';
+
+export type VisualTone =
+  | 'sky'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'indigo'
+  | 'teal'
+  | 'neutral';
+
+export interface ExplanationVisualItem {
+  label: string;
+  detail?: string;
+  example?: string;
+  badge?: string;
+  tone?: VisualTone;
+  /** Optional 0..100 normalized position for timelines / ladders / spatial anchors */
+  position?: number;
+  /** Optional 0..100 end position for duration spans on timelines */
+  spanEnd?: number;
+  /** Optional target-language phrase to speak when tapped */
+  audioPrompt?: string;
+}
+
+export interface ExplanationVisualArc {
+  from: number;
+  to: number;
+  label: string;
+  tone?: VisualTone;
+}
+
+export interface ExplanationVisual {
+  kind: ExplanationVisualKind;
+  title: string;
+  subtitle?: string;
+  items: ExplanationVisualItem[];
+  arcs?: ExplanationVisualArc[];
+  caption?: string;
+  scenePreset?: VisualScenePreset;
+}
+
 export interface TipItem {
   id: string;
   title: string;
@@ -91,6 +152,7 @@ export interface TipItem {
   imageUrl?: string;
   imageCaption?: string;
   diagramType?: VisualDiagramType;
+  visual?: ExplanationVisual;
 }
 
 export interface FalseFriendItem {
@@ -164,6 +226,7 @@ export interface UnitLessonSection {
   formula?: string;
   examples: UnitLessonExample[];
   proTip?: string;
+  visual?: ExplanationVisual;
 }
 
 export interface UnitVocabCard {
@@ -183,6 +246,7 @@ export interface UnitPracticeQuestion {
   options: string[];
   correctIndex: number;
   explanation: string;
+  visual?: ExplanationVisual;
 }
 
 export interface UnitGuidedLesson {
@@ -246,6 +310,7 @@ export interface PreTestQuestion {
   options: string[];
   correctIndex: number;
   explanation: string;
+  visual?: ExplanationVisual;
 }
 
 export interface CollectiveCourseStep {
@@ -280,6 +345,7 @@ export interface ExamObjectiveQuestion {
   options: string[];
   correctIndex: number;
   explanation: string;
+  visual?: ExplanationVisual;
 }
 
 export interface ReadingExamPart {

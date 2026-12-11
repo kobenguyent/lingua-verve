@@ -770,6 +770,31 @@ public struct PlayMiniGameView: View {
                     }
                     .frame(maxWidth: 700)
                     .transition(.opacity.combined(with: .move(edge: .top)))
+
+                    if !exercise.grammarTip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "lightbulb.fill")
+                                .scaledFont(size: 13)
+                                .foregroundStyle(PlayPalette.readableAmber(for: colorScheme))
+                                .padding(.top, 2)
+                            Text(exercise.grammarTip)
+                                .scaledFont(size: 13.5, weight: .medium, design: .rounded)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: 680, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(PlayPalette.readableAmber(for: colorScheme).opacity(0.10))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(PlayPalette.readableAmber(for: colorScheme).opacity(0.28), lineWidth: 1)
+                        )
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
 
                 // Sculpted Magnetic Assembly Rail (Drag & Drop Reorderable)

@@ -205,6 +205,113 @@ public enum VisualDiagramType: String, Codable, Equatable, Sendable {
     case mouthPhonetics = "mouth-phonetics"
 }
 
+public enum ExplanationVisualKind: String, Codable, Equatable, Hashable, Sendable {
+    case tenseTimeline = "tense-timeline"
+    case sentenceBracket = "sentence-bracket"
+    case decisionFlow = "decision-flow"
+    case spatialMap = "spatial-map"
+    case phoneticArticulatory = "phonetic-articulatory"
+    case registerLadder = "register-ladder"
+    case contrastMatrix = "contrast-matrix"
+    case wordAnatomy = "word-anatomy"
+}
+
+public enum VisualScenePreset: String, Codable, Equatable, Hashable, Sendable {
+    case germanV2Machine = "german-v2-machine"
+    case germanTwoWayDoorway = "german-two-way-doorway"
+    case englishAtOnIn3D = "english-at-on-in-3d"
+    case japaneseKosoadoPeople = "japanese-kosoado-people"
+    case japaneseGivingArrows = "japanese-giving-arrows"
+    case tenseWaveFlash = "tense-wave-flash"
+    case vocalTractSagittal = "vocal-tract-sagittal"
+    case japaneseMoraPitch = "japanese-mora-pitch"
+    case separableVerbLaunch = "separable-verb-launch"
+}
+
+public enum VisualTone: String, Codable, Equatable, Hashable, Sendable {
+    case sky
+    case emerald
+    case amber
+    case rose
+    case indigo
+    case teal
+    case neutral
+}
+
+public struct ExplanationVisualItem: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public var id: String { "\(badge ?? "")-\(label)-\(example ?? "")" }
+    public let label: String
+    public let detail: String?
+    public let example: String?
+    public let badge: String?
+    public let tone: VisualTone?
+    public let position: Double?
+    public let spanEnd: Double?
+    public let audioPrompt: String?
+
+    public init(
+        label: String,
+        detail: String? = nil,
+        example: String? = nil,
+        badge: String? = nil,
+        tone: VisualTone? = nil,
+        position: Double? = nil,
+        spanEnd: Double? = nil,
+        audioPrompt: String? = nil
+    ) {
+        self.label = label
+        self.detail = detail
+        self.example = example
+        self.badge = badge
+        self.tone = tone
+        self.position = position
+        self.spanEnd = spanEnd
+        self.audioPrompt = audioPrompt
+    }
+}
+
+public struct ExplanationVisualArc: Codable, Equatable, Hashable, Sendable {
+    public let from: Int
+    public let to: Int
+    public let label: String
+    public let tone: VisualTone?
+
+    public init(from: Int, to: Int, label: String, tone: VisualTone? = nil) {
+        self.from = from
+        self.to = to
+        self.label = label
+        self.tone = tone
+    }
+}
+
+public struct ExplanationVisual: Codable, Equatable, Hashable, Sendable {
+    public let kind: ExplanationVisualKind
+    public let title: String
+    public let subtitle: String?
+    public let items: [ExplanationVisualItem]
+    public let arcs: [ExplanationVisualArc]?
+    public let caption: String?
+    public let scenePreset: VisualScenePreset?
+
+    public init(
+        kind: ExplanationVisualKind,
+        title: String,
+        subtitle: String? = nil,
+        items: [ExplanationVisualItem],
+        arcs: [ExplanationVisualArc]? = nil,
+        caption: String? = nil,
+        scenePreset: VisualScenePreset? = nil
+    ) {
+        self.kind = kind
+        self.title = title
+        self.subtitle = subtitle
+        self.items = items
+        self.arcs = arcs
+        self.caption = caption
+        self.scenePreset = scenePreset
+    }
+}
+
 public struct TipItem: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
@@ -222,6 +329,7 @@ public struct TipItem: Codable, Identifiable, Equatable, Sendable {
     public let imageUrl: String?
     public let imageCaption: String?
     public let diagramType: VisualDiagramType?
+    public let visual: ExplanationVisual?
 }
 
 public struct FalseFriendItem: Codable, Identifiable, Equatable, Sendable {
@@ -294,6 +402,7 @@ public struct UnitLessonSection: Codable, Equatable, Sendable, Identifiable {
     public let formula: String?
     public let examples: [UnitLessonExample]
     public let proTip: String?
+    public let visual: ExplanationVisual?
 
     public init(
         id: String,
@@ -301,7 +410,8 @@ public struct UnitLessonSection: Codable, Equatable, Sendable, Identifiable {
         explanation: String,
         formula: String? = nil,
         examples: [UnitLessonExample],
-        proTip: String? = nil
+        proTip: String? = nil,
+        visual: ExplanationVisual? = nil
     ) {
         self.id = id
         self.heading = heading
@@ -309,6 +419,7 @@ public struct UnitLessonSection: Codable, Equatable, Sendable, Identifiable {
         self.formula = formula
         self.examples = examples
         self.proTip = proTip
+        self.visual = visual
     }
 }
 
@@ -344,6 +455,7 @@ public struct UnitPracticeQuestion: Codable, Equatable, Sendable, Identifiable {
     public let options: [String]
     public let correctIndex: Int
     public let explanation: String
+    public let visual: ExplanationVisual?
 
     public init(
         id: String,
@@ -353,7 +465,8 @@ public struct UnitPracticeQuestion: Codable, Equatable, Sendable, Identifiable {
         audioScript: String? = nil,
         options: [String],
         correctIndex: Int,
-        explanation: String
+        explanation: String,
+        visual: ExplanationVisual? = nil
     ) {
         self.id = id
         self.skill = skill
@@ -363,6 +476,7 @@ public struct UnitPracticeQuestion: Codable, Equatable, Sendable, Identifiable {
         self.options = options
         self.correctIndex = correctIndex
         self.explanation = explanation
+        self.visual = visual
     }
 }
 
@@ -456,6 +570,7 @@ public struct PreTestQuestion: Codable, Identifiable, Equatable, Sendable {
     public let options: [String]
     public let correctIndex: Int
     public let explanation: String
+    public let visual: ExplanationVisual?
 }
 
 public struct CollectiveCourseStep: Codable, Identifiable, Equatable, Sendable {
@@ -522,13 +637,15 @@ public struct ExamObjectiveQuestion: Codable, Identifiable, Equatable, Sendable 
     public let options: [String]
     public let correctIndex: Int
     public let explanation: String
+    public let visual: ExplanationVisual?
 
-    public init(id: String, prompt: String, options: [String], correctIndex: Int, explanation: String) {
+    public init(id: String, prompt: String, options: [String], correctIndex: Int, explanation: String, visual: ExplanationVisual? = nil) {
         self.id = id
         self.prompt = prompt
         self.options = options
         self.correctIndex = correctIndex
         self.explanation = explanation
+        self.visual = visual
     }
 }
 

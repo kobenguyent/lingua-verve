@@ -381,6 +381,11 @@ public struct PreTestNativeView: View {
                 }
             }
 
+            let reviewQuestions = store.preTestQuestions(for: res.languageId)
+            if !reviewQuestions.isEmpty && !answers.isEmpty {
+                diagnosticAnswerReviewSection(questions: reviewQuestions)
+            }
+
             Button {
                 NativeAudioEngine.shared.playClickSound()
                 store.openExamSimulator(languageId: res.languageId, level: res.verifiedLevel)
@@ -388,6 +393,60 @@ public struct PreTestNativeView: View {
                 Label("Simulate \(res.verifiedLevel.rawValue) 4-Skill Exam", systemImage: "timer")
             }
             .buttonStyle(GoldenGatePrimaryButtonStyle(accent: BrandTheme.editorialBlue))
+        }
+    }
+
+    private func diagnosticAnswerReviewSection(questions: [PreTestQuestion]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Diagnostic Answer Review")
+                .scaledFont(.headline, weight: .bold, design: .serif)
+
+            ForEach(Array(questions.enumerated()), id: \.element.id) { idx, q in
+                let chosen = answers[q.id]
+                let isCorrect = chosen == q.correctIndex
+                let accent: Color = isCorrect ? BrandTheme.emeraldMint : .red
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: isCorrect ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .foregroundStyle(accent)
+                        Text("Q\(idx + 1) · \(q.level.rawValue) · \(q.skill.displayName)")
+                            .scaledFont(.caption, weight: .bold, design: .monospaced)
+                            .foregroundStyle(accent)
+                        Spacer()
+                    }
+
+                    Text(q.prompt)
+                        .scaledFont(.subheadline, weight: .semibold)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let chosenIdx = chosen, chosenIdx != q.correctIndex, chosenIdx < q.options.count {
+                        Text("Your answer: \(q.options[chosenIdx])")
+                            .scaledFont(.footnote)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if q.correctIndex < q.options.count {
+                        Text("Correct: \(q.options[q.correctIndex])")
+                            .scaledFont(.footnote, weight: .semibold)
+                            .foregroundStyle(BrandTheme.emeraldMint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Text(q.explanation)
+                        .scaledFont(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let visual = q.visual {
+                        ExplanationVisualView(visual: visual, languageId: q.languageId)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .goldenGateSurface(cornerRadius: GoldenGateMetrics.nestedCornerRadius)
+            }
         }
     }
 

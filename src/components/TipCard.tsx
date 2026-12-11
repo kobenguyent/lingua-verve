@@ -21,6 +21,7 @@ import { PrepositionPyramid } from './diagrams/PrepositionPyramid';
 import { GermanGenderCards } from './diagrams/GermanGenderCards';
 import { TwoWayPrepositionsVisual } from './diagrams/TwoWayPrepositionsVisual';
 import { PhoneticsVisualizer } from './diagrams/PhoneticsVisualizer';
+import { ExplanationVisualRenderer } from './visuals/ExplanationVisualRenderer';
 
 interface TipCardProps {
   tip: TipItem;
@@ -187,10 +188,13 @@ export const TipCard: React.FC<TipCardProps> = ({
           </div>
         </div>
 
-        {tip.diagramType === 'preposition-pyramid' && <PrepositionPyramid />}
-        {tip.diagramType === 'german-gender' && <GermanGenderCards />}
-        {tip.diagramType === 'two-way-prepositions' && <TwoWayPrepositionsVisual />}
-        {tip.diagramType === 'mouth-phonetics' && <PhoneticsVisualizer languageId={tip.languageId} />}
+        {tip.visual && (
+          <ExplanationVisualRenderer visual={tip.visual} languageId={tip.languageId} />
+        )}
+        {!tip.visual && tip.diagramType === 'preposition-pyramid' && <PrepositionPyramid />}
+        {!tip.visual && tip.diagramType === 'german-gender' && <GermanGenderCards />}
+        {!tip.visual && tip.diagramType === 'two-way-prepositions' && <TwoWayPrepositionsVisual />}
+        {!tip.visual && tip.diagramType === 'mouth-phonetics' && <PhoneticsVisualizer languageId={tip.languageId} />}
 
         <div className="pt-1 flex items-center justify-between">
           <button

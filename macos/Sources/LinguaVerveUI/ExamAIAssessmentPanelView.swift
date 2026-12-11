@@ -338,17 +338,21 @@ public struct ExamAIAssessmentPanelView: View {
                     .background(Capsule().fill(BrandTheme.editorialBlue.opacity(0.14)))
                     .foregroundStyle(BrandTheme.editorialBlue)
             }
-            if !item.original.isEmpty {
-                Label(item.original, systemImage: "xmark.circle.fill")
-                    .scaledFont(.caption)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !item.corrected.isEmpty {
-                Label(item.corrected, systemImage: "checkmark.circle.fill")
-                    .scaledFont(.caption, weight: .semibold)
-                    .foregroundStyle(BrandTheme.emeraldMint)
-                    .fixedSize(horizontal: false, vertical: true)
+            if !item.original.isEmpty && !item.corrected.isEmpty {
+                CorrectionDiffView(original: item.original, corrected: item.corrected)
+            } else {
+                if !item.original.isEmpty {
+                    Label(item.original, systemImage: "xmark.circle.fill")
+                        .scaledFont(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !item.corrected.isEmpty {
+                    Label(item.corrected, systemImage: "checkmark.circle.fill")
+                        .scaledFont(.caption, weight: .semibold)
+                        .foregroundStyle(BrandTheme.emeraldMint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if !item.explanation.isEmpty {
                 Text(item.explanation)

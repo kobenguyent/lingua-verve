@@ -115,7 +115,9 @@ public struct TipDetailView: View {
                     }
                     .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius, tint: BrandTheme.champagneGold)
 
-                    if let diagram = tip.diagramType {
+                    if let visual = tip.visual {
+                        ExplanationVisualView(visual: visual, languageId: tip.languageId)
+                    } else if let diagram = tip.diagramType {
                         DiagramsView(diagramType: diagram, languageId: tip.languageId)
                     }
 

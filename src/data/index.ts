@@ -25,6 +25,7 @@ import { FRENCH_INTENSIVE_COURSES } from './courses/frenchCourses';
 import { JAPANESE_INTENSIVE_COURSES } from './courses/japaneseCourses';
 import { PRETEST_QUESTIONS, getPreTestQuestions, evaluatePreTest } from './pretests';
 import { MOCK_EXAMS, getMockExams, getMockExamById } from './mockExams';
+import { TIP_VISUALS_BY_ID, LESSON_SECTION_VISUALS_BY_ID } from './visualsCatalog';
 
 export {
   LANGUAGES,
@@ -65,14 +66,32 @@ export const ALL_TIPS: TipItem[] = [
   ...FRENCH_TIPS,
   ...JAPANESE_TIPS,
   ...META_TIPS,
-];
+].map((tip) => {
+  const curatedVisual = TIP_VISUALS_BY_ID[tip.id];
+  return curatedVisual && !tip.visual ? { ...tip, visual: curatedVisual } : tip;
+});
 
 export const INTENSIVE_COURSES: IntensiveCourse[] = [
   ...ENGLISH_INTENSIVE_COURSES,
   ...GERMAN_INTENSIVE_COURSES,
   ...FRENCH_INTENSIVE_COURSES,
   ...JAPANESE_INTENSIVE_COURSES,
-];
+].map((course) => ({
+  ...course,
+  modules: course.modules.map((mod) => {
+    if (!mod.lesson) return mod;
+    return {
+      ...mod,
+      lesson: {
+        ...mod.lesson,
+        sections: mod.lesson.sections.map((sec) => {
+          const curatedVisual = LESSON_SECTION_VISUALS_BY_ID[sec.id];
+          return curatedVisual && !sec.visual ? { ...sec, visual: curatedVisual } : sec;
+        }),
+      },
+    };
+  }),
+}));
 
 export function getCoursesByLanguage(languageId: string): IntensiveCourse[] {
   if (languageId === 'all' || languageId === 'meta') {

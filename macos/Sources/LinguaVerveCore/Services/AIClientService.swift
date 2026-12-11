@@ -483,19 +483,22 @@ public struct AIClientService: Sendable {
         public let coachNote: String?
         public let audioScript: String?
         public let speakerLabel: String?
+        public let visual: ExplanationVisual?
 
         public init(
             spokenText: String,
             displayBody: String,
             coachNote: String? = nil,
             audioScript: String? = nil,
-            speakerLabel: String? = nil
+            speakerLabel: String? = nil,
+            visual: ExplanationVisual? = nil
         ) {
             self.spokenText = spokenText
             self.displayBody = displayBody
             self.coachNote = coachNote
             self.audioScript = audioScript
             self.speakerLabel = speakerLabel
+            self.visual = visual
         }
     }
 
@@ -504,17 +507,22 @@ public struct AIClientService: Sendable {
         let langName = lang.name
         let examBoard = lang.examBoard
 
+        let visualGuidance = """
+
+        Optional Visual Aid: When explaining a grammar rule, word order, tense contrast, or politeness shift, you MAY append at the very end a compact JSON block wrapped in [VISUAL]{"kind":"tense-timeline|sentence-bracket|decision-flow|spatial-map|register-ladder|contrast-matrix|word-anatomy","title":"...","items":[{"badge":"...","label":"...","detail":"...","example":"...","tone":"sky|emerald|amber|rose|indigo|teal"}]}[/VISUAL] (max 4 items; never mention the JSON in spoken text).
+        """
+
         switch skill {
         case .reading:
-            return "Act as a \(langName) \(level.rawValue) Reading Coach aligned with \(examBoard). Generate authentic \(level.rawValue) passages, explain tricky grammar, and ask 2–3 exam-style comprehension questions."
+            return "Act as a \(langName) \(level.rawValue) Reading Coach aligned with \(examBoard). Generate authentic \(level.rawValue) passages, explain tricky grammar, and ask 2–3 exam-style comprehension questions." + visualGuidance
         case .listening:
             return """
             Act as a \(langName) \(level.rawValue) Listening & Hearing Coach aligned with \(examBoard).
             Start EVERY drill with an [AUDIO SCRIPT] block containing ONLY natural spoken \(langName) (4–7 sentences; for dialogues, write each turn on its own line as Name: sentence with NO markdown asterisks, NO stage directions, and NO English words mixed in so native multi-speaker TTS plays cleanly).
             Then, on a new line, add [HEARING FOCUS] (key sounds/traps) and [QUESTIONS] (2 comprehension questions). Wait for the learner's answer before revealing the key.
-            """
+            """ + visualGuidance
         case .writing:
-            return "Act as a certified \(examBoard) Writing Examiner for \(langName) \(level.rawValue). Provide exam tasks or grade drafts across Task Achievement, Coherence, Lexis, and Grammar with a 0–100 score, exact fixes, and a higher-band rewrite."
+            return "Act as a certified \(examBoard) Writing Examiner for \(langName) \(level.rawValue). Provide exam tasks or grade drafts across Task Achievement, Coherence, Lexis, and Grammar with a 0–100 score, exact fixes, and a higher-band rewrite." + visualGuidance
         case .speaking:
             let noEnglishClause = lang != .english
                 ? " and NEVER mix English words, romaji/phonetic glosses, explanations, or translations into your spoken \(langName) reply."
@@ -525,7 +533,7 @@ public struct AIClientService: Sendable {
             1. Write ONLY your spoken reply first in 100% pure, natural spoken \(langName) (2–4 sentences suitable for native TTS audio), ending with one engaging follow-up question in \(langName).
             2. NEVER include role prefixes (never write "Examiner:", "**Examiner:**", "Prüfer:", or "Coach:"), NEVER use markdown formatting (**bold**, *italics*), NEVER add stage directions like *(smiles)*\(noEnglishClause)
             3. After a blank line at the very end, put coaching feedback on a NEW LINE starting strictly with [COACH NOTE] (never inline inside a sentence) with 1–2 brief, actionable grammar, vocabulary, or phrasing fixes.
-            """
+            """ + visualGuidance
         }
     }
 
@@ -544,6 +552,22 @@ public struct AIClientService: Sendable {
         }
 
         var working = normalized
+        var parsedVisual: ExplanationVisual? = nil
+        let visualExtracted = extractAndRemoveMatches(
+            in: working,
+            pattern: #"\[\s*VISUAL\s*\]([\s\S]*?)\[\s*/\s*VISUAL\s*\]"#,
+            captureGroup: 1,
+            replacement: ""
+        )
+        working = visualExtracted.remaining
+        for rawBlock in visualExtracted.captured {
+            if parsedVisual != nil { break }
+            var cleaned = rawBlock.trimmingCharacters(in: .whitespacesAndNewlines)
+            cleaned = regexReplace(cleaned, pattern: #"^```(?:json)?\s*"#, with: "")
+            cleaned = regexReplace(cleaned, pattern: #"\s*```$"#, with: "")
+            parsedVisual = ExplanationVisualParser.decodeValidatedVisual(from: cleaned)
+        }
+
         var noteParts: [String] = []
 
         let isAudioSkill = (skill == .speaking || skill == .listening)
@@ -656,7 +680,8 @@ public struct AIClientService: Sendable {
             displayBody: displayBody,
             coachNote: combinedNote.isEmpty ? nil : combinedNote,
             audioScript: audioScript,
-            speakerLabel: speakerLabel
+            speakerLabel: speakerLabel,
+            visual: parsedVisual
         )
     }
 

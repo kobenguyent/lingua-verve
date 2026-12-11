@@ -26,6 +26,9 @@ public struct TopicGuidebookSheetView: View {
                     headerSection
                     Divider().opacity(0.5)
                     coreIdeaSection
+                    if let visual = topic.guidebook.visual {
+                        ExplanationVisualView(visual: visual, languageId: "german")
+                    }
                     Divider().opacity(0.5)
                     patternTableSection
                     Divider().opacity(0.5)
@@ -170,19 +173,15 @@ public struct TopicGuidebookSheetView: View {
     }
 
     private var trapCallout: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("WATCH OUT")
                 .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
                 .foregroundStyle(roseTint)
 
-            Text(topic.guidebook.trapWrong)
-                .scaledFont(size: 14, weight: .regular, design: .rounded)
-                .strikethrough(true, color: roseTint.opacity(0.8))
-                .foregroundStyle(.secondary)
-
-            Text(topic.guidebook.trapRight)
-                .scaledFont(size: 14.5, weight: .bold, design: .rounded)
-                .foregroundStyle(.primary)
+            CorrectionDiffView(
+                original: topic.guidebook.trapWrong,
+                corrected: topic.guidebook.trapRight
+            )
 
             Text(topic.guidebook.trapReason)
                 .scaledFont(size: 13, weight: .regular, design: .rounded)

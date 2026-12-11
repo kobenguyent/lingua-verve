@@ -28,6 +28,7 @@ import {
 } from '../types';
 import { isAIConfigReady } from '../utils/aiClient';
 import { soundEngine } from '../utils/audio';
+import { SkillBalanceRadar } from './visuals/SkillBalanceRadar';
 import {
   analyzeExamHistoryReadinessWithAIOrFallback,
   buildCoachSeedFromReadinessReport,
@@ -354,6 +355,14 @@ export const ExamReadinessAdvisorCard: React.FC<ExamReadinessAdvisorCardProps> =
               </div>
             );
           })()}
+
+          {/* 4-Skill Balance Radar */}
+          <SkillBalanceRadar
+            reading={displayedReport.skillReadiness.reading?.averageScore ?? 0}
+            listening={displayedReport.skillReadiness.listening?.averageScore ?? 0}
+            writing={displayedReport.skillReadiness.writing?.averageScore ?? 0}
+            speaking={displayedReport.skillReadiness.speaking?.averageScore ?? 0}
+          />
 
           {/* 4-Skill Readiness Breakdown */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

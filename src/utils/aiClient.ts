@@ -6,9 +6,11 @@ import {
   AIProviderType,
   CEFRLevel,
   ExamCorrectionItem,
+  ExplanationVisual,
   OfficialRubricBreakdown,
   SkillType,
 } from '../types';
+import { validateExplanationVisual } from './visualizers';
 import { resolveAIConfigForLanguage } from './aiModelAdvisor';
 import { countLanguageUnits, getLearningLanguageMeta, normalizeLearningLanguageId } from '../data/languages';
 
@@ -763,6 +765,7 @@ export interface ParsedCoachReply {
   coachNote: string | null;
   audioScript: string | null;
   speakerLabel: string | null;
+  visual?: ExplanationVisual | null;
 }
 
 /**
@@ -794,7 +797,9 @@ CRITICAL AUDIO FORMAT RULES:
 3. After a blank line at the very end, put coaching feedback on a NEW LINE starting strictly with [COACH NOTE] (never inline inside a sentence) with 1–2 brief, actionable grammar, vocabulary, or phrasing fixes.`,
   };
 
-  return `${skillDirectives[params.skill]}\nKeep responses structured, practical, and calibrated strictly to CEFR ${params.level}.`;
+  return `${skillDirectives[params.skill]}
+Keep responses structured, practical, and calibrated strictly to CEFR ${params.level}.
+Optional Visual Aid: When explaining a grammar rule, word order, tense contrast, or politeness shift, you MAY append at the very end a single compact JSON block wrapped in [VISUAL]{"kind":"tense-timeline|sentence-bracket|decision-flow|spatial-map|register-ladder|contrast-matrix|word-anatomy","title":"...","items":[{"badge":"...","label":"...","detail":"...","example":"...","tone":"sky|emerald|amber|rose|indigo|teal"}]}[/VISUAL] (max 4 items; never mention the JSON in spoken text).`;
 }
 
 function cleanCoachNoteText(raw: string): string {
@@ -865,10 +870,28 @@ export function parseCoachReply(raw: string, skill: SkillType): ParsedCoachReply
       coachNote: null,
       audioScript: null,
       speakerLabel: null,
+      visual: null,
     };
   }
 
   let working = normalized;
+  let visual: ExplanationVisual | null = null;
+  const visualRe = /\[\s*VISUAL\s*\]([\s\S]*?)\[\s*\/\s*VISUAL\s*\]/gi;
+  working = working.replace(visualRe, (_full, body: string) => {
+    if (!visual) {
+      const cleanedJson = body
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      try {
+        visual = validateExplanationVisual(JSON.parse(cleanedJson));
+      } catch {
+        visual = null;
+      }
+    }
+    return '';
+  });
   const noteParts: string[] = [];
 
   const isAudioSkill = skill === 'speaking' || skill === 'listening';
@@ -977,5 +1000,6 @@ export function parseCoachReply(raw: string, skill: SkillType): ParsedCoachReply
     coachNote: combinedNote || null,
     audioScript,
     speakerLabel,
+    visual,
   };
 }

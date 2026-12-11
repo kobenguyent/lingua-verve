@@ -278,7 +278,15 @@ public struct ExamReadinessAdvisorCardView: View {
     // MARK: - 4-Skill Readiness Matrix
 
     private func skillReadinessGrid(_ report: ExamHistoryReadinessReport) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(195, scale: fontScale)), spacing: 10)], spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
+            SkillBalanceRadarView(
+                reading: report.readiness(for: .reading)?.averageScore ?? 0,
+                listening: report.readiness(for: .listening)?.averageScore ?? 0,
+                writing: report.readiness(for: .writing)?.averageScore ?? 0,
+                speaking: report.readiness(for: .speaking)?.averageScore ?? 0
+            )
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(195, scale: fontScale)), spacing: 10)], spacing: 10) {
             ForEach(SkillType.allCases) { sk in
                 if let stat = report.readiness(for: sk) {
                     let tint: Color = stat.status == "ready" ? BrandTheme.emeraldMint : stat.status == "borderline" ? BrandTheme.editorialBlue : BrandTheme.deepGold
@@ -313,6 +321,7 @@ public struct ExamReadinessAdvisorCardView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .goldenGateSurface(cornerRadius: GoldenGateMetrics.nestedCornerRadius)
                 }
+            }
             }
         }
     }
