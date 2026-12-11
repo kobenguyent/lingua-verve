@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { X, AlertTriangle, Search, Lightbulb, Check, Volume2 } from 'lucide-react';
+import { X, AlertTriangle, Search, Lightbulb, Volume2 } from 'lucide-react';
 import { FALSE_FRIENDS } from '../data/falseFriends';
 import { soundEngine } from '../utils/audio';
+import { FalseFriendBridge } from './visuals/AutoVisualizers';
+import { MemoryPalaceRoom } from './visuals/MemoryPalaceRoom';
+import { buildFalseFriendsPalace } from '../utils/memoryPalace';
 import { ModalDialog } from './ModalDialog';
 
 interface FalseFriendsModalProps {
@@ -15,6 +18,7 @@ export const FalseFriendsModal: React.FC<FalseFriendsModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [activeLang, setActiveLang] = useState<'all' | 'german' | 'english'>('all');
+  const [showPalace, setShowPalace] = useState(false);
 
   if (!isOpen) return null;
 
@@ -125,11 +129,28 @@ export const FalseFriendsModal: React.FC<FalseFriendsModalProps> = ({
             >
               🇬🇧 English Traps
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClickSound();
+                setShowPalace((v) => !v);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                showPalace
+                  ? 'bg-sky-600 text-white'
+                  : 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 border border-sky-300 dark:border-sky-800'
+              }`}
+            >
+              {showPalace ? 'Card Grid' : 'Memory Palace'}
+            </button>
           </div>
         </div>
 
         {/* List of False Friends with Audio & Photos */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1">
+          {showPalace && filteredItems.length > 0 && (
+            <MemoryPalaceRoom deck={buildFalseFriendsPalace(filteredItems)} />
+          )}
           {filteredItems.length === 0 ? (
             <div className="text-center py-10 text-slate-400 text-sm">
               No false friends match your search query.
@@ -182,15 +203,10 @@ export const FalseFriendsModal: React.FC<FalseFriendsModalProps> = ({
                       )}
                     </div>
 
-                    <div className="text-[13px] space-y-1.5">
-                      <div className="text-rose-600 dark:text-rose-400 font-medium">
-                        ❌ Confused with: <strong>{item.confusedWith}</strong>
-                      </div>
-                      <div className="text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1">
-                        <Check className="w-3.5 h-3.5 shrink-0" />
-                        <span>Actual meaning: <strong>{item.actualMeaning}</strong></span>
-                      </div>
-                    </div>
+                    <FalseFriendBridge
+                      confusedWith={item.confusedWith}
+                      actualMeaning={item.actualMeaning}
+                    />
 
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs space-y-1.5">
                       <div className="text-slate-700 dark:text-slate-200 flex items-center justify-between">

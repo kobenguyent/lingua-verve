@@ -23,6 +23,7 @@ public struct FalseFriendsView: View {
     @Environment(\.appFontScale) private var fontScale
     @State private var query: String = ""
     @State private var languageFilter: String = "all"
+    @State private var showPalace: Bool = false
 
     public init(store: CurriculumStore) {
         self.store = store
@@ -66,6 +67,19 @@ public struct FalseFriendsView: View {
 
                     GoldenGateSectionHairline()
 
+                    HStack {
+                        Spacer()
+                        Button {
+                            NativeAudioEngine.shared.playClickSound()
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                                showPalace.toggle()
+                            }
+                        } label: {
+                            Label(showPalace ? "Hide Memory Palace" : "Open Hall of Traps Palace", systemImage: "map.fill")
+                        }
+                        .buttonStyle(GoldenGateGlassPillButtonStyle(isSelected: showPalace, accent: BrandTheme.editorialBlue))
+                    }
+
                     if items.isEmpty {
                         ContentUnavailableView(
                             "No Matching False Friends",
@@ -76,26 +90,17 @@ public struct FalseFriendsView: View {
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 12) {
+                                if showPalace {
+                                    MemoryPalaceRoomView(
+                                        deck: MemoryPalaceService.buildFalseFriendsPalace(items: items)
+                                    )
+                                }
                                 ForEach(items) { item in
                                     VStack(alignment: .leading, spacing: 10) {
-                                        FlowLayout(spacing: 8, lineSpacing: 6) {
+                                        HStack {
                                             Text(item.word)
                                                 .scaledFont(.headline, weight: .bold, design: .monospaced)
-
-                                            Label("≠ \(item.confusedWith)", systemImage: "xmark.circle.fill")
-                                                .scaledFont(.caption, weight: .bold)
-                                                .foregroundStyle(.red)
-                                                .padding(.horizontal, 9)
-                                                .padding(.vertical, 4)
-                                                .background(Capsule().fill(Color.red.opacity(0.12)))
-
-                                            Label(item.actualMeaning, systemImage: "checkmark.circle.fill")
-                                                .scaledFont(.caption, weight: .bold)
-                                                .foregroundStyle(BrandTheme.emeraldMint)
-                                                .padding(.horizontal, 9)
-                                                .padding(.vertical, 4)
-                                                .background(Capsule().fill(BrandTheme.emeraldMint.opacity(0.12)))
-
+                                            Spacer()
                                             Button {
                                                 NativeAudioEngine.shared.speak(item.word, languageId: item.languageId)
                                             } label: {
@@ -103,6 +108,12 @@ public struct FalseFriendsView: View {
                                             }
                                             .buttonStyle(GoldenGateGlassPillButtonStyle())
                                         }
+
+                                        FalseFriendBridgeView(
+                                            word: item.word,
+                                            confusedWith: item.confusedWith,
+                                            actualMeaning: item.actualMeaning
+                                        )
 
                                         VStack(alignment: .leading, spacing: 5) {
                                             Label("Trap: \(item.mistakeExample)", systemImage: "exclamationmark.triangle.fill")

@@ -1,4 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FormulaRail } from './visuals/AutoVisualizers';
+import { ExplanationVisualRenderer } from './visuals/ExplanationVisualRenderer';
+import { MemoryPalaceRoom } from './visuals/MemoryPalaceRoom';
+import { buildUnitMemoryPalace } from '../utils/memoryPalace';
 import {
   ArrowLeft,
   ArrowRight,
@@ -216,6 +220,11 @@ export const UnitLessonPlayer: React.FC<UnitLessonPlayerProps> = ({
   const [isRecordingCheckpoint, setIsRecordingCheckpoint] = useState(false);
   const [micStatus, setMicStatus] = useState<string | null>(null);
   const [justCompletedUnit, setJustCompletedUnit] = useState(false);
+  const [showVocabPalace, setShowVocabPalace] = useState(false);
+  const unitPalaceDeck = useMemo(
+    () => buildUnitMemoryPalace(module.id, module.title, course.languageId, lesson.vocabCards),
+    [module.id, module.title, course.languageId, lesson.vocabCards]
+  );
 
   const recorderRef = useRef<SpeechRecorderHandle | null>(null);
   const micSupported = useMemo(() => isSpeechRecognitionSupported(), []);
@@ -670,10 +679,9 @@ export const UnitLessonPlayer: React.FC<UnitLessonPlayerProps> = ({
                 </p>
               </div>
 
-              {sec.formula && (
-                <div className="p-3.5 rounded-xl bg-slate-900 dark:bg-slate-950 text-sky-200 font-mono text-xs sm:text-sm border border-slate-700 overflow-x-auto">
-                  {sec.formula}
-                </div>
+              {sec.formula && <FormulaRail formula={sec.formula} />}
+              {sec.visual && (
+                <ExplanationVisualRenderer visual={sec.visual} languageId={course.languageId} />
               )}
 
               {/* Clickable TTS Examples */}
@@ -747,10 +755,28 @@ export const UnitLessonPlayer: React.FC<UnitLessonPlayerProps> = ({
                   High-Yield Exam Vocabulary Studio
                 </h3>
               </div>
-              <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
-                Mastered: {masteredVocab.length}/{lesson.vocabCards.length}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClickSound();
+                    setShowVocabPalace((v) => !v);
+                  }}
+                  className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
+                    showVocabPalace
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-sky-400'
+                  }`}
+                >
+                  {showVocabPalace ? 'Flashcards View' : 'Memory Palace View'}
+                </button>
+                <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                  Mastered: {masteredVocab.length}/{lesson.vocabCards.length}
+                </span>
+              </div>
             </div>
+
+            {showVocabPalace && <MemoryPalaceRoom deck={unitPalaceDeck} />}
 
             {/* Interactive Flip Flashcard */}
             <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-br from-slate-50 to-sky-50/40 dark:from-slate-950 dark:to-sky-950/20 border-2 border-slate-200 dark:border-slate-700 text-center space-y-5">

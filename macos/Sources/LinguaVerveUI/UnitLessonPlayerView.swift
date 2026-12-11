@@ -43,6 +43,7 @@ public struct UnitLessonPlayerView: View {
 
     @State private var currentStep: LessonStep = .learn
     @State private var completedSteps: Set<Int> = []
+    @State private var showVocabPalace: Bool = false
 
     // Step 2: Vocab flashcards
     @State private var vocabIndex: Int = 0
@@ -365,11 +366,10 @@ public struct UnitLessonPlayerView: View {
                         .foregroundStyle(.secondary)
 
                     if let formula = section.formula {
-                        Text(formula)
-                            .scaledFont(.subheadline, weight: .semibold, design: .monospaced)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .goldenGateSurface(cornerRadius: GoldenGateMetrics.nestedCornerRadius)
+                        FormulaRailView(formula: formula)
+                    }
+                    if let visual = section.visual {
+                        ExplanationVisualView(visual: visual, languageId: course.languageId)
                     }
 
                     Text("Live Examples · Tap to Listen")
@@ -464,12 +464,33 @@ public struct UnitLessonPlayerView: View {
                                 .scaledFont(.headline, weight: .bold, design: .serif)
                         }
                         Spacer()
+                        Button {
+                            NativeAudioEngine.shared.playClickSound()
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                                showVocabPalace.toggle()
+                            }
+                        } label: {
+                            Label(showVocabPalace ? "Flashcards" : "Memory Palace", systemImage: showVocabPalace ? "rectangle.stack.fill" : "map.fill")
+                        }
+                        .buttonStyle(GoldenGateGlassPillButtonStyle(isSelected: showVocabPalace, accent: BrandTheme.editorialBlue))
+
                         Text("Mastered \(masteredVocab.count)/\(cards.count)")
                             .scaledFont(.caption, weight: .bold, design: .monospaced, monospacedDigit: true)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(Capsule().fill(BrandTheme.emeraldMint.opacity(0.15)))
                             .foregroundStyle(BrandTheme.emeraldMint)
+                    }
+
+                    if showVocabPalace {
+                        MemoryPalaceRoomView(
+                            deck: MemoryPalaceService.buildUnitPalace(
+                                unitId: module.id,
+                                unitTitle: module.title,
+                                languageId: course.languageId,
+                                vocabCards: cards
+                            )
+                        )
                     }
 
                     // Flashcard Surface
