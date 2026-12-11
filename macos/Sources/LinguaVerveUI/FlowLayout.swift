@@ -55,6 +55,14 @@ public struct FlowLayout: Layout {
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
+        if maxWidth <= 0 {
+            // Minimum-size probes (ProposedViewSize.zero) must not propose width=0, height=nil
+            // to children, which causes multi-word labels to wrap character-by-character into
+            // hundreds of points of vertical height and breaks NSHostingView/NavigationSplitView sizing.
+            let idealSizes = resolvedSizes(maxWidth: .infinity, subviews: subviews, cache: &cache)
+            let minHeight = idealSizes.map(\.height).max() ?? 0
+            return CGSize(width: 0, height: minHeight)
+        }
         let sizes = resolvedSizes(maxWidth: maxWidth, subviews: subviews, cache: &cache)
         var currentX: CGFloat = 0
         var currentY: CGFloat = 0
