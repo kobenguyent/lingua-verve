@@ -236,14 +236,15 @@ final class LearningHoursAnalyticsTests: XCTestCase {
         let start = makeDate(year: 2026, month: 12, day: 9, hour: 20, minute: 0)
         _ = store.beginLearningSession(activity: .playPath, languageId: "german", cefrLevel: .A1, now: start, uptime: 100)
 
-        // Tick 65s -> triggers automatic 60s checkpoint in place
-        store.tickLearningSession(uptime: 165)
+        // Tick 65s -> triggers automatic 60s checkpoint in place without leaking wall-clock Date()
+        store.tickLearningSession(uptime: 165, calendar: utcCalendar)
         XCTAssertEqual(store.learnerState.studyTimeSessions.count, 1)
         XCTAssertEqual(store.learnerState.studyTimeSessions[0].activeSeconds, 65)
+        XCTAssertEqual(store.learnerState.studyTimeSessions[0].dayKey, "2026-12-09")
 
         // Tick another 35s (total 100s) -> snapshot must NOT double-count the 65s already checkpointed
-        store.recordLearningInteraction(uptime: 180)
-        store.tickLearningSession(uptime: 200)
+        store.recordLearningInteraction(uptime: 180, calendar: utcCalendar)
+        store.tickLearningSession(uptime: 200, calendar: utcCalendar)
         let midSnapshot = store.learningAnalyticsSnapshot(referenceDate: start.addingTimeInterval(100), calendar: utcCalendar)
         XCTAssertEqual(midSnapshot.lifetimeSeconds, 100)
 

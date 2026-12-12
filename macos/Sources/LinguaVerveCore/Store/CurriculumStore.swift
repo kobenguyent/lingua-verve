@@ -47,6 +47,7 @@ public final class CurriculumStore {
         let languageId: String
         let cefrLevel: CEFRLevel?
         let startedAt: Date
+        let startedUptime: TimeInterval
         var accumulatedSeconds: Double
         var lastFlushedSeconds: Int
         var lastTickUptime: TimeInterval
@@ -1838,6 +1839,7 @@ public final class CurriculumStore {
             languageId: resolvedLang,
             cefrLevel: cefrLevel,
             startedAt: now,
+            startedUptime: uptime,
             accumulatedSeconds: 0,
             lastFlushedSeconds: 0,
             lastTickUptime: uptime,
@@ -1852,7 +1854,11 @@ public final class CurriculumStore {
     }
 
     /// Advances the active session using monotonic uptime, respecting the 3-minute idle timeout.
-    public func tickLearningSession(uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    public func tickLearningSession(
+        now: Date? = nil,
+        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+        calendar: Calendar = .current
+    ) {
         guard var session = activeStudySession, !session.isPaused else { return }
         let delta = max(0, uptime - session.lastTickUptime)
         guard delta > 0 else { return }
@@ -1872,15 +1878,20 @@ public final class CurriculumStore {
 
         // Crash-safe periodic checkpoint every 60 active seconds (upserts same sessionId in place)
         if Int(session.accumulatedSeconds) - session.lastFlushedSeconds >= 60 {
-            checkpointActiveLearningSession(now: Date(), calendar: .current)
+            let checkpointDate = now ?? session.startedAt.addingTimeInterval(max(0, uptime - session.startedUptime))
+            checkpointActiveLearningSession(now: checkpointDate, calendar: calendar)
         }
     }
 
     /// Records a learner interaction (tap, keypress, audio play, answer check), resuming automatically if idle-paused.
-    public func recordLearningInteraction(uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    public func recordLearningInteraction(
+        now: Date? = nil,
+        uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
+        calendar: Calendar = .current
+    ) {
         guard var session = activeStudySession else { return }
         if !session.isPaused {
-            tickLearningSession(uptime: uptime)
+            tickLearningSession(now: now, uptime: uptime, calendar: calendar)
             session = activeStudySession ?? session
         } else {
             session.isPaused = false
@@ -1893,7 +1904,7 @@ public final class CurriculumStore {
     /// Pauses accumulation immediately when the app backgrounds, resigns active, or screen sleeps,
     /// and checkpoints any accumulated >= 15s progress to disk so background termination never loses data.
     public func pauseLearningSession(
-        now: Date = Date(),
+        now: Date? = nil,
         uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
         calendar: Calendar = .current
     ) {
@@ -1901,14 +1912,15 @@ public final class CurriculumStore {
             flushPersistence()
             return
         }
+        let resolvedNow = now ?? session.startedAt.addingTimeInterval(max(0, uptime - session.startedUptime))
         if !session.isPaused {
-            tickLearningSession(uptime: uptime)
+            tickLearningSession(now: resolvedNow, uptime: uptime, calendar: calendar)
             session = activeStudySession ?? session
             session.isPaused = true
             session.lastTickUptime = uptime
             activeStudySession = session
         }
-        checkpointActiveLearningSession(now: now, calendar: calendar)
+        checkpointActiveLearningSession(now: resolvedNow, calendar: calendar)
         flushPersistence()
     }
 
@@ -1983,7 +1995,7 @@ public final class CurriculumStore {
         if let token, current.token != token { return }
 
         if !current.isPaused {
-            tickLearningSession(uptime: uptime)
+            tickLearningSession(now: now, uptime: uptime, calendar: calendar)
         }
         let finalSession = activeStudySession ?? current
         activeStudySession = nil
