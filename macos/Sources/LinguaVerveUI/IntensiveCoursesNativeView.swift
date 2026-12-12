@@ -135,7 +135,7 @@ public struct IntensiveCoursesNativeView: View {
         zeroToHero: (done: Int, total: Int, percent: Int)
     ) -> some View {
         Group {
-            if store.courseLanguageId == "german" && usePlayfulPath {
+            if usePlayfulPath {
                 // Full-height Play Path workspace: pinned Command Bar + continuous scrollable Celestial Constellation Stream
                 VStack(alignment: .leading, spacing: 14) {
                     PlayStudyCommandBar(
@@ -167,20 +167,18 @@ public struct IntensiveCoursesNativeView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        if store.courseLanguageId == "german" {
-                            PlayStudyCommandBar(
-                                usePlayfulPath: $usePlayfulPath,
-                                streak: max(store.studyStreak(), store.playProfile.currentStreak),
-                                totalXP: store.playProfile.totalXP,
-                                hearts: store.playProfile.hearts,
-                                leagueRank: store.currentLeagueRank,
-                                rankProgress: store.currentRankProgress,
-                                avatarId: store.playProfile.avatarId,
-                                learnerName: store.displayLearnerName,
-                                onOpenLeague: { showLeagueSheet = true },
-                                onOpenProfile: { showProfileSheet = true }
-                            )
-                        }
+                        PlayStudyCommandBar(
+                            usePlayfulPath: $usePlayfulPath,
+                            streak: max(store.studyStreak(), store.playProfile.currentStreak),
+                            totalXP: store.playProfile.totalXP,
+                            hearts: store.playProfile.hearts,
+                            leagueRank: store.currentLeagueRank,
+                            rankProgress: store.currentRankProgress,
+                            avatarId: store.playProfile.avatarId,
+                            learnerName: store.displayLearnerName,
+                            onOpenLeague: { showLeagueSheet = true },
+                            onOpenProfile: { showProfileSheet = true }
+                        )
 
                         masteryRail(courses: courses, zeroToHero: zeroToHero)
 

@@ -6,11 +6,13 @@ public struct PlayActivitySelection: Identifiable, Hashable {
     public let id: String
     public let topic: PlayTopicUnit
     public let lesson: PlayLessonNode
+    public let initialSubStep: Int
 
-    public init(topic: PlayTopicUnit, lesson: PlayLessonNode) {
-        self.id = "\(topic.id)::\(lesson.id)"
+    public init(topic: PlayTopicUnit, lesson: PlayLessonNode, initialSubStep: Int = 1) {
+        self.id = "\(topic.id)::\(lesson.id)::\(initialSubStep)"
         self.topic = topic
         self.lesson = lesson
+        self.initialSubStep = min(3, max(1, initialSubStep))
     }
 }
 
@@ -30,8 +32,10 @@ public struct PlayfulPathNativeView: View {
     @State private var scrollTargetID: String? = nil
     @State private var guidebookTopic: PlayTopicUnit? = nil
     @State private var activeActivity: PlayActivitySelection? = nil
+    @State private var popoverLessonId: String? = nil
     @State private var jumpTestTarget: PlayJumpTestTarget? = nil
     @State private var bannerMessage: String? = nil
+    @State private var showAISettingsSheet: Bool = false
 
     public init(
         store: CurriculumStore,
@@ -46,7 +50,7 @@ public struct PlayfulPathNativeView: View {
     }
 
     private var levelTopics: [PlayTopicUnit] {
-        GermanPlayCatalog.topics(for: store.courseLevel)
+        store.playTopics(for: store.courseLevel)
     }
 
     private var isCurrentLevelUnlocked: Bool {
@@ -63,11 +67,12 @@ public struct PlayfulPathNativeView: View {
             expandedTopicId = nil
             return
         }
+        let topics = store.playTopics(for: level)
         let activeNum = store.activePlayTopicNumber(for: level)
-        if let active = GermanPlayCatalog.topics(for: level).first(where: { $0.topicNumber == activeNum }) {
+        if let active = topics.first(where: { $0.topicNumber == activeNum }) {
             expandedTopicId = active.id
         } else {
-            expandedTopicId = GermanPlayCatalog.topics(for: level).first?.id
+            expandedTopicId = topics.first?.id
         }
     }
 
@@ -129,8 +134,12 @@ public struct PlayfulPathNativeView: View {
             .frame(maxHeight: .infinity)
         }
         .sheet(item: $guidebookTopic) { topic in
-            TopicGuidebookSheetView(topic: topic)
-                .trackLearningSession(store: store, activity: .playPath, languageId: "german", cefrLevel: topic.level)
+            TopicGuidebookSheetView(topic: topic, store: store, totalTopicsInLevel: max(1, levelTopics.count))
+                .trackLearningSession(store: store, activity: .playPath, languageId: topic.languageId, cefrLevel: topic.level)
+                .applyAppFontScale(store)
+        }
+        .sheet(isPresented: $showAISettingsSheet) {
+            AIProviderSheetView(store: store)
                 .applyAppFontScale(store)
         }
         .sheet(item: $activeActivity) { selection in
@@ -168,17 +177,34 @@ public struct PlayfulPathNativeView: View {
             visibleTopicNumber = targetNum
             scrollTargetID = "topic-anchor-\(targetNum)"
         }
+        .onChange(of: store.courseLanguageId) { _, _ in
+            selectedTopicFilter = nil
+            syncExpandedTopicToActive(for: store.courseLevel)
+            let targetNum = store.isPlayLevelUnlocked(store.courseLevel) ? store.activePlayTopicNumber(for: store.courseLevel) : 1
+            visibleTopicNumber = targetNum
+            scrollTargetID = "topic-anchor-\(targetNum)"
+        }
     }
 
     @ViewBuilder
     private func activityDestination(for selection: PlayActivitySelection) -> some View {
         switch selection.lesson.kind {
         case .sentenceBuilder, .vocabBlitz, .audioCloze:
-            PlayMiniGameView(store: store, topic: selection.topic, lesson: selection.lesson) { gained in
+            PlayMiniGameView(
+                store: store,
+                topic: selection.topic,
+                lesson: selection.lesson,
+                initialSubStep: selection.initialSubStep
+            ) { gained in
                 handleLessonCompletionCelebration(topic: selection.topic, lesson: selection.lesson, gained: gained)
             }
         case .storyEpisode, .bossQuest:
-            PlayStoryAndQuestView(store: store, topic: selection.topic, lesson: selection.lesson) { gained in
+            PlayStoryAndQuestView(
+                store: store,
+                topic: selection.topic,
+                lesson: selection.lesson,
+                initialSubStep: selection.initialSubStep
+            ) { gained in
                 handleLessonCompletionCelebration(topic: selection.topic, lesson: selection.lesson, gained: gained)
             }
         case .bonusChest:
@@ -276,104 +302,183 @@ public struct PlayfulPathNativeView: View {
     // MARK: - Unified Inline CEFR A1–C2 Switcher + Topic Jump Dropdown
 
     private var levelAndTopicFilterCard: some View {
+        let totalCount = max(1, levelTopics.count)
         let unlockedCount = levelTopics.filter { store.isPlayTopicUnlocked($0) }.count
 
         return ViewThatFits(in: .horizontal) {
-            // Wide macOS / iPadOS: Single unified inline bar
-            HStack(spacing: 12) {
+            // Wide macOS / iPadOS: Sleek single-row unified control bar
+            HStack(spacing: 10) {
+                languageDropdownMenu
+
+                Rectangle()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.10))
+                    .frame(width: 1, height: 20)
+
                 cefrPillCluster
 
                 Rectangle()
                     .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.10))
-                    .frame(width: 1, height: 22)
+                    .frame(width: 1, height: 20)
 
                 topicJumpDropdownMenu
+                    .frame(maxWidth: 230, alignment: .leading)
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
-                Text("\(unlockedCount)/12 Topics Unlocked")
+                playAIStatusPill
+
+                Text("\(unlockedCount)/\(totalCount)")
                     .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: true, vertical: false)
             }
 
-            // Compact iOS / split-view fallback
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
+            // Compact iPhone / narrow split-view: Tidy 2-row layout
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    languageDropdownMenu
                     cefrPillCluster
                     Spacer(minLength: 4)
-                    Text("\(unlockedCount)/12")
+                    playAIStatusPill
+                }
+                HStack(spacing: 8) {
+                    topicJumpDropdownMenu
+                    Spacer(minLength: 4)
+                    Text("\(unlockedCount)/\(totalCount)")
                         .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
-                topicJumpDropdownMenu
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .goldenGateSurface(cornerRadius: 16)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .goldenGateSurface(cornerRadius: 14)
+    }
+
+    private var languageDropdownMenu: some View {
+        let items: [(id: String, short: String, full: String)] = [
+            ("german", "🇩🇪 DE", "🇩🇪 German"),
+            ("english", "🇬🇧 EN", "🇬🇧 English"),
+            ("french", "🇫🇷 FR", "🇫🇷 French"),
+            ("japanese", "🇯🇵 JA", "🇯🇵 Japanese")
+        ]
+        let normalized = LearningLanguage.normalize(store.courseLanguageId)
+        let active = items.first(where: { $0.id == normalized }) ?? items[0]
+        let sky = PlayPalette.readableSky(for: colorScheme)
+
+        return Menu {
+            ForEach(items, id: \.id) { item in
+                Button {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                        store.courseLanguageId = item.id
+                    }
+                } label: {
+                    if item.id == normalized {
+                        Label(item.full, systemImage: "checkmark")
+                    } else {
+                        Text(item.full)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(active.short)
+                    .scaledFont(size: 12, weight: .bold, design: .rounded)
+                    .foregroundStyle(.primary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5.5)
+            .background(
+                Capsule()
+                    .fill(sky.opacity(colorScheme == .dark ? 0.16 : 0.11))
+                    .overlay(Capsule().strokeBorder(sky.opacity(0.32), lineWidth: 1))
+            )
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
+    private var playAIStatusPill: some View {
+        let aiReady = store.isPlayAIReady(for: store.courseLanguageId)
+        let sky = PlayPalette.readableSky(for: colorScheme)
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        return Button {
+            showAISettingsSheet = true
+        } label: {
+            HStack(spacing: 4.5) {
+                Circle()
+                    .fill(aiReady ? emerald : sky)
+                    .frame(width: 6, height: 6)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10.5, weight: .bold))
+                Text(aiReady ? "AI" : "Connect AI")
+                    .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+            }
+            .foregroundStyle(aiReady ? emerald : sky)
+            .padding(.horizontal, 9.5)
+            .padding(.vertical, 5)
+            .background(
+                Capsule()
+                    .fill((aiReady ? emerald : sky).opacity(colorScheme == .dark ? 0.14 : 0.10))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder((aiReady ? emerald : sky).opacity(0.28), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(store.activePlayAIModelLabel(for: store.courseLanguageId))
     }
 
     private var cefrPillCluster: some View {
-        HStack(spacing: 9) {
-            Text("CEFR")
-                .scaledFont(size: 11, weight: .bold, design: .monospaced)
-                .foregroundStyle(.secondary)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(CEFRLevel.allCases, id: \.self) { level in
-                        let isSelected = store.courseLevel == level
-                        let isUnlocked = store.isPlayLevelUnlocked(level)
-                        let tone = PlayPalette.levelTone(for: level)
-                        Button {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                                store.courseLevel = level
-                                selectedTopicFilter = nil
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                if !isUnlocked {
-                                    Image(systemName: "lock.fill")
-                                        .font(.system(size: 9.5, weight: .bold))
-                                }
-                                Text(level.rawValue)
-                                    .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                            }
-                            .foregroundStyle(isSelected ? .white : (isUnlocked ? .primary : .secondary))
-                            .padding(.horizontal, isUnlocked ? 13 : 11)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(
-                                        isSelected
-                                        ? (isUnlocked ? PlayPalette.primaryColor(for: tone) : Color.secondary.opacity(0.65))
-                                        : Color.primary.opacity(isUnlocked ? 0.06 : 0.035)
-                                    )
-                                    .shadow(
-                                        color: isSelected
-                                            ? (isUnlocked ? PlayPalette.lipColor(for: tone) : Color.secondary.opacity(0.45))
-                                            : .clear,
-                                        radius: 0,
-                                        y: isSelected ? 3 : 0
-                                    )
-                            )
-                            .silkyHover(
-                                cornerRadius: 999,
-                                glowColor: isUnlocked ? PlayPalette.primaryColor(for: tone) : PlayPalette.readableSky(for: colorScheme),
-                                hoverScale: 1.035
-                            )
-                        }
-                        .silkyTactile(pressedScale: 0.96)
-                        .help(isUnlocked ? "CEFR \(level.rawValue) unlocked" : "CEFR \(level.rawValue) locked · Take placement test to jump ahead")
+        HStack(spacing: 5) {
+            ForEach(CEFRLevel.allCases, id: \.self) { level in
+                let isSelected = store.courseLevel == level
+                let isUnlocked = store.isPlayLevelUnlocked(level)
+                let tone = PlayPalette.levelTone(for: level)
+                Button {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        store.courseLevel = level
+                        selectedTopicFilter = nil
                     }
+                } label: {
+                    HStack(spacing: 3.5) {
+                        if !isUnlocked {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 8.5, weight: .bold))
+                        }
+                        Text(level.rawValue)
+                            .scaledFont(size: 12, weight: .bold, design: .rounded)
+                    }
+                    .foregroundStyle(isSelected ? .white : (isUnlocked ? .primary : .secondary))
+                    .padding(.horizontal, isUnlocked ? 10.5 : 8.5)
+                    .padding(.vertical, 5.5)
+                    .background(
+                        Capsule()
+                            .fill(
+                                isSelected
+                                ? (isUnlocked ? PlayPalette.primaryColor(for: tone) : Color.secondary.opacity(0.65))
+                                : Color.primary.opacity(isUnlocked ? 0.06 : 0.035)
+                            )
+                            .shadow(
+                                color: isSelected
+                                    ? (isUnlocked ? PlayPalette.lipColor(for: tone) : Color.secondary.opacity(0.45))
+                                    : .clear,
+                                radius: 0,
+                                y: isSelected ? 2 : 0
+                            )
+                    )
                 }
-                .padding(.top, 1)
-                .padding(.bottom, 4)
+                .silkyTactile(pressedScale: 0.96)
+                .fixedSize()
+                .help(isUnlocked ? "CEFR \(level.rawValue) unlocked" : "CEFR \(level.rawValue) locked · Take placement test to jump ahead")
             }
-            .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -701,7 +806,7 @@ public struct PlayfulPathNativeView: View {
             // Pinned Option B Sticky Frosted Glass Island Header
             if let topic = currentTopic {
                 CelestialFrostedIslandHeader(
-                    kicker: "\(topic.subStage) · TOPIC \(topic.topicNumber) OF 12",
+                    kicker: "\(topic.subStage) · TOPIC \(topic.topicNumber) OF \(max(1, levelTopics.count))",
                     title: topic.title,
                     subtitle: topic.englishTitle,
                     progressBadge: progressBadge,
@@ -952,16 +1057,42 @@ public struct PlayfulPathNativeView: View {
                             y: pt.y
                         )
                     } else {
+                        let subStepsDone = d.isChest ? 0 : store.subLessonProgress(for: d.lesson.id)
+                        let isGoldMastered = !d.isChest && subStepsDone >= 3
+                        let nextSubStep = min(3, subStepsDone + 1)
+                        let nextStepXP = isGoldMastered ? 15 : (nextSubStep == 1 ? xpValue : (nextSubStep == 2 ? 25 : 40))
+
                         CelestialOrbitalNodeButton(
-                            systemIcon: activityIconName(for: d.lesson, isCompleted: d.isDone, isClaimedChest: d.isClaimed),
+                            systemIcon: activityIconName(for: d.lesson, isCompleted: isGoldMastered, isClaimedChest: d.isClaimed),
                             isAudioEqualizer: d.lesson.kind == .audioCloze && d.isActive,
-                            isCompleted: d.isDone,
+                            isCompleted: isGoldMastered,
                             isActive: d.isActive,
                             isUnlocked: d.isLessonUnlocked,
                             isChest: d.isChest,
-                            isClaimedChest: d.isClaimed
+                            isClaimedChest: d.isClaimed,
+                            completedSubSteps: subStepsDone,
+                            totalSubSteps: 3
                         ) {
                             handleNodeTap(topic: d.topic, lesson: d.lesson, isUnlocked: d.isLessonUnlocked)
+                        }
+                        .popover(
+                            isPresented: Binding(
+                                get: { !d.isChest && popoverLessonId == d.lesson.id },
+                                set: { isPresented in
+                                    if !isPresented && popoverLessonId == d.lesson.id {
+                                        popoverLessonId = nil
+                                    }
+                                }
+                            ),
+                            arrowEdge: .top
+                        ) {
+                            lessonLaunchPopoverCard(
+                                topic: d.topic,
+                                lesson: d.lesson,
+                                nextStep: nextSubStep,
+                                isGoldMastered: isGoldMastered,
+                                xp: nextStepXP
+                            )
                         }
                         .position(x: pt.x, y: pt.y)
 
@@ -988,16 +1119,17 @@ public struct PlayfulPathNativeView: View {
                                 }
 
                                 Text(whisperSubtitle(
-                                    isMastered: d.isMastered,
+                                    isMastered: isGoldMastered,
                                     isActive: d.isActive,
                                     isChest: d.isChest,
+                                    subStepsDone: subStepsDone,
                                     xp: xpValue
                                 ))
                                 .scaledFont(size: 11.5, weight: .medium, design: .rounded)
                                 .foregroundStyle(
-                                    d.isMastered
-                                        ? emerald.opacity(0.92)
-                                        : (d.isActive ? Color.secondary : Color.secondary.opacity(0.55))
+                                    isGoldMastered
+                                        ? Color(red: 0.94, green: 0.75, blue: 0.27)
+                                        : (subStepsDone > 0 ? emerald.opacity(0.92) : (d.isActive ? Color.secondary : Color.secondary.opacity(0.55)))
                                 )
                                 .lineLimit(1)
                             }
@@ -1136,7 +1268,7 @@ public struct PlayfulPathNativeView: View {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 8) {
-                                        Text("\(topic.subStage) · TOPIC \(topic.topicNumber) OF 12")
+                                        Text("\(topic.subStage) · TOPIC \(topic.topicNumber) OF \(max(1, levelTopics.count))")
                                             .scaledFont(size: 11, weight: .bold, design: .monospaced)
                                             .foregroundStyle(.white.opacity(0.88))
 
@@ -1242,7 +1374,7 @@ public struct PlayfulPathNativeView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(topic.subStage) · TOPIC \(topic.topicNumber) OF 12 · LOCKED")
+                        Text("\(topic.subStage) · TOPIC \(topic.topicNumber) OF \(max(1, levelTopics.count)) · LOCKED")
                             .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
                             .foregroundStyle(.secondary)
                         Text(topic.title)
@@ -1347,7 +1479,6 @@ public struct PlayfulPathNativeView: View {
                     }
                     let isChestReady = isChest && isLessonUnlocked && !isClaimed
                     let isNodeActive = isFirstIncomplete || isChestReady
-                    let isNodeMastered = isChest ? isClaimed : isDone
 
                     let xpValue: Int = {
                         switch lesson.kind {
@@ -1364,17 +1495,43 @@ public struct PlayfulPathNativeView: View {
                     let dx = xOffsetsFromCenter[idx % xOffsetsFromCenter.count]
                     let labelOnRight = dx < 0
 
-                    // Centered Orbital Node
+                    // Centered Orbital Node with Concentric Progress Ring + Clean Launch Popover
+                    let subStepsDone = isChest ? 0 : store.subLessonProgress(for: lesson.id)
+                    let isGoldMastered = !isChest && subStepsDone >= 3
+                    let nextSubStep = min(3, subStepsDone + 1)
+                    let nextStepXP = isGoldMastered ? 15 : (nextSubStep == 1 ? xpValue : (nextSubStep == 2 ? 25 : 40))
+
                     CelestialOrbitalNodeButton(
-                        systemIcon: activityIconName(for: lesson, isCompleted: isDone, isClaimedChest: isClaimed),
+                        systemIcon: activityIconName(for: lesson, isCompleted: isGoldMastered, isClaimedChest: isClaimed),
                         isAudioEqualizer: lesson.kind == .audioCloze && isNodeActive,
-                        isCompleted: isDone,
+                        isCompleted: isGoldMastered,
                         isActive: isNodeActive,
                         isUnlocked: isLessonUnlocked,
                         isChest: isChest,
-                        isClaimedChest: isClaimed
+                        isClaimedChest: isClaimed,
+                        completedSubSteps: subStepsDone,
+                        totalSubSteps: 3
                     ) {
                         handleNodeTap(topic: topic, lesson: lesson, isUnlocked: isLessonUnlocked)
+                    }
+                    .popover(
+                        isPresented: Binding(
+                            get: { !isChest && popoverLessonId == lesson.id },
+                            set: { isPresented in
+                                if !isPresented && popoverLessonId == lesson.id {
+                                    popoverLessonId = nil
+                                }
+                            }
+                        ),
+                        arrowEdge: .top
+                    ) {
+                        lessonLaunchPopoverCard(
+                            topic: topic,
+                            lesson: lesson,
+                            nextStep: nextSubStep,
+                            isGoldMastered: isGoldMastered,
+                            xp: nextStepXP
+                        )
                     }
                     .position(x: pt.x, y: pt.y)
 
@@ -1400,16 +1557,17 @@ public struct PlayfulPathNativeView: View {
                             }
 
                             Text(whisperSubtitle(
-                                isMastered: isNodeMastered,
+                                isMastered: isGoldMastered,
                                 isActive: isNodeActive,
                                 isChest: isChest,
+                                subStepsDone: subStepsDone,
                                 xp: xpValue
                             ))
                             .scaledFont(size: 11.5, weight: .medium, design: .rounded)
                             .foregroundStyle(
-                                isNodeMastered
-                                    ? emerald.opacity(0.92)
-                                    : (isNodeActive ? Color.secondary : Color.secondary.opacity(0.55))
+                                isGoldMastered
+                                    ? Color(red: 0.94, green: 0.75, blue: 0.27)
+                                    : (subStepsDone > 0 ? emerald.opacity(0.92) : (isNodeActive ? Color.secondary : Color.secondary.opacity(0.55)))
                             )
                             .lineLimit(1)
                         }
@@ -1428,10 +1586,86 @@ public struct PlayfulPathNativeView: View {
         .frame(height: canvasHeight)
     }
 
-    private func whisperSubtitle(isMastered: Bool, isActive: Bool, isChest: Bool, xp: Int) -> String {
-        if isMastered { return "✓ Mastered" }
-        if isActive { return isChest ? "Ready · +\(xp) XP" : "Up Next · +\(xp) XP" }
+    private func whisperSubtitle(isMastered: Bool, isActive: Bool, isChest: Bool, subStepsDone: Int = 0, xp: Int) -> String {
+        if isChest {
+            return isMastered ? "✓ Claimed" : (isActive ? "Ready · +\(xp) XP" : "+\(xp) XP")
+        }
+        if isMastered { return "★ 3/3 Mastered" }
+        if subStepsDone > 0 { return "\(subStepsDone)/3 completed" }
+        if isActive { return "Up Next · +\(xp) XP" }
         return "+\(xp) XP"
+    }
+
+    private func lessonLaunchPopoverCard(
+        topic: PlayTopicUnit,
+        lesson: PlayLessonNode,
+        nextStep: Int,
+        isGoldMastered: Bool,
+        xp: Int
+    ) -> some View {
+        let accent: Color = isGoldMastered
+            ? BrandTheme.deepGold
+            : (nextStep == 2 ? PlayPalette.readableEmerald(for: colorScheme) : BrandTheme.editorialBlue)
+        let currentNumber = isGoldMastered ? 3 : nextStep
+        let completedCount = store.subLessonProgress(for: lesson.id)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(lesson.code) · \(lesson.kind.displayLabel.uppercased())")
+                        .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+                        .foregroundStyle(accent)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text("\(currentNumber)/3")
+                        .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(lesson.title)
+                    .scaledFont(size: 16, weight: .bold, design: .rounded)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Lesson \(currentNumber) of 3")
+                    .scaledFont(size: 13, weight: .medium, design: .rounded)
+                    .foregroundStyle(.secondary)
+            }
+
+            // Subtle 3-step concentric progress rail
+            HStack(spacing: 4) {
+                ForEach(1...3, id: \.self) { step in
+                    Capsule()
+                        .fill(step <= completedCount ? accent : Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
+                        .frame(height: 3.5)
+                }
+            }
+
+            Button {
+                popoverLessonId = nil
+                store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind)
+                activeActivity = PlayActivitySelection(
+                    topic: topic,
+                    lesson: lesson,
+                    initialSubStep: isGoldMastered ? 1 : nextStep
+                )
+            } label: {
+                HStack(spacing: 6) {
+                    Text(isGoldMastered ? "Practice Again" : "Start Lesson")
+                    Spacer(minLength: 4)
+                    Text("+\(xp) XP")
+                        .scaledFont(size: 12, weight: .bold, design: .monospaced)
+                        .monospacedDigit()
+                        .opacity(0.92)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(GoldenGatePrimaryButtonStyle(accent: accent))
+        }
+        .padding(16)
+        .frame(width: 256)
+        .presentationCompactAdaptation(.popover)
     }
 
     /// Always returns the real activity glyph (never a repetitive generic padlock) for Option 2 centered orbs.
@@ -1490,7 +1724,8 @@ public struct PlayfulPathNativeView: View {
             }
             return
         }
-        activeActivity = PlayActivitySelection(topic: topic, lesson: lesson)
+        popoverLessonId = (popoverLessonId == lesson.id) ? nil : lesson.id
+        store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind)
     }
 
     // MARK: - Daily Quests & Compact League Rail

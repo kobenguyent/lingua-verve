@@ -1265,6 +1265,8 @@ public struct CelestialOrbitalNodeButton: View {
     public let isUnlocked: Bool
     public let isChest: Bool
     public let isClaimedChest: Bool
+    public let completedSubSteps: Int
+    public let totalSubSteps: Int
     public let action: () -> Void
 
     @State private var isHovered: Bool = false
@@ -1279,6 +1281,8 @@ public struct CelestialOrbitalNodeButton: View {
         isUnlocked: Bool,
         isChest: Bool = false,
         isClaimedChest: Bool = false,
+        completedSubSteps: Int = 0,
+        totalSubSteps: Int = 3,
         action: @escaping () -> Void
     ) {
         self.systemIcon = systemIcon
@@ -1288,6 +1292,8 @@ public struct CelestialOrbitalNodeButton: View {
         self.isUnlocked = isUnlocked
         self.isChest = isChest
         self.isClaimedChest = isClaimedChest
+        self.completedSubSteps = completedSubSteps
+        self.totalSubSteps = max(1, totalSubSteps)
         self.action = action
     }
 
@@ -1365,6 +1371,42 @@ public struct CelestialOrbitalNodeButton: View {
                                 )
                                 .frame(width: 90, height: 90)
                                 .rotationEffect(ccwAngle)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
+
+                // Concentric outer sub-lesson progress ring surrounding every unlocked playable medallion (1/3 -> 2/3 -> 3/3 Gold)
+                if isUnlocked && !isChest {
+                    let fraction = min(1.0, max(0.0, CGFloat(completedSubSteps) / CGFloat(totalSubSteps)))
+                    let isGoldMastered = completedSubSteps >= totalSubSteps
+                    let champagneGold = Color(red: 0.94, green: 0.75, blue: 0.27)
+                    let ringColor: Color = isGoldMastered
+                        ? champagneGold
+                        : (completedSubSteps >= 2 ? emerald : sky)
+
+                    ZStack {
+                        Circle()
+                            .stroke(
+                                Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.12),
+                                lineWidth: 4.5
+                            )
+                            .frame(width: 72, height: 72)
+
+                        if fraction > 0 {
+                            Circle()
+                                .trim(from: 0.0, to: fraction)
+                                .stroke(
+                                    ringColor,
+                                    style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
+                                )
+                                .frame(width: 72, height: 72)
+                                .rotationEffect(.degrees(-90))
+                                .shadow(
+                                    color: isGoldMastered ? champagneGold.opacity(0.55) : ringColor.opacity(0.32),
+                                    radius: isGoldMastered ? 7 : 3
+                                )
+                                .animation(.spring(response: 0.45, dampingFraction: 0.82), value: completedSubSteps)
                         }
                     }
                     .allowsHitTesting(false)

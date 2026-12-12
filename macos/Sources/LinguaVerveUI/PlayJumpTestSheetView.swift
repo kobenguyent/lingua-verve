@@ -42,6 +42,13 @@ public struct PlayJumpTestSheetView: View {
         self.onUnlocked = onUnlocked
     }
 
+    private var activeLanguageId: String {
+        switch target {
+        case .level: return store.courseLanguageId
+        case .topic(let topic): return topic.languageId
+        }
+    }
+
     private var maxLives: Int { target.maxMistakesAllowed + 1 }
     private var livesRemaining: Int { max(0, maxLives - mistakes) }
 
@@ -78,7 +85,7 @@ public struct PlayJumpTestSheetView: View {
         .trackLearningSession(
             store: store,
             activity: .playPath,
-            languageId: "german",
+            languageId: activeLanguageId,
             cefrLevel: {
                 switch target {
                 case .level(let level): return level
@@ -89,7 +96,11 @@ public struct PlayJumpTestSheetView: View {
         .playAdaptiveLessonSheetFrame()
         .onAppear {
             if questions.isEmpty {
-                questions = PlayJumpTestGenerator.questions(for: target)
+                questions = PlayJumpTestGenerator.questions(
+                    for: target,
+                    languageId: activeLanguageId,
+                    courses: store.bundle.intensiveCourses
+                )
             }
         }
     }
@@ -253,7 +264,7 @@ public struct PlayJumpTestSheetView: View {
                 Spacer()
 
                 if let german = question.spokenGerman, !german.isEmpty {
-                    FancyAudioOrbButton(text: german, languageId: "german", showLabel: true, includeSlowButton: true)
+                    FancyAudioOrbButton(text: german, languageId: activeLanguageId, showLabel: true, includeSlowButton: true)
                 }
             }
 

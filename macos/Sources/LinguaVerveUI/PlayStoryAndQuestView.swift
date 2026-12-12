@@ -7,6 +7,7 @@ public struct PlayStoryAndQuestView: View {
     @Bindable var store: CurriculumStore
     public let topic: PlayTopicUnit
     public let lesson: PlayLessonNode
+    public let initialSubStep: Int
     public var onEarnedXP: (Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -33,6 +34,23 @@ public struct PlayStoryAndQuestView: View {
         let id = UUID()
         let isUser: Bool
         let text: String
+        let gloss: String?
+        let microFeedback: String?
+        let correctedInput: String?
+
+        init(
+            isUser: Bool,
+            text: String,
+            gloss: String? = nil,
+            microFeedback: String? = nil,
+            correctedInput: String? = nil
+        ) {
+            self.isUser = isUser
+            self.text = text
+            self.gloss = gloss
+            self.microFeedback = microFeedback
+            self.correctedInput = correctedInput
+        }
     }
     @State private var questMessages: [QuestMessage] = []
     @State private var questTurn: Int = 0
@@ -42,15 +60,28 @@ public struct PlayStoryAndQuestView: View {
     @State private var questRewarded: Bool = false
     @FocusState private var isComposerFocused: Bool
 
+    // AI Remix & Live Boss Quest state (Issue #3)
+    @State private var activeSubStep: Int = 1
+    @State private var aiRounds: [PlayAIRemixRound] = []
+    @State private var selectedAIRoundIndex: Int? = nil
+    @State private var selectedVibe: PlayRemixVibe = .surprise
+    @State private var isGeneratingRemix: Bool = false
+    @State private var remixError: String? = nil
+    @State private var useLiveAIBoss: Bool = true
+    @State private var isAwaitingBossAI: Bool = false
+    @State private var showAISettingsSheet: Bool = false
+
     public init(
         store: CurriculumStore,
         topic: PlayTopicUnit,
         lesson: PlayLessonNode,
+        initialSubStep: Int = 1,
         onEarnedXP: @escaping (Int) -> Void
     ) {
         self.store = store
         self.topic = topic
         self.lesson = lesson
+        self.initialSubStep = min(3, max(1, initialSubStep))
         self.onEarnedXP = onEarnedXP
     }
 
@@ -68,14 +99,31 @@ public struct PlayStoryAndQuestView: View {
         isStory ? 25 : 35
     }
 
+    private var activeAIRound: PlayAIRemixRound? {
+        guard let idx = selectedAIRoundIndex, aiRounds.indices.contains(idx) else { return nil }
+        return aiRounds[idx]
+    }
+
+    private var activeStory: StoryEpisodeExercise {
+        activeAIRound?.story ?? topic.story
+    }
+
+    private var activeBossQuest: BossQuestExercise {
+        activeAIRound?.bossQuest ?? topic.bossQuest
+    }
+
+    private var isLiveAIBossActive: Bool {
+        !isStory && useLiveAIBoss && store.isPlayAIReady(for: topic.languageId)
+    }
+
     private var stageProgress: Double {
         if isStory {
             if storyDone { return 1.0 }
-            let total = max(1, topic.story.steps.count)
+            let total = max(1, activeStory.steps.count)
             return max(0.10, min(0.92, Double(storyCursor) / Double(total)))
         } else {
             if questRewarded { return 1.0 }
-            let total = max(1, topic.bossQuest.objectives.count)
+            let total = max(1, activeBossQuest.objectives.count)
             return max(0.10, Double(metObjectiveIds.count) / Double(total))
         }
     }
@@ -110,18 +158,21 @@ public struct PlayStoryAndQuestView: View {
             }
         }
         .onAppear {
-            if isStory {
-                resetStory()
-            } else {
-                resetQuest()
-            }
+            aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+            activeSubStep = initialSubStep
+            syncRoundSelectionForSubStep(initialSubStep, autoGenerateIfNeeded: initialSubStep >= 2)
+            store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind)
+        }
+        .sheet(isPresented: $showAISettingsSheet) {
+            AIProviderSheetView(store: store)
+                .applyAppFontScale(store)
         }
         .focusable()
         .onKeyPress { press in
             store.recordLearningInteraction()
             return handleKeyboardShortcut(press)
         }
-        .trackLearningSession(store: store, activity: .playPath, languageId: "german", cefrLevel: topic.level)
+        .trackLearningSession(store: store, activity: .playPath, languageId: topic.languageId, cefrLevel: topic.level)
         .playAdaptiveLessonSheetFrame()
     }
 
@@ -146,10 +197,10 @@ public struct PlayStoryAndQuestView: View {
         }
 
         if !storyDone,
-           storyCursor < topic.story.steps.count,
+           storyCursor < activeStory.steps.count,
            let number = Int(press.characters),
            number >= 1 {
-            let options = topic.story.steps[storyCursor].options
+            let options = activeStory.steps[storyCursor].options
             let idx = number - 1
             if idx < options.count {
                 selectStoryOption(options[idx])
@@ -279,12 +330,12 @@ public struct PlayStoryAndQuestView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(isCompleted ? emerald : amber)
                 if isStory {
-                    Text(storyDone ? "Done" : "\(min(storyCursor + 1, max(1, topic.story.steps.count)))/\(max(1, topic.story.steps.count))")
+                    Text(storyDone ? "Done" : "\(min(storyCursor + 1, max(1, activeStory.steps.count)))/\(max(1, activeStory.steps.count))")
                         .scaledFont(size: 12.5, weight: .bold, design: .monospaced)
                         .monospacedDigit()
                         .foregroundStyle(isCompleted ? emerald : .primary)
                 } else {
-                    Text("\(metObjectiveIds.count)/\(topic.bossQuest.objectives.count) Goals")
+                    Text("\(metObjectiveIds.count)/\(activeBossQuest.objectives.count) Goals")
                         .scaledFont(size: 12.5, weight: .bold, design: .monospaced)
                         .monospacedDigit()
                         .foregroundStyle(isCompleted ? emerald : .primary)
@@ -311,6 +362,8 @@ public struct PlayStoryAndQuestView: View {
         let isDark = colorScheme == .dark
 
         return VStack(spacing: 0) {
+            aiDeckAndModeBar
+            Divider().opacity(isDark ? 0.16 : 0.10)
             if isStory {
                 storyMonolithContent
             } else {
@@ -372,17 +425,17 @@ public struct PlayStoryAndQuestView: View {
                         .fill(amber)
                         .frame(width: 5.5, height: 5.5)
                         .shadow(color: amber.opacity(0.85), radius: 5)
-                    Text("\(topic.subStage)  ·  \(topic.story.locationTag.uppercased()) STORY")
+                    Text("\(topic.subStage)  ·  \(activeStory.locationTag.uppercased()) STORY")
                         .scaledFont(size: 11, weight: .bold, design: .monospaced)
                         .tracking(1.3)
                         .foregroundStyle(amber)
                 }
 
-                Text(topic.story.title)
+                Text(activeStory.title)
                     .scaledFont(size: 26, weight: .bold, design: .rounded)
                     .multilineTextAlignment(.center)
 
-                Text("Listen to the dialogue and pick the most natural German response.")
+                Text("Listen to the dialogue and pick the most natural \(LearningLanguage.from(topic.languageId).name) response.")
                     .scaledFont(size: 13.5, weight: .medium, design: .rounded)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -424,13 +477,13 @@ public struct PlayStoryAndQuestView: View {
                 if storyDone {
                     victoryCard(
                         title: "Episode Mastered!",
-                        subtitle: "Natural \(topic.story.locationTag) dialogue completed by \(store.displayLearnerName).",
+                        subtitle: "Natural \(activeStory.locationTag) dialogue completed by \(store.displayLearnerName).",
                         ctaLabel: "Continue",
                         accent: emerald
                     )
-                } else if storyCursor < topic.story.steps.count,
-                          let prompt = topic.story.steps[storyCursor].choicePrompt {
-                    let options = topic.story.steps[storyCursor].options
+                } else if storyCursor < activeStory.steps.count,
+                          let prompt = activeStory.steps[storyCursor].choicePrompt {
+                    let options = activeStory.steps[storyCursor].options
 
                     HStack(spacing: 8) {
                         Image(systemName: "bubble.left.and.text.bubble.right.fill")
@@ -561,7 +614,7 @@ public struct PlayStoryAndQuestView: View {
 
                 HStack(alignment: .center, spacing: 12) {
                     if !bubble.isLearner {
-                        FancyAudioOrbButton(text: bubble.line, showLabel: false, includeSlowButton: false)
+                        FancyAudioOrbButton(text: bubble.line, languageId: topic.languageId, showLabel: false, includeSlowButton: false)
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -651,7 +704,7 @@ public struct PlayStoryAndQuestView: View {
     }
 
     private func advanceStory() {
-        let steps = topic.story.steps
+        let steps = activeStory.steps
         while storyCursor < steps.count, let line = steps[storyCursor].line {
             let s = steps[storyCursor]
             storyBubbles.append(RenderedBubble(
@@ -664,7 +717,8 @@ public struct PlayStoryAndQuestView: View {
         }
         if storyCursor >= steps.count && !storyDone {
             storyDone = true
-            let gained = store.completePlayLesson(lessonId: lesson.id, kind: .storyEpisode, baseXP: 25, comboMultiplier: 1)
+            let base = activeSubStep == 1 ? 25 : (activeSubStep == 2 ? 25 : 40)
+            let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .storyEpisode, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
             earnedXP = gained
             onEarnedXP(gained)
         }
@@ -673,7 +727,7 @@ public struct PlayStoryAndQuestView: View {
     // MARK: - 3-Objective Boss Roleplay Quest (Apple Glass Monolith)
 
     private var bossQuestMonolithContent: some View {
-        let boss = topic.bossQuest
+        let boss = activeBossQuest
         let isDark = colorScheme == .dark
         let amber = PlayPalette.readableAmber(for: colorScheme)
         let sky = PlayPalette.readableSky(for: colorScheme)
@@ -932,7 +986,7 @@ public struct PlayStoryAndQuestView: View {
         let isDark = colorScheme == .dark
         let sky = PlayPalette.readableSky(for: colorScheme)
         let amber = PlayPalette.readableAmber(for: colorScheme)
-        let npcLabel = topic.bossQuest.title
+        let npcLabel = activeBossQuest.title
 
         return HStack(alignment: .top, spacing: 12) {
             if msg.isUser {
@@ -941,19 +995,27 @@ public struct PlayStoryAndQuestView: View {
                 speakerAvatar(name: npcLabel, accent: amber)
             }
 
-            VStack(alignment: msg.isUser ? .trailing : .leading, spacing: 5) {
+            VStack(alignment: msg.isUser ? .trailing : .leading, spacing: 6) {
                 Text(msg.isUser ? store.displayLearnerName : npcLabel)
                     .scaledFont(size: 11.5, weight: .bold, design: .rounded)
                     .foregroundStyle(.secondary)
 
                 HStack(alignment: .center, spacing: 11) {
                     if !msg.isUser {
-                        FancyAudioOrbButton(text: msg.text, showLabel: false, includeSlowButton: false)
+                        FancyAudioOrbButton(text: msg.text, languageId: topic.languageId, showLabel: false, includeSlowButton: false)
                     }
-                    Text(msg.text)
-                        .scaledFont(size: 15, weight: .medium, design: .rounded)
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(msg.text)
+                            .scaledFont(size: 15, weight: .medium, design: .rounded)
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let gloss = msg.gloss, !gloss.isEmpty {
+                            Text(gloss)
+                                .scaledFont(size: 12.5, weight: .regular, design: .rounded)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -974,6 +1036,29 @@ public struct PlayStoryAndQuestView: View {
                                 )
                         )
                 )
+
+                if let corrected = msg.correctedInput, !corrected.isEmpty {
+                    CorrectionDiffView(original: msg.text, corrected: corrected)
+                        .padding(.top, 2)
+                }
+
+                if let tip = msg.microFeedback, !tip.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(amber)
+                        Text(tip)
+                            .scaledFont(size: 12, weight: .medium, design: .rounded)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(amber.opacity(isDark ? 0.12 : 0.08))
+                    )
+                }
             }
 
             if msg.isUser {
@@ -1107,25 +1192,92 @@ public struct PlayStoryAndQuestView: View {
         usedTacticChips = []
         questInput = ""
         questRewarded = false
+        isAwaitingBossAI = false
         earnedXP = 0
-        questMessages = [QuestMessage(isUser: false, text: topic.bossQuest.openingLine)]
+        questMessages = [QuestMessage(isUser: false, text: activeBossQuest.openingLine)]
     }
 
     private func submitQuestResponse(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !isAwaitingBossAI else { return }
 
         store.recordLearningInteraction()
-        if topic.bossQuest.tacticChips.contains(trimmed) {
+        let currentQuest = activeBossQuest
+        if currentQuest.tacticChips.contains(trimmed) {
             usedTacticChips.insert(trimmed)
         }
 
+        let priorHistory = questMessages.map { (isUser: $0.isUser, text: $0.text) }
+        let userMsg = QuestMessage(isUser: true, text: trimmed)
         withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
-            questMessages.append(QuestMessage(isUser: true, text: trimmed))
+            questMessages.append(userMsg)
             questInput = ""
+        }
 
+        if isLiveAIBossActive {
+            isAwaitingBossAI = true
+            let turnSnapshot = questTurn
+            let metSnapshot = metObjectiveIds
+
+            Task {
+                let eval = await store.aiPlayService.evaluateBossQuestTurn(
+                    config: store.aiConfig,
+                    topic: topic,
+                    quest: currentQuest,
+                    history: priorHistory,
+                    learnerMessage: trimmed,
+                    alreadyMetObjectiveIds: metSnapshot,
+                    fallbackTurnIndex: turnSnapshot
+                )
+                await MainActor.run {
+                    isAwaitingBossAI = false
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
+                        if let lastUserIdx = questMessages.lastIndex(where: { $0.id == userMsg.id }),
+                           (eval.correctedLearnerInput != nil || eval.microFeedback != nil) {
+                            questMessages[lastUserIdx] = QuestMessage(
+                                isUser: true,
+                                text: trimmed,
+                                microFeedback: eval.microFeedback,
+                                correctedInput: eval.correctedLearnerInput
+                            )
+                        }
+
+                        var newlySatisfied = false
+                        for objId in eval.satisfiedObjectiveIds {
+                            if metObjectiveIds.insert(objId).inserted {
+                                newlySatisfied = true
+                            }
+                        }
+                        if newlySatisfied {
+                            PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
+                        }
+
+                        questTurn += 1
+                        questMessages.append(
+                            QuestMessage(
+                                isUser: false,
+                                text: eval.npcReply,
+                                gloss: eval.npcReplyGloss
+                            )
+                        )
+                        NativeAudioEngine.shared.speak(eval.npcReply, languageId: topic.languageId, slow: false)
+
+                        if metObjectiveIds.count >= currentQuest.objectives.count && !questRewarded {
+                            questRewarded = true
+                            let base = activeSubStep == 1 ? 35 : (activeSubStep == 2 ? 35 : 45)
+                            let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .bossQuest, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
+                            earnedXP = gained
+                            onEarnedXP(gained)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
             var newlySatisfied = false
-            for obj in topic.bossQuest.objectives where obj.isSatisfied(by: trimmed) {
+            for obj in currentQuest.objectives where obj.isSatisfied(by: trimmed) {
                 if metObjectiveIds.insert(obj.id).inserted {
                     newlySatisfied = true
                 }
@@ -1134,19 +1286,201 @@ public struct PlayStoryAndQuestView: View {
                 PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
             }
 
-            let replies = topic.bossQuest.replies
+            let replies = currentQuest.replies
             if !replies.isEmpty {
                 let reply = replies[min(questTurn, replies.count - 1)]
                 questTurn += 1
                 questMessages.append(QuestMessage(isUser: false, text: reply))
-                NativeAudioEngine.shared.speak(reply, languageId: "german", slow: false)
+                NativeAudioEngine.shared.speak(reply, languageId: topic.languageId, slow: false)
             }
 
-            if metObjectiveIds.count == topic.bossQuest.objectives.count && !questRewarded {
+            if metObjectiveIds.count >= currentQuest.objectives.count && !questRewarded {
                 questRewarded = true
-                let gained = store.completePlayLesson(lessonId: lesson.id, kind: .bossQuest, baseXP: 35, comboMultiplier: 1)
+                let base = activeSubStep == 1 ? 35 : (activeSubStep == 2 ? 35 : 45)
+                let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .bossQuest, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
                 earnedXP = gained
                 onEarnedXP(gained)
+            }
+        }
+    }
+
+    // MARK: - Tidy 3-Step Sub-Lesson & Live Boss Bar (Pillars 1 & 2)
+
+    private var aiDeckAndModeBar: some View {
+        let aiReady = store.isPlayAIReady(for: topic.languageId)
+        let isDark = colorScheme == .dark
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        let completedSteps = store.subLessonProgress(for: lesson.id)
+        let steps: [(num: Int, title: String)] = [
+            (1, "1/3 Core"),
+            (2, "2/3 AI Mix"),
+            (3, "3/3 Mastery")
+        ]
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    ForEach(steps, id: \.num) { item in
+                        let isSelected = activeSubStep == item.num
+                        let isDone = completedSteps >= item.num
+                        Button {
+                            activeSubStep = item.num
+                            syncRoundSelectionForSubStep(item.num, autoGenerateIfNeeded: item.num >= 2)
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isDone && !isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundStyle(emerald)
+                                }
+                                Text(item.title)
+                                    .scaledFont(size: 11.5, weight: isSelected ? .bold : .semibold, design: .rounded)
+                            }
+                            .foregroundStyle(isSelected ? .white : .secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                Capsule().fill(isSelected ? stageAccentColor : Color.clear)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(
+                    Capsule().fill(Color.primary.opacity(isDark ? 0.08 : 0.055))
+                )
+
+                Spacer(minLength: 4)
+
+                if !isStory {
+                    Button {
+                        if aiReady {
+                            useLiveAIBoss.toggle()
+                        } else {
+                            showAISettingsSheet = true
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: isLiveAIBossActive ? "waveform.and.magnifyingglass" : "text.quote")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text(isLiveAIBossActive ? "Live AI" : (aiReady ? "Script" : "Connect AI"))
+                                .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                        }
+                        .foregroundStyle(isLiveAIBossActive ? emerald : .secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule().fill((isLiveAIBossActive ? emerald : Color.primary).opacity(isDark ? 0.14 : 0.08))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(store.activePlayAIModelLabel(for: topic.languageId))
+                }
+
+                Menu {
+                    ForEach(PlayRemixVibe.allCases) { vibe in
+                        Button {
+                            selectedVibe = vibe
+                            if aiReady {
+                                generateAIRemix()
+                            } else {
+                                showAISettingsSheet = true
+                            }
+                        } label: {
+                            Label(vibe.label, systemImage: selectedVibe == vibe ? "checkmark" : vibe.iconName)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        if isGeneratingRemix {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .bold))
+                        }
+                        Text(isGeneratingRemix ? "Generating…" : "Remix")
+                            .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                    }
+                    .foregroundStyle(stageAccentColor)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
+                    .background(
+                        Capsule().fill(stageAccentColor.opacity(isDark ? 0.16 : 0.11))
+                    )
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .disabled(isGeneratingRemix)
+            }
+
+            if isAwaitingBossAI {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("AI partner is evaluating your reply…")
+                        .scaledFont(size: 12, weight: .medium, design: .rounded)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let err = remixError {
+                Text(err)
+                    .scaledFont(size: 12, weight: .medium, design: .rounded)
+                    .foregroundStyle(PlayPalette.readableRose(for: colorScheme))
+            }
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 12)
+    }
+
+    private func syncRoundSelectionForSubStep(_ step: Int, autoGenerateIfNeeded: Bool) {
+        remixError = nil
+        aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+        if step <= 1 {
+            selectedAIRoundIndex = nil
+            if isStory { resetStory() } else { resetQuest() }
+            return
+        }
+        let desiredIdx = step - 2
+        if aiRounds.indices.contains(desiredIdx) {
+            selectedAIRoundIndex = desiredIdx
+            if isStory { resetStory() } else { resetQuest() }
+        } else if autoGenerateIfNeeded && store.isPlayAIReady(for: topic.languageId) {
+            generateAIRemix()
+        } else {
+            selectedAIRoundIndex = aiRounds.isEmpty ? nil : (aiRounds.count - 1)
+            if isStory { resetStory() } else { resetQuest() }
+        }
+    }
+
+    private func generateAIRemix() {
+        isGeneratingRemix = true
+        remixError = nil
+        let avoid: [String] = isStory
+            ? [topic.story.title] + aiRounds.compactMap { $0.story?.title }
+            : [topic.bossQuest.title] + aiRounds.compactMap { $0.bossQuest?.title }
+
+        Task {
+            do {
+                let round = try await store.aiPlayService.generateRemixRound(
+                    config: store.aiConfig,
+                    topic: topic,
+                    kind: lesson.kind,
+                    vibe: selectedVibe,
+                    avoidTexts: avoid
+                )
+                await MainActor.run {
+                    store.saveAIRemixRound(round)
+                    aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+                    selectedAIRoundIndex = max(0, aiRounds.count - 1)
+                    isGeneratingRemix = false
+                    if isStory { resetStory() } else { resetQuest() }
+                }
+            } catch {
+                await MainActor.run {
+                    remixError = error.localizedDescription
+                    isGeneratingRemix = false
+                }
             }
         }
     }

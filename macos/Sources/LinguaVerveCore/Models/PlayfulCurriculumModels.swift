@@ -405,6 +405,7 @@ public struct BossQuestExercise: Codable, Equatable, Sendable, Hashable {
 
 public struct PlayTopicUnit: Codable, Equatable, Sendable, Identifiable, Hashable {
     public let id: String
+    public let languageId: String
     public let level: CEFRLevel
     public let subStage: String
     public let topicNumber: Int
@@ -421,6 +422,7 @@ public struct PlayTopicUnit: Codable, Equatable, Sendable, Identifiable, Hashabl
 
     public init(
         id: String,
+        languageId: String = "german",
         level: CEFRLevel,
         subStage: String,
         topicNumber: Int,
@@ -436,6 +438,7 @@ public struct PlayTopicUnit: Codable, Equatable, Sendable, Identifiable, Hashabl
         bossQuest: BossQuestExercise
     ) {
         self.id = id
+        self.languageId = LearningLanguage.normalize(languageId)
         self.level = level
         self.subStage = subStage
         self.topicNumber = topicNumber
@@ -449,6 +452,30 @@ public struct PlayTopicUnit: Codable, Equatable, Sendable, Identifiable, Hashabl
         self.cloze = cloze
         self.story = story
         self.bossQuest = bossQuest
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, languageId, level, subStage, topicNumber, title, englishTitle
+        case accentTone, guidebook, lessons, builder, matchPairs, cloze, story, bossQuest
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.languageId = LearningLanguage.normalize(try c.decodeIfPresent(String.self, forKey: .languageId) ?? "german")
+        self.level = try c.decode(CEFRLevel.self, forKey: .level)
+        self.subStage = try c.decode(String.self, forKey: .subStage)
+        self.topicNumber = try c.decode(Int.self, forKey: .topicNumber)
+        self.title = try c.decode(String.self, forKey: .title)
+        self.englishTitle = try c.decode(String.self, forKey: .englishTitle)
+        self.accentTone = try c.decode(TopicAccentTone.self, forKey: .accentTone)
+        self.guidebook = try c.decode(TopicGuidebook.self, forKey: .guidebook)
+        self.lessons = try c.decode([PlayLessonNode].self, forKey: .lessons)
+        self.builder = try c.decode(SentenceBuilderExercise.self, forKey: .builder)
+        self.matchPairs = try c.decode([MatchBlitzPair].self, forKey: .matchPairs)
+        self.cloze = try c.decode(AudioClozeExercise.self, forKey: .cloze)
+        self.story = try c.decode(StoryEpisodeExercise.self, forKey: .story)
+        self.bossQuest = try c.decode(BossQuestExercise.self, forKey: .bossQuest)
     }
 }
 
@@ -545,6 +572,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     public var currentStreak: Int
     public var hearts: Int
     public var completedLessonIds: [String]
+    public var lessonSubStepProgress: [String: Int]
     public var claimedChestTopicIds: [String]
     public var claimedLevelFinaleRawValues: [String]
     public var unlockedLevelRawValues: [String]
@@ -574,6 +602,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         currentStreak: Int = 0,
         hearts: Int = 5,
         completedLessonIds: [String] = [],
+        lessonSubStepProgress: [String: Int] = [:],
         claimedChestTopicIds: [String] = [],
         claimedLevelFinaleRawValues: [String] = [],
         unlockedLevelRawValues: [String] = [CEFRLevel.A1.rawValue],
@@ -596,6 +625,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.currentStreak = currentStreak
         self.hearts = hearts
         self.completedLessonIds = completedLessonIds
+        self.lessonSubStepProgress = lessonSubStepProgress
         self.claimedChestTopicIds = claimedChestTopicIds
         self.claimedLevelFinaleRawValues = claimedLevelFinaleRawValues
         self.unlockedLevelRawValues = unlockedLevelRawValues
@@ -613,7 +643,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case avatarId, dailyXPGoal, dailyXPEarned, lastPlayDateISO
         case weeklyXP, totalXP, currentStreak, hearts
-        case completedLessonIds, claimedChestTopicIds, claimedLevelFinaleRawValues
+        case completedLessonIds, lessonSubStepProgress, claimedChestTopicIds, claimedLevelFinaleRawValues
         case unlockedLevelRawValues, unlockedTopicIds
         case dailyQuests, leagueTier, leagueRivals, soundEffectsEnabled
         case cloudLearnerId, cloudWriteToken, cloudRoomCode, cloudSyncEnabled
@@ -630,6 +660,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.currentStreak = try c.decodeIfPresent(Int.self, forKey: .currentStreak) ?? 0
         self.hearts = try c.decodeIfPresent(Int.self, forKey: .hearts) ?? 5
         self.completedLessonIds = try c.decodeIfPresent([String].self, forKey: .completedLessonIds) ?? []
+        self.lessonSubStepProgress = try c.decodeIfPresent([String: Int].self, forKey: .lessonSubStepProgress) ?? [:]
         self.claimedChestTopicIds = try c.decodeIfPresent([String].self, forKey: .claimedChestTopicIds) ?? []
         self.claimedLevelFinaleRawValues = try c.decodeIfPresent([String].self, forKey: .claimedLevelFinaleRawValues) ?? []
         self.unlockedLevelRawValues = try c.decodeIfPresent([String].self, forKey: .unlockedLevelRawValues) ?? [CEFRLevel.A1.rawValue]
@@ -734,8 +765,20 @@ public struct PlayJumpTestQuestion: Identifiable, Equatable, Sendable, Hashable 
 
 public enum PlayJumpTestGenerator {
     /// Synthesizes a standardized 5-question (topic) or 6-question (level) placement test
-    /// directly from the GermanPlayCatalog prerequisite topics.
-    public static func questions(for target: PlayJumpTestTarget) -> [PlayJumpTestQuestion] {
+    /// directly from the active language's PlayCatalogService prerequisite topics.
+    public static func questions(
+        for target: PlayJumpTestTarget,
+        languageId: String = "german",
+        courses: [IntensiveCourse] = []
+    ) -> [PlayJumpTestQuestion] {
+        let resolvedLanguageId: String
+        switch target {
+        case .level:
+            resolvedLanguageId = LearningLanguage.normalize(languageId)
+        case .topic(let topic):
+            resolvedLanguageId = topic.languageId
+        }
+
         let sourceTopics: [PlayTopicUnit]
         let desiredCount: Int
 
@@ -744,14 +787,14 @@ public enum PlayJumpTestGenerator {
             let levels = CEFRLevel.allCases
             let idx = levels.firstIndex(of: level) ?? 1
             let prereqLevel = levels[max(0, idx - 1)]
-            let prereqTopics = GermanPlayCatalog.topics(for: prereqLevel)
+            let prereqTopics = PlayCatalogService.topics(for: resolvedLanguageId, level: prereqLevel, courses: courses)
             // Sample evenly across the prerequisite level (early, mid, late topics)
             let sampleIndices = [1, 3, 5, 7, 9, 11].filter { $0 < prereqTopics.count }
-            sourceTopics = sampleIndices.map { prereqTopics[$0] }
+            sourceTopics = sampleIndices.isEmpty ? Array(prereqTopics.prefix(6)) : sampleIndices.map { prereqTopics[$0] }
             desiredCount = 6
 
         case .topic(let topic):
-            let sameLevel = GermanPlayCatalog.topics(for: topic.level)
+            let sameLevel = PlayCatalogService.topics(for: resolvedLanguageId, level: topic.level, courses: courses)
             let priorTopics = sameLevel.filter { $0.topicNumber < topic.topicNumber }
             if priorTopics.isEmpty {
                 sourceTopics = [topic]
@@ -795,6 +838,7 @@ public enum PlayJumpTestGenerator {
         index: Int
     ) -> PlayJumpTestQuestion {
         let label = "\(topic.subStage) · Topic \(topic.topicNumber)"
+        let langName = LearningLanguage.from(topic.languageId).name
         switch kind {
         case .vocabChoice:
             let pairs = topic.matchPairs
@@ -827,7 +871,7 @@ public enum PlayJumpTestGenerator {
                 id: "q-\(index)-\(topic.id)-listen",
                 kind: .listeningChoice,
                 sourceTopicLabel: label,
-                prompt: "Listen and pick the missing German word:\n\"\(masked)\"",
+                prompt: "Listen and pick the missing \(langName) word:\n\"\(masked)\"",
                 spokenGerman: topic.cloze.spokenGerman,
                 options: choices,
                 correctOption: answer,
@@ -842,7 +886,7 @@ public enum PlayJumpTestGenerator {
                     id: "q-\(index)-\(topic.id)-dialogue",
                     kind: .dialogueContext,
                     sourceTopicLabel: label,
-                    prompt: choiceStep.choicePrompt ?? "Choose the most natural German response:",
+                    prompt: choiceStep.choicePrompt ?? "Choose the most natural \(langName) response:",
                     spokenGerman: correct.text,
                     options: choices,
                     correctOption: correct.text,
@@ -855,7 +899,7 @@ public enum PlayJumpTestGenerator {
                 id: "q-\(index)-\(topic.id)-trap",
                 kind: .dialogueContext,
                 sourceTopicLabel: label,
-                prompt: "Which German sentence is grammatically accurate?",
+                prompt: "Which \(langName) sentence is grammatically accurate?",
                 spokenGerman: topic.guidebook.trapRight,
                 options: choices,
                 correctOption: topic.guidebook.trapRight,
@@ -871,10 +915,10 @@ public enum PlayJumpTestGenerator {
                 id: "q-\(index)-\(topic.id)-order",
                 kind: .wordOrder,
                 sourceTopicLabel: label,
-                prompt: "Assemble in German: \"\(topic.builder.promptEnglish)\"",
+                prompt: "Assemble in \(langName): \"\(topic.builder.promptEnglish)\"",
                 spokenGerman: topic.builder.spokenGerman,
                 options: pool,
-                correctOption: topic.builder.targetTokens.joined(separator: " "),
+                correctOption: topic.builder.targetTokens.joined(separator: topic.languageId == "japanese" ? "" : " "),
                 targetTokens: topic.builder.targetTokens,
                 explanation: topic.builder.grammarTip
             )
@@ -889,5 +933,147 @@ public enum PlayJumpTestGenerator {
             result.swapAt(i, j)
         }
         return result
+    }
+}
+
+// MARK: - AI Play Path Remix, Live Boss Quest & Cache Models (Issue #3)
+
+public enum PlayRemixVibe: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
+    case surprise
+    case everyday
+    case work
+    case travel
+    case witty
+    case academic
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .surprise: return "Surprise Me"
+        case .everyday: return "Daily Life"
+        case .work: return "Work & Career"
+        case .travel: return "Travel & City"
+        case .witty: return "Witty & Idiomatic"
+        case .academic: return "Exam Precision"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .surprise: return "sparkles"
+        case .everyday: return "cup.and.saucer.fill"
+        case .work: return "briefcase.fill"
+        case .travel: return "tram.fill"
+        case .witty: return "theatermasks.fill"
+        case .academic: return "graduationcap.fill"
+        }
+    }
+
+    public var promptDirective: String {
+        switch self {
+        case .surprise:
+            return "Choose a fresh, vivid, memorable real-life situation that feels lively and natural."
+        case .everyday:
+            return "Set the scene in warm everyday life (cafés, friends, neighborhood, hobbies, errands)."
+        case .work:
+            return "Set the scene in modern work, meetings, collaboration, interviews, or university study."
+        case .travel:
+            return "Set the scene in transit, train stations, hotels, restaurants, or exploring a city."
+        case .witty:
+            return "Use playful, idiomatic, lively phrasing with gentle humor while staying strictly CEFR-appropriate."
+        case .academic:
+            return "Use crisp, certification-exam-style precision aligned with official CEFR rubrics."
+        }
+    }
+}
+
+public struct PlayAIRemixRound: Codable, Equatable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let topicId: String
+    public let languageId: String
+    public let kind: PlayLessonKind
+    public let vibe: String
+    public let modelLabel: String
+    public let createdAtISO: String
+    public let cloze: AudioClozeExercise?
+    public let builder: SentenceBuilderExercise?
+    public let matchPairs: [MatchBlitzPair]?
+    public let story: StoryEpisodeExercise?
+    public let bossQuest: BossQuestExercise?
+
+    public init(
+        id: String = UUID().uuidString,
+        topicId: String,
+        languageId: String,
+        kind: PlayLessonKind,
+        vibe: String = PlayRemixVibe.surprise.label,
+        modelLabel: String,
+        createdAtISO: String = ISO8601DateFormatter().string(from: Date()),
+        cloze: AudioClozeExercise? = nil,
+        builder: SentenceBuilderExercise? = nil,
+        matchPairs: [MatchBlitzPair]? = nil,
+        story: StoryEpisodeExercise? = nil,
+        bossQuest: BossQuestExercise? = nil
+    ) {
+        self.id = id
+        self.topicId = topicId
+        self.languageId = LearningLanguage.normalize(languageId)
+        self.kind = kind
+        self.vibe = vibe
+        self.modelLabel = modelLabel
+        self.createdAtISO = createdAtISO
+        self.cloze = cloze
+        self.builder = builder
+        self.matchPairs = matchPairs
+        self.story = story
+        self.bossQuest = bossQuest
+    }
+}
+
+public struct BossQuestAITurnEvaluation: Codable, Equatable, Sendable, Hashable {
+    public let npcReply: String
+    public let npcReplyGloss: String?
+    public let satisfiedObjectiveIds: [String]
+    public let microFeedback: String?
+    public let correctedLearnerInput: String?
+    public let usedFallback: Bool
+
+    public init(
+        npcReply: String,
+        npcReplyGloss: String? = nil,
+        satisfiedObjectiveIds: [String] = [],
+        microFeedback: String? = nil,
+        correctedLearnerInput: String? = nil,
+        usedFallback: Bool = false
+    ) {
+        self.npcReply = npcReply
+        self.npcReplyGloss = npcReplyGloss
+        self.satisfiedObjectiveIds = satisfiedObjectiveIds
+        self.microFeedback = microFeedback
+        self.correctedLearnerInput = correctedLearnerInput
+        self.usedFallback = usedFallback
+    }
+}
+
+public struct PlayAITopicCacheEntry: Codable, Equatable, Sendable {
+    public let topicId: String
+    public let languageId: String
+    public var roundsByKind: [String: [PlayAIRemixRound]]
+    public var guidebookPhrases: [GuidebookPhrase]
+    public var updatedAtISO: String
+
+    public init(
+        topicId: String,
+        languageId: String,
+        roundsByKind: [String: [PlayAIRemixRound]] = [:],
+        guidebookPhrases: [GuidebookPhrase] = [],
+        updatedAtISO: String = ISO8601DateFormatter().string(from: Date())
+    ) {
+        self.topicId = topicId
+        self.languageId = LearningLanguage.normalize(languageId)
+        self.roundsByKind = roundsByKind
+        self.guidebookPhrases = guidebookPhrases
+        self.updatedAtISO = updatedAtISO
     }
 }
