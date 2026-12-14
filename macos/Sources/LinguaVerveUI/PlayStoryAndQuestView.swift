@@ -70,6 +70,8 @@ public struct PlayStoryAndQuestView: View {
     @State private var useLiveAIBoss: Bool = true
     @State private var isAwaitingBossAI: Bool = false
     @State private var showAISettingsSheet: Bool = false
+    @State private var reloadNonce: Int = 0
+    @State private var refreshSpinAngle: Double = 0
 
     public init(
         store: CurriculumStore,
@@ -158,10 +160,10 @@ public struct PlayStoryAndQuestView: View {
             }
         }
         .onAppear {
-            aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+            selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: initialSubStep)
             activeSubStep = initialSubStep
             syncRoundSelectionForSubStep(initialSubStep, autoGenerateIfNeeded: initialSubStep >= 2)
-            store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind)
+            store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind, subStep: initialSubStep >= 2 ? 3 : 2)
         }
         .sheet(isPresented: $showAISettingsSheet) {
             AIProviderSheetView(store: store)
@@ -458,15 +460,26 @@ public struct PlayStoryAndQuestView: View {
                                     removal: .opacity
                                 ))
                         }
+                        Color.clear
+                            .frame(height: 14)
+                            .id("story-bottom-anchor")
                     }
                     .padding(.horizontal, 32)
-                    .padding(.vertical, 24)
+                    .padding(.top, 24)
+                    .padding(.bottom, 12)
                 }
-                .frame(minHeight: 190, maxHeight: 340)
+                .frame(minHeight: 200, maxHeight: 380)
                 .onChange(of: storyBubbles.count) { _, _ in
-                    if let last = storyBubbles.last {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                            proxy.scrollTo(last.id, anchor: .bottom)
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                        proxy.scrollTo("story-bottom-anchor", anchor: .bottom)
+                    }
+                }
+                .onChange(of: storyDone) { _, done in
+                    if done {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                                proxy.scrollTo("story-bottom-anchor", anchor: .bottom)
+                            }
                         }
                     }
                 }
@@ -1312,10 +1325,11 @@ public struct PlayStoryAndQuestView: View {
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
         let completedSteps = store.subLessonProgress(for: lesson.id)
         let steps: [(num: Int, title: String)] = [
-            (1, "1/3 Core"),
-            (2, "2/3 AI Mix"),
-            (3, "3/3 Mastery")
+            (1, PlaySubLessonTier.core.shortLabel),
+            (2, PlaySubLessonTier.guidedPractice.shortLabel),
+            (3, PlaySubLessonTier.masteryChallenge.shortLabel)
         ]
+        let levelVibes = PlayRemixVibe.allowedVibes(for: topic.level)
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -1378,40 +1392,78 @@ public struct PlayStoryAndQuestView: View {
                     .help(store.activePlayAIModelLabel(for: topic.languageId))
                 }
 
-                Menu {
-                    ForEach(PlayRemixVibe.allCases) { vibe in
-                        Button {
-                            selectedVibe = vibe
-                            if aiReady {
-                                generateAIRemix()
-                            } else {
-                                showAISettingsSheet = true
-                            }
-                        } label: {
-                            Label(vibe.label, systemImage: selectedVibe == vibe ? "checkmark" : vibe.iconName)
+                HStack(spacing: 2) {
+                    Button {
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                            refreshSpinAngle += 360
                         }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        if isGeneratingRemix {
-                            ProgressView().controlSize(.small)
+                        if activeSubStep < 2 { activeSubStep = 2 }
+                        if aiReady {
+                            generateAIRemix()
                         } else {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 11, weight: .bold))
+                            showAISettingsSheet = true
                         }
-                        Text(isGeneratingRemix ? "Generating…" : "Remix")
-                            .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                    } label: {
+                        Group {
+                            if isGeneratingRemix {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .rotationEffect(.degrees(refreshSpinAngle))
+                            }
+                        }
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .frame(width: 28, height: 26)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(stageAccentColor)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        Capsule().fill(stageAccentColor.opacity(isDark ? 0.16 : 0.11))
-                    )
+                    .buttonStyle(.plain)
+                    .disabled(isGeneratingRemix)
+                    .help(aiReady ? "Refresh with a fresh variation" : "Connect AI provider")
+
+                    Rectangle()
+                        .fill(Color.primary.opacity(isDark ? 0.14 : 0.10))
+                        .frame(width: 1, height: 14)
+
+                    Menu {
+                        ForEach(levelVibes) { vibe in
+                            Button {
+                                selectedVibe = vibe
+                                if activeSubStep < 2 { activeSubStep = 2 }
+                                if aiReady {
+                                    generateAIRemix()
+                                } else {
+                                    showAISettingsSheet = true
+                                }
+                            } label: {
+                                Label(vibe.label, systemImage: selectedVibe == vibe ? "checkmark" : vibe.iconName)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(stageAccentColor)
+                            Text(isGeneratingRemix ? "Loading…" : "Remix")
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                                .foregroundStyle(.primary.opacity(0.88))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .disabled(isGeneratingRemix)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .disabled(isGeneratingRemix)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule()
+                        .fill(Color.primary.opacity(isDark ? 0.08 : 0.055))
+                        .overlay(
+                            Capsule().strokeBorder(Color.primary.opacity(isDark ? 0.12 : 0.08), lineWidth: 1)
+                        )
+                )
             }
 
             if isAwaitingBossAI {
@@ -1435,30 +1487,37 @@ public struct PlayStoryAndQuestView: View {
 
     private func syncRoundSelectionForSubStep(_ step: Int, autoGenerateIfNeeded: Bool) {
         remixError = nil
-        aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
         if step <= 1 {
+            aiRounds = []
             selectedAIRoundIndex = nil
             if isStory { resetStory() } else { resetQuest() }
             return
         }
-        let desiredIdx = step - 2
-        if aiRounds.indices.contains(desiredIdx) {
-            selectedAIRoundIndex = desiredIdx
+        let targetStep = min(3, max(2, step))
+        aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: targetStep)
+        if !aiRounds.isEmpty {
+            selectedAIRoundIndex = aiRounds.count - 1
             if isStory { resetStory() } else { resetQuest() }
         } else if autoGenerateIfNeeded && store.isPlayAIReady(for: topic.languageId) {
+            selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: targetStep)
             generateAIRemix()
         } else {
-            selectedAIRoundIndex = aiRounds.isEmpty ? nil : (aiRounds.count - 1)
+            selectedAIRoundIndex = nil
             if isStory { resetStory() } else { resetQuest() }
         }
     }
 
     private func generateAIRemix() {
+        let targetStep = min(3, max(2, activeSubStep))
+        reloadNonce += 1
         isGeneratingRemix = true
         remixError = nil
-        let avoid: [String] = isStory
-            ? [topic.story.title] + aiRounds.compactMap { $0.story?.title }
-            : [topic.bossQuest.title] + aiRounds.compactMap { $0.bossQuest?.title }
+        let allExisting = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+        let baseAvoid: [String] = isStory
+            ? [topic.story.title] + allExisting.compactMap { $0.story?.title }
+            : [topic.bossQuest.title] + allExisting.compactMap { $0.bossQuest?.title }
+        // Include reloadNonce token so repeated Reload taps keep advancing variationOffset even after cache caps at 5.
+        let avoid = baseAvoid + (0..<reloadNonce).map { "reload-\($0)" }
 
         Task {
             do {
@@ -1466,12 +1525,13 @@ public struct PlayStoryAndQuestView: View {
                     config: store.aiConfig,
                     topic: topic,
                     kind: lesson.kind,
+                    subStep: targetStep,
                     vibe: selectedVibe,
                     avoidTexts: avoid
                 )
                 await MainActor.run {
                     store.saveAIRemixRound(round)
-                    aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+                    aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: targetStep)
                     selectedAIRoundIndex = max(0, aiRounds.count - 1)
                     isGeneratingRemix = false
                     if isStory { resetStory() } else { resetQuest() }

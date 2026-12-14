@@ -848,8 +848,8 @@ public final class CurriculumStore {
         return "\(resolved.provider.label) · \(resolved.model)"
     }
 
-    public func aiRemixRounds(for topicId: String, kind: PlayLessonKind) -> [PlayAIRemixRound] {
-        playAICache.rounds(for: topicId, kind: kind)
+    public func aiRemixRounds(for topicId: String, kind: PlayLessonKind, subStep: Int? = nil) -> [PlayAIRemixRound] {
+        playAICache.rounds(for: topicId, kind: kind, subStep: subStep)
     }
 
     public func saveAIRemixRound(_ round: PlayAIRemixRound) {
@@ -901,32 +901,35 @@ public final class CurriculumStore {
         )
     }
 
-    /// Silently prefetches the next AI remix round in the background so 2/3 & 3/3 open in 0ms.
-    /// Deduplicates concurrent calls and skips when AI is unconfigured or 2+ rounds are already cached.
-    public func prefetchPlaySubLesson(topic: PlayTopicUnit, kind: PlayLessonKind) {
+    /// Silently prefetches the next AI remix round for `subStep` (2 = Guided Practice, 3 = Mastery Challenge)
+    /// so 2/3 & 3/3 open in 0ms with level-calibrated content.
+    public func prefetchPlaySubLesson(topic: PlayTopicUnit, kind: PlayLessonKind, subStep: Int = 2) {
         guard kind != .bonusChest else { return }
         guard isPlayAIReady(for: topic.languageId) else { return }
-        let existingRounds = aiRemixRounds(for: topic.id, kind: kind)
-        guard existingRounds.count < 2 else { return }
+        let targetStep = min(3, max(2, subStep))
+        let existingStepRounds = aiRemixRounds(for: topic.id, kind: kind, subStep: targetStep)
+        guard existingStepRounds.isEmpty else { return }
 
-        let key = "\(topic.id)::\(kind.rawValue)"
+        let key = "\(topic.id)::\(kind.rawValue)::step\(targetStep)"
         guard inFlightPlayPrefetches.insert(key).inserted else { return }
 
+        let allExisting = aiRemixRounds(for: topic.id, kind: kind)
         let configSnapshot = aiConfig
         let service = aiPlayService
         let cache = playAICache
+        let levelSafeVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: targetStep)
         let avoid: [String] = {
             switch kind {
             case .audioCloze:
-                return [topic.cloze.spokenGerman] + existingRounds.compactMap { $0.cloze?.spokenGerman }
+                return [topic.cloze.spokenGerman] + allExisting.compactMap { $0.cloze?.spokenGerman }
             case .sentenceBuilder:
-                return [topic.builder.spokenGerman] + existingRounds.compactMap { $0.builder?.spokenGerman }
+                return [topic.builder.spokenGerman] + allExisting.compactMap { $0.builder?.spokenGerman }
             case .vocabBlitz:
-                return topic.matchPairs.map(\.german) + existingRounds.flatMap { ($0.matchPairs ?? []).map(\.german) }
+                return topic.matchPairs.map(\.german) + allExisting.flatMap { ($0.matchPairs ?? []).map(\.german) }
             case .storyEpisode:
-                return [topic.story.title] + existingRounds.compactMap { $0.story?.title }
+                return [topic.story.title] + allExisting.compactMap { $0.story?.title }
             case .bossQuest:
-                return [topic.bossQuest.title] + existingRounds.compactMap { $0.bossQuest?.title }
+                return [topic.bossQuest.title] + allExisting.compactMap { $0.bossQuest?.title }
             case .bonusChest:
                 return []
             }
@@ -938,11 +941,32 @@ public final class CurriculumStore {
                     self?.inFlightPlayPrefetches.remove(key)
                 }
             }
-            if let round = try? await service.generateRemixRound(
+            if targetStep == 2 && (kind == .audioCloze || kind == .sentenceBuilder || kind == .vocabBlitz) {
+                let pack = await service.generateAIMixPack(
+                    config: configSnapshot,
+                    topic: topic,
+                    vibe: levelSafeVibe,
+                    avoidTexts: avoid
+                )
+                if pack.isAIGenerated {
+                    let round = PlayAIRemixRound(
+                        topicId: topic.id,
+                        languageId: topic.languageId,
+                        cefrLevel: topic.level,
+                        subStep: 2,
+                        kind: kind,
+                        vibe: levelSafeVibe.label,
+                        modelLabel: pack.modelLabel,
+                        mixPack: pack
+                    )
+                    cache.saveRound(round)
+                }
+            } else if let round = try? await service.generateRemixRound(
                 config: configSnapshot,
                 topic: topic,
                 kind: kind,
-                vibe: existingRounds.isEmpty ? .everyday : .witty,
+                subStep: targetStep,
+                vibe: levelSafeVibe,
                 avoidTexts: avoid
             ) {
                 cache.saveRound(round)

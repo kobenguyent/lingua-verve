@@ -33,6 +33,8 @@ public struct PlayfulPathNativeView: View {
     @State private var guidebookTopic: PlayTopicUnit? = nil
     @State private var activeActivity: PlayActivitySelection? = nil
     @State private var popoverLessonId: String? = nil
+    @State private var popoverOpenScrollOffset: CGFloat = 0
+    @State private var currentStreamScrollOffset: CGFloat = 0
     @State private var jumpTestTarget: PlayJumpTestTarget? = nil
     @State private var bannerMessage: String? = nil
     @State private var showAISettingsSheet: Bool = false
@@ -172,12 +174,14 @@ public struct PlayfulPathNativeView: View {
             store.scheduleCloudSync()
         }
         .onChange(of: store.courseLevel) { _, newLevel in
+            popoverLessonId = nil
             syncExpandedTopicToActive(for: newLevel)
             let targetNum = store.isPlayLevelUnlocked(newLevel) ? store.activePlayTopicNumber(for: newLevel) : 1
             visibleTopicNumber = targetNum
             scrollTargetID = "topic-anchor-\(targetNum)"
         }
         .onChange(of: store.courseLanguageId) { _, _ in
+            popoverLessonId = nil
             selectedTopicFilter = nil
             syncExpandedTopicToActive(for: store.courseLevel)
             let targetNum = store.isPlayLevelUnlocked(store.courseLevel) ? store.activePlayTopicNumber(for: store.courseLevel) : 1
@@ -1059,8 +1063,6 @@ public struct PlayfulPathNativeView: View {
                     } else {
                         let subStepsDone = d.isChest ? 0 : store.subLessonProgress(for: d.lesson.id)
                         let isGoldMastered = !d.isChest && subStepsDone >= 3
-                        let nextSubStep = min(3, subStepsDone + 1)
-                        let nextStepXP = isGoldMastered ? 15 : (nextSubStep == 1 ? xpValue : (nextSubStep == 2 ? 25 : 40))
 
                         CelestialOrbitalNodeButton(
                             systemIcon: activityIconName(for: d.lesson, isCompleted: isGoldMastered, isClaimedChest: d.isClaimed),
@@ -1074,25 +1076,6 @@ public struct PlayfulPathNativeView: View {
                             totalSubSteps: 3
                         ) {
                             handleNodeTap(topic: d.topic, lesson: d.lesson, isUnlocked: d.isLessonUnlocked)
-                        }
-                        .popover(
-                            isPresented: Binding(
-                                get: { !d.isChest && popoverLessonId == d.lesson.id },
-                                set: { isPresented in
-                                    if !isPresented && popoverLessonId == d.lesson.id {
-                                        popoverLessonId = nil
-                                    }
-                                }
-                            ),
-                            arrowEdge: .top
-                        ) {
-                            lessonLaunchPopoverCard(
-                                topic: d.topic,
-                                lesson: d.lesson,
-                                nextStep: nextSubStep,
-                                isGoldMastered: isGoldMastered,
-                                xp: nextStepXP
-                            )
                         }
                         .position(x: pt.x, y: pt.y)
 
@@ -1143,6 +1126,54 @@ public struct PlayfulPathNativeView: View {
                             y: pt.y
                         )
                     }
+                }
+
+                // In-Canvas Floating Golden Gate Launch Card (clipped strictly inside the constellation viewport — never overlaps header/toolbar)
+                if let activePopoverId = popoverLessonId,
+                   let selectedDesc = finalDescriptors.first(where: { !$0.isChest && $0.lesson.id == activePopoverId }) {
+                    let pt = nodeCenters[selectedDesc.globalIndex]
+                    let subStepsDone = store.subLessonProgress(for: selectedDesc.lesson.id)
+                    let isGoldMastered = subStepsDone >= 3
+                    let nextSubStep = min(3, subStepsDone + 1)
+                    let baseXP: Int = {
+                        switch selectedDesc.lesson.kind {
+                        case .audioCloze: return 20
+                        case .sentenceBuilder: return 25
+                        case .storyEpisode: return 30
+                        case .bonusChest: return 50
+                        case .vocabBlitz: return 30
+                        case .bossQuest: return 45
+                        }
+                    }()
+                    let nextStepXP = isGoldMastered ? 15 : (nextSubStep == 1 ? baseXP : (nextSubStep == 2 ? 25 : 40))
+                    let cardWidth: CGFloat = min(264, max(220, geo.size.width - 28))
+                    let cardCenterX = min(max(pt.x, cardWidth / 2 + 14), max(cardWidth / 2 + 14, geo.size.width - cardWidth / 2 - 14))
+                    let pointerOffset = min(max(pt.x - cardCenterX, -(cardWidth / 2 - 24)), cardWidth / 2 - 24)
+                    let openAbove = (totalHeight - pt.y) < 220
+                    let cardCenterY = openAbove ? (pt.y - 122) : (pt.y + 126)
+
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                                popoverLessonId = nil
+                            }
+                        }
+                        .zIndex(40)
+
+                    inCanvasLessonLaunchCard(
+                        topic: selectedDesc.topic,
+                        lesson: selectedDesc.lesson,
+                        nextStep: nextSubStep,
+                        isGoldMastered: isGoldMastered,
+                        xp: nextStepXP,
+                        cardWidth: cardWidth,
+                        pointerOffsetX: pointerOffset,
+                        pointsDown: openAbove
+                    )
+                    .position(x: cardCenterX, y: cardCenterY)
+                    .zIndex(50)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: openAbove ? .bottom : .top)))
                 }
             }
         }
@@ -1596,6 +1627,70 @@ public struct PlayfulPathNativeView: View {
         return "+\(xp) XP"
     }
 
+    private func inCanvasLessonLaunchCard(
+        topic: PlayTopicUnit,
+        lesson: PlayLessonNode,
+        nextStep: Int,
+        isGoldMastered: Bool,
+        xp: Int,
+        cardWidth: CGFloat,
+        pointerOffsetX: CGFloat,
+        pointsDown: Bool
+    ) -> some View {
+        let isDark = colorScheme == .dark
+        let borderTint = Color.primary.opacity(isDark ? 0.16 : 0.11)
+        let fillSurface = isDark
+            ? Color(red: 0.12, green: 0.135, blue: 0.165).opacity(0.96)
+            : Color.white.opacity(0.96)
+
+        return VStack(spacing: 0) {
+            if !pointsDown {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(fillSurface)
+                    .frame(width: 12, height: 12)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .strokeBorder(borderTint, lineWidth: 1)
+                    )
+                    .rotationEffect(.degrees(45))
+                    .offset(x: pointerOffsetX, y: 6)
+                    .zIndex(0)
+            }
+
+            lessonLaunchPopoverCard(
+                topic: topic,
+                lesson: lesson,
+                nextStep: nextStep,
+                isGoldMastered: isGoldMastered,
+                xp: xp
+            )
+            .frame(width: cardWidth)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(fillSurface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(borderTint, lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(isDark ? 0.48 : 0.16), radius: 18, y: 8)
+            )
+            .zIndex(1)
+
+            if pointsDown {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(fillSurface)
+                    .frame(width: 12, height: 12)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .strokeBorder(borderTint, lineWidth: 1)
+                    )
+                    .rotationEffect(.degrees(45))
+                    .offset(x: pointerOffsetX, y: -6)
+                    .zIndex(0)
+            }
+        }
+    }
+
     private func lessonLaunchPopoverCard(
         topic: PlayTopicUnit,
         lesson: PlayLessonNode,
@@ -1724,7 +1819,14 @@ public struct PlayfulPathNativeView: View {
             }
             return
         }
-        popoverLessonId = (popoverLessonId == lesson.id) ? nil : lesson.id
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            if popoverLessonId == lesson.id {
+                popoverLessonId = nil
+            } else {
+                popoverLessonId = lesson.id
+                popoverOpenScrollOffset = currentStreamScrollOffset
+            }
+        }
         store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind)
     }
 
@@ -2068,6 +2170,12 @@ private struct DailyQuestItemCard: View {
 
 private extension PlayfulPathNativeView {
     private func handleStreamScrollOffset(_ scrollOffset: CGFloat) {
+        currentStreamScrollOffset = scrollOffset
+        if popoverLessonId != nil && abs(scrollOffset - popoverOpenScrollOffset) > 140 {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                popoverLessonId = nil
+            }
+        }
         let topicAnchors = Self.computeTopicAnchorYs(
             topicCount: levelTopics.count,
             lessonsPerTopic: 6,

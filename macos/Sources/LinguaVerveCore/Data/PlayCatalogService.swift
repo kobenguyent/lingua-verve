@@ -727,3 +727,666 @@ public enum PlayCatalogService {
         return arr
     }
 }
+
+// MARK: - Bundled Multi-Variation Pack & Deterministic 288-Topic Synthesizer (Option 1 + 3)
+
+/// Loads high-craft bundled variations from `play-variations.json` (0ms startup, zero hallucinations)
+/// and deterministically synthesizes 100% topic-locked variations for any remaining topic across all 288 units.
+public final class PlayVariationBank: @unchecked Sendable {
+    public static let shared = PlayVariationBank()
+
+    private struct PackRoot: Decodable {
+        let version: Int
+        let topics: [String: TopicPack]
+    }
+
+    private struct TopicPack: Decodable {
+        let step2: StepVariation?
+        let step3: StepVariation?
+    }
+
+    private struct VocabPairSpec: Decodable {
+        let target: String
+        let english: String
+    }
+
+    private struct StepVariation: Decodable {
+        let cloze: ClozeSpec?
+        let builder: BuilderSpec?
+        let trap: TrapSpec?
+        let vocabPairs: [VocabPairSpec]?
+        let story: StorySpec?
+        let bossQuest: BossQuestSpec?
+    }
+
+    private struct ClozeSpec: Decodable {
+        let spokenText: String
+        let translation: String
+        let answers: [String]
+        let distractors: [String]
+    }
+
+    private struct BuilderSpec: Decodable {
+        let targetSentence: String
+        let englishTranslation: String
+        let grammarTip: String
+        let distractors: [String]
+    }
+
+    private struct TrapSpec: Decodable {
+        let naturalSentence: String
+        let trapSentence: String
+        let explanation: String
+    }
+
+    private struct StoryOptionSpec: Decodable {
+        let text: String
+        let isCorrect: Bool
+        let feedback: String
+    }
+
+    private struct StoryStepSpec: Decodable {
+        let speaker: String?
+        let isLearner: Bool?
+        let line: String?
+        let gloss: String?
+        let choicePrompt: String?
+        let options: [StoryOptionSpec]?
+    }
+
+    private struct StorySpec: Decodable {
+        let title: String
+        let locationTag: String
+        let steps: [StoryStepSpec]
+    }
+
+    private struct BossObjectiveSpec: Decodable {
+        let label: String
+        let keywords: [String]
+    }
+
+    private struct BossQuestSpec: Decodable {
+        let title: String
+        let scenario: String
+        let openingLine: String
+        let objectives: [BossObjectiveSpec]
+        let tacticChips: [String]
+        let replies: [String]
+    }
+
+    private let topicsById: [String: TopicPack]
+
+    public var bundledTopicIds: Set<String> {
+        Set(topicsById.keys)
+    }
+
+    public init(bundle: Bundle? = nil) {
+        let resolvedBundle = bundle ?? Bundle.module
+        if let url = resolvedBundle.url(forResource: "play-variations", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let root = try? JSONDecoder().decode(PackRoot.self, from: data) {
+            self.topicsById = root.topics
+        } else {
+            self.topicsById = [:]
+        }
+    }
+
+    private func pickStepVariation(topicId: String, subStep: Int, variantOffset: Int) -> StepVariation? {
+        guard let pack = topicsById[topicId] else { return nil }
+        let preferStep3 = (subStep >= 3) != (variantOffset % 2 == 1)
+        if preferStep3 {
+            return pack.step3 ?? pack.step2
+        } else {
+            return pack.step2 ?? pack.step3
+        }
+    }
+
+    /// Returns an instant 0ms curated variation round (from `play-variations.json` when present,
+    /// or deterministically synthesized from the topic's verified Guidebook phrases & pairs).
+    public func variationRound(
+        for topic: PlayTopicUnit,
+        kind: PlayLessonKind,
+        subStep: Int,
+        variantOffset: Int = 0
+    ) -> PlayAIRemixRound {
+        let clampedStep = min(3, max(2, subStep))
+        let tier: PlaySubLessonTier = clampedStep >= 3 ? .masteryChallenge : .guidedPractice
+        let packStep = pickStepVariation(topicId: topic.id, subStep: clampedStep, variantOffset: variantOffset)
+        let isBundled = packStep != nil
+        let sourceLabel = isBundled ? "Curated Pack · Instant" : "Topic Core · Instant"
+        let vibeLabel = "\(tier.badgeTitle) · Verified"
+
+        switch kind {
+        case .audioCloze:
+            let cloze: AudioClozeExercise = {
+                if let spec = packStep?.cloze,
+                   let built = AIPlayContentService.validateAndRepairAudioCloze(
+                       spokenText: spec.spokenText,
+                       translation: spec.translation,
+                       answers: spec.answers,
+                       distractors: spec.distractors,
+                       languageId: topic.languageId
+                   ) {
+                    return built
+                }
+                return synthesizeCloze(for: topic, offset: clampedStep + variantOffset)
+            }()
+            return PlayAIRemixRound(
+                topicId: topic.id,
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                subStep: clampedStep,
+                kind: .audioCloze,
+                vibe: vibeLabel,
+                modelLabel: sourceLabel,
+                cloze: cloze
+            )
+
+        case .sentenceBuilder:
+            let builder: SentenceBuilderExercise = {
+                if let spec = packStep?.builder,
+                   let built = AIPlayContentService.validateAndRepairSentenceBuilder(
+                       targetSentence: spec.targetSentence,
+                       promptEnglish: spec.englishTranslation,
+                       grammarTip: spec.grammarTip,
+                       targetTokens: [],
+                       distractors: spec.distractors,
+                       fallbackDistractors: topic.builder.distractors + topic.matchPairs.map(\.german),
+                       focusWordIndex: 1,
+                       wordGlosses: [:],
+                       fallbackTip: topic.builder.grammarTip,
+                       languageId: topic.languageId
+                   ) {
+                    return built
+                }
+                return synthesizeBuilder(for: topic, offset: clampedStep + variantOffset)
+            }()
+            return PlayAIRemixRound(
+                topicId: topic.id,
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                subStep: clampedStep,
+                kind: .sentenceBuilder,
+                vibe: vibeLabel,
+                modelLabel: sourceLabel,
+                builder: builder
+            )
+
+        case .vocabBlitz:
+            let pairs: [MatchBlitzPair] = {
+                let prefix = "\(topic.id)-cur-\(clampedStep)-\(variantOffset)"
+                if let specPairs = packStep?.vocabPairs, specPairs.count >= 5 {
+                    return specPairs.prefix(6).enumerated().map { idx, p in
+                        MatchBlitzPair(id: "\(prefix)-p\(idx)", german: p.target, english: p.english)
+                    }
+                }
+                // Deterministic fresh pair synthesis: mix topic Guidebook phrases with rotated matchPairs
+                // so Step 2 & Step 3 teach distinct vocabulary instead of reshuffling the same 5 words.
+                var combined: [MatchBlitzPair] = []
+                var seen = Set<String>()
+                let phrasePairs = topic.guidebook.phrases.map { ($0.german, $0.english) }
+                let existingPairs = topic.matchPairs.map { ($0.german, $0.english) }
+                let source = (clampedStep + variantOffset) % 2 == 0
+                    ? (phrasePairs + existingPairs)
+                    : (Array(existingPairs.reversed()) + phrasePairs)
+                for (t, e) in source where combined.count < 5 {
+                    let key = t.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !key.isEmpty, seen.insert(key).inserted else { continue }
+                    combined.append(MatchBlitzPair(id: "\(prefix)-p\(combined.count)", german: t, english: e))
+                }
+                return combined.count >= 5
+                    ? combined
+                    : rotateMatchPairs(topic.matchPairs, offset: clampedStep + variantOffset, prefix: prefix)
+            }()
+            return PlayAIRemixRound(
+                topicId: topic.id,
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                subStep: clampedStep,
+                kind: .vocabBlitz,
+                vibe: vibeLabel,
+                modelLabel: sourceLabel,
+                matchPairs: pairs
+            )
+
+        case .storyEpisode:
+            let story: StoryEpisodeExercise = {
+                if variantOffset > 0 && variantOffset % 3 == 2 {
+                    return synthesizeStory(for: topic, offset: clampedStep + variantOffset)
+                }
+                if let spec = packStep?.story,
+                   let built = buildStory(from: spec, idPrefix: "\(topic.id)-pack-s\(clampedStep)-\(variantOffset)") {
+                    return built
+                }
+                return synthesizeStory(for: topic, offset: clampedStep + variantOffset)
+            }()
+            return PlayAIRemixRound(
+                topicId: topic.id,
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                subStep: clampedStep,
+                kind: .storyEpisode,
+                vibe: vibeLabel,
+                modelLabel: sourceLabel,
+                story: story
+            )
+
+        case .bossQuest:
+            let quest: BossQuestExercise = {
+                if let spec = packStep?.bossQuest, spec.objectives.count >= 2 {
+                    let prefix = "\(topic.id)-pack-b\(clampedStep)-\(variantOffset)"
+                    return BossQuestExercise(
+                        title: spec.title,
+                        scenario: spec.scenario,
+                        openingLine: spec.openingLine,
+                        objectives: spec.objectives.prefix(3).enumerated().map { idx, o in
+                            BossQuestObjective(id: "\(prefix)-obj\(idx + 1)", label: o.label, keywords: o.keywords)
+                        },
+                        tacticChips: spec.tacticChips.isEmpty ? topic.bossQuest.tacticChips : spec.tacticChips,
+                        replies: spec.replies.isEmpty ? topic.bossQuest.replies : spec.replies
+                    )
+                }
+                let persona = PlayNPCPersona.persona(for: topic.languageId, variantIndex: clampedStep + variantOffset)
+                let prefix = "\(topic.id)-syn-b\(clampedStep)-\(variantOffset)"
+                return BossQuestExercise(
+                    title: "\(topic.bossQuest.title) · \(persona.name)",
+                    scenario: topic.bossQuest.scenario,
+                    openingLine: topic.bossQuest.openingLine,
+                    objectives: topic.bossQuest.objectives.enumerated().map { idx, obj in
+                        BossQuestObjective(id: "\(prefix)-obj\(idx + 1)", label: obj.label, keywords: obj.keywords)
+                    },
+                    tacticChips: topic.bossQuest.tacticChips,
+                    replies: topic.bossQuest.replies
+                )
+            }()
+            return PlayAIRemixRound(
+                topicId: topic.id,
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                subStep: clampedStep,
+                kind: .bossQuest,
+                vibe: vibeLabel,
+                modelLabel: sourceLabel,
+                bossQuest: quest
+            )
+
+        case .bonusChest:
+            return PlayAIRemixRound(
+                topicId: topic.id,
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                subStep: clampedStep,
+                kind: .bonusChest,
+                vibe: vibeLabel,
+                modelLabel: sourceLabel
+            )
+        }
+    }
+
+    /// Returns a 0ms curated 3-card interleaved workout pack (Listen & Catch -> Spot the Trap -> 3-Pair Recall Sprint).
+    public func mixWorkoutPack(
+        for topic: PlayTopicUnit,
+        subStep: Int = 2,
+        variantOffset: Int = 0
+    ) -> PlayAIMixWorkoutPack {
+        let packStep = pickStepVariation(topicId: topic.id, subStep: subStep, variantOffset: variantOffset)
+        let cloze: AudioClozeExercise = {
+            if let spec = packStep?.cloze,
+               let built = AIPlayContentService.validateAndRepairAudioCloze(
+                   spokenText: spec.spokenText,
+                   translation: spec.translation,
+                   answers: spec.answers,
+                   distractors: spec.distractors,
+                   languageId: topic.languageId
+               ) {
+                return built
+            }
+            return synthesizeCloze(for: topic, offset: subStep + variantOffset)
+        }()
+
+        let trap: SpotTheTrapExercise = {
+            let langName = LearningLanguage.from(topic.languageId).name
+            if let spec = packStep?.trap {
+                return SpotTheTrapExercise(
+                    prompt: "Spot the natural \(langName) phrasing:",
+                    naturalSentence: spec.naturalSentence,
+                    trapSentence: spec.trapSentence,
+                    explanation: spec.explanation
+                )
+            }
+            return SpotTheTrapExercise(
+                prompt: "Spot the natural \(langName) phrasing:",
+                naturalSentence: topic.guidebook.trapRight,
+                trapSentence: topic.guidebook.trapWrong,
+                explanation: topic.guidebook.trapReason
+            )
+        }()
+
+        let rotatedPairs = rotateMatchPairs(topic.matchPairs, offset: variantOffset + 1, prefix: "\(topic.id)-mix-\(variantOffset)")
+        let quickPairs = Array(rotatedPairs.prefix(3))
+
+        return PlayAIMixWorkoutPack(
+            topicId: topic.id,
+            languageId: topic.languageId,
+            cefrLevel: topic.level,
+            modelLabel: packStep != nil ? "Curated Pack · Instant" : "Topic Core · Instant",
+            isAIGenerated: packStep != nil,
+            cloze: cloze,
+            trap: trap,
+            quickPairs: quickPairs
+        )
+    }
+
+    // MARK: - Deterministic Helpers (Zero-Hallucination Guarantee for All 288 Topics)
+
+    private func buildStory(from spec: StorySpec, idPrefix: String) -> StoryEpisodeExercise? {
+        var steps: [StoryStep] = []
+        var hasChoice = false
+        for (idx, item) in spec.steps.enumerated() {
+            if let rawOpts = item.options, rawOpts.count >= 2 {
+                let opts = rawOpts.enumerated().map { oIdx, o in
+                    StoryChoiceOption(id: "\(idPrefix)-s\(idx)-o\(oIdx)", text: o.text, isCorrect: o.isCorrect, feedback: o.feedback)
+                }
+                steps.append(StoryStep(id: "\(idPrefix)-s\(idx)", choicePrompt: item.choicePrompt ?? "Choose the most natural reply:", options: opts))
+                hasChoice = true
+            } else if let line = item.line, !line.isEmpty {
+                steps.append(StoryStep(id: "\(idPrefix)-s\(idx)", speaker: item.speaker ?? "Partner", isLearner: item.isLearner ?? false, line: line, gloss: item.gloss))
+            }
+        }
+        guard steps.count >= 2, hasChoice else { return nil }
+        return StoryEpisodeExercise(title: spec.title, locationTag: spec.locationTag, steps: steps)
+    }
+
+    private func synthesizeCloze(for topic: PlayTopicUnit, offset: Int) -> AudioClozeExercise {
+        let candidates = topic.guidebook.phrases
+        if !candidates.isEmpty {
+            let pick = candidates[abs(offset) % candidates.count]
+            let distractorPool = topic.matchPairs.map(\.german) + topic.builder.distractors
+            if let built = AIPlayContentService.validateAndRepairAudioCloze(
+                spokenText: pick.german,
+                translation: pick.english,
+                answers: [],
+                distractors: distractorPool,
+                languageId: topic.languageId
+            ) {
+                return built
+            }
+        }
+        return topic.cloze
+    }
+
+    private func synthesizeBuilder(for topic: PlayTopicUnit, offset: Int) -> SentenceBuilderExercise {
+        let candidates = topic.guidebook.phrases
+        if !candidates.isEmpty {
+            let pick = candidates[abs(offset + 1) % candidates.count]
+            let fallbackDistractors = topic.builder.distractors + topic.matchPairs.map(\.german)
+            if let built = AIPlayContentService.validateAndRepairSentenceBuilder(
+                targetSentence: pick.german,
+                promptEnglish: pick.english,
+                grammarTip: pick.grammarNote.isEmpty ? topic.builder.grammarTip : pick.grammarNote,
+                targetTokens: [],
+                distractors: topic.builder.distractors,
+                fallbackDistractors: fallbackDistractors,
+                focusWordIndex: 1,
+                wordGlosses: topic.builder.wordGlosses,
+                fallbackTip: topic.builder.grammarTip,
+                languageId: topic.languageId
+            ) {
+                return built
+            }
+        }
+        return topic.builder
+    }
+
+    private func synthesizeStory(for topic: PlayTopicUnit, offset: Int) -> StoryEpisodeExercise {
+        let persona = PlayNPCPersona.persona(for: topic.languageId, variantIndex: offset)
+        let prefix = "\(topic.id)-syn-story-\(offset)"
+        let openerPhrase = topic.guidebook.phrases.isEmpty
+            ? nil
+            : topic.guidebook.phrases[abs(offset) % topic.guidebook.phrases.count]
+        let closerPhrase = topic.guidebook.phrases.count > 1
+            ? topic.guidebook.phrases[abs(offset + 1) % topic.guidebook.phrases.count]
+            : nil
+
+        let line1 = openerPhrase?.german ?? persona.greetingSample
+        let gloss1 = openerPhrase?.english ?? "Warm greeting in \(persona.city)."
+        let line3 = closerPhrase?.german ?? topic.story.steps.last?.line ?? persona.greetingSample
+        let gloss3 = closerPhrase?.english ?? topic.story.steps.last?.gloss ?? "Natural closing reply."
+
+        let steps: [StoryStep] = [
+            StoryStep(id: "\(prefix)-s0", speaker: persona.name, isLearner: false, line: line1, gloss: gloss1),
+            StoryStep(
+                id: "\(prefix)-s1",
+                choicePrompt: "Pick the natural phrasing for \"\(topic.guidebook.conceptHeading)\":",
+                options: [
+                    StoryChoiceOption(id: "\(prefix)-o0", text: topic.guidebook.trapRight, isCorrect: true, feedback: topic.guidebook.trapReason),
+                    StoryChoiceOption(id: "\(prefix)-o1", text: topic.guidebook.trapWrong, isCorrect: false, feedback: topic.guidebook.trapReason)
+                ]
+            ),
+            StoryStep(id: "\(prefix)-s2", speaker: persona.name, isLearner: false, line: line3, gloss: gloss3)
+        ]
+
+        return StoryEpisodeExercise(
+            title: "\(topic.title) · \(persona.city)",
+            locationTag: "\(persona.city) · \(topic.englishTitle)",
+            steps: steps
+        )
+    }
+
+    private func rotateMatchPairs(_ pairs: [MatchBlitzPair], offset: Int, prefix: String) -> [MatchBlitzPair] {
+        guard !pairs.isEmpty else { return [] }
+        let shift = abs(offset) % pairs.count
+        let rotated = Array(pairs[shift...]) + Array(pairs[..<shift])
+        return rotated.enumerated().map { idx, p in
+            MatchBlitzPair(id: "\(prefix)-p\(idx)", german: p.german, english: p.english)
+        }
+    }
+}
+
+// MARK: - 5-Card Multi-Activity Lesson Session Builder
+
+/// Assembles a guaranteed-valid, 5-card multimodal lesson session (`PlayLessonSessionDeck`)
+/// weighted to each node's signature skill with progressive `1/3 Learn -> 2/3 Practice -> 3/3 Master` scaffolding.
+public enum PlayLessonSessionBuilder {
+    public static func buildDeck(
+        topic: PlayTopicUnit,
+        kind: PlayLessonKind,
+        subStep: Int,
+        aiRound: PlayAIRemixRound? = nil,
+        variantOffset: Int = 0
+    ) -> PlayLessonSessionDeck {
+        let step = min(3, max(1, subStep))
+        let bank = PlayVariationBank.shared
+        let idPrefix = "\(topic.id)-\(kind.rawValue)-s\(step)-v\(variantOffset)"
+        let showGlosses = (step == 1)
+        let audioOnlyMatch = (step >= 2)
+
+        // Gather distinct exercises for this sub-step from Core + PlayVariationBank + optional Cloud AI round
+        let primaryCloze: AudioClozeExercise = {
+            if let aiCloze = aiRound?.cloze { return aiCloze }
+            if step == 1 { return topic.cloze }
+            return bank.variationRound(for: topic, kind: .audioCloze, subStep: step, variantOffset: variantOffset).cloze ?? topic.cloze
+        }()
+        let secondaryCloze: AudioClozeExercise = {
+            let altStep = step == 3 ? 2 : 3
+            return bank.variationRound(for: topic, kind: .audioCloze, subStep: altStep, variantOffset: variantOffset + 1).cloze ?? topic.cloze
+        }()
+
+        let primaryBuilder: SentenceBuilderExercise = {
+            if let aiBuilder = aiRound?.builder { return aiBuilder }
+            if step == 1 { return topic.builder }
+            return bank.variationRound(for: topic, kind: .sentenceBuilder, subStep: step, variantOffset: variantOffset).builder ?? topic.builder
+        }()
+        let secondaryBuilder: SentenceBuilderExercise = {
+            let altStep = step == 3 ? 2 : 3
+            return bank.variationRound(for: topic, kind: .sentenceBuilder, subStep: altStep, variantOffset: variantOffset + 1).builder ?? topic.builder
+        }()
+
+        let primaryTrap: SpotTheTrapExercise = {
+            if let aiTrap = aiRound?.mixPack?.trap { return aiTrap }
+            if step == 1 {
+                let langName = LearningLanguage.from(topic.languageId).name
+                return SpotTheTrapExercise(
+                    prompt: "Spot the natural \(langName) phrasing:",
+                    naturalSentence: topic.guidebook.trapRight,
+                    trapSentence: topic.guidebook.trapWrong,
+                    explanation: topic.guidebook.trapReason
+                )
+            }
+            return bank.mixWorkoutPack(for: topic, subStep: step, variantOffset: variantOffset).trap
+        }()
+
+        let primaryPairs: [MatchBlitzPair] = {
+            if let aiPairs = aiRound?.matchPairs, aiPairs.count >= 4 { return Array(aiPairs.prefix(5)) }
+            if step == 1 { return Array(topic.matchPairs.prefix(5)) }
+            let round = bank.variationRound(for: topic, kind: .vocabBlitz, subStep: step, variantOffset: variantOffset)
+            return Array((round.matchPairs ?? topic.matchPairs).prefix(5))
+        }()
+        let secondaryPairs: [MatchBlitzPair] = {
+            let altStep = step == 3 ? 2 : 3
+            let round = bank.variationRound(for: topic, kind: .vocabBlitz, subStep: altStep, variantOffset: variantOffset + 1)
+            return Array((round.matchPairs ?? topic.matchPairs).prefix(5))
+        }()
+        let audioMatchPairs = Array((step == 1 ? primaryPairs : secondaryPairs).prefix(4))
+
+        let listenPick = buildListenPickMeaning(for: topic, step: step, variantOffset: variantOffset)
+        let activeType = buildActiveTypeIt(for: topic, builder: primaryBuilder, step: step)
+
+        let cards: [PlayActivityCard]
+        switch kind {
+        case .audioCloze:
+            cards = [
+                .listenPickMeaning(id: "\(idPrefix)-c1", exercise: listenPick),
+                .audioCloze(id: "\(idPrefix)-c2", exercise: primaryCloze),
+                .spotTheTrap(id: "\(idPrefix)-c3", exercise: primaryTrap),
+                .vocabMatch(id: "\(idPrefix)-c4", pairs: audioMatchPairs, audioOnlyLeft: audioOnlyMatch),
+                step >= 3
+                    ? .activeTypeIt(id: "\(idPrefix)-c5", exercise: activeType)
+                    : .audioCloze(id: "\(idPrefix)-c5", exercise: secondaryCloze)
+            ]
+
+        case .sentenceBuilder:
+            cards = [
+                .spotTheTrap(id: "\(idPrefix)-c1", exercise: primaryTrap),
+                .sentenceBuilder(id: "\(idPrefix)-c2", exercise: primaryBuilder, showGlosses: showGlosses),
+                .audioCloze(id: "\(idPrefix)-c3", exercise: primaryCloze),
+                .sentenceBuilder(id: "\(idPrefix)-c4", exercise: secondaryBuilder, showGlosses: false),
+                step >= 3
+                    ? .activeTypeIt(id: "\(idPrefix)-c5", exercise: activeType)
+                    : (step == 2
+                        ? .vocabMatch(id: "\(idPrefix)-c5", pairs: audioMatchPairs, audioOnlyLeft: true)
+                        : .listenPickMeaning(id: "\(idPrefix)-c5", exercise: listenPick))
+            ]
+
+        case .vocabBlitz:
+            cards = [
+                .vocabMatch(id: "\(idPrefix)-c1", pairs: primaryPairs, audioOnlyLeft: false),
+                .listenPickMeaning(id: "\(idPrefix)-c2", exercise: listenPick),
+                .vocabMatch(id: "\(idPrefix)-c3", pairs: audioMatchPairs, audioOnlyLeft: audioOnlyMatch),
+                .spotTheTrap(id: "\(idPrefix)-c4", exercise: primaryTrap),
+                step >= 3
+                    ? .activeTypeIt(id: "\(idPrefix)-c5", exercise: activeType)
+                    : .vocabMatch(id: "\(idPrefix)-c5", pairs: secondaryPairs, audioOnlyLeft: false)
+            ]
+
+        default:
+            cards = [
+                .listenPickMeaning(id: "\(idPrefix)-c1", exercise: listenPick),
+                .spotTheTrap(id: "\(idPrefix)-c2", exercise: primaryTrap),
+                .sentenceBuilder(id: "\(idPrefix)-c3", exercise: primaryBuilder, showGlosses: showGlosses),
+                .vocabMatch(id: "\(idPrefix)-c4", pairs: audioMatchPairs, audioOnlyLeft: audioOnlyMatch),
+                .activeTypeIt(id: "\(idPrefix)-c5", exercise: activeType)
+            ]
+        }
+
+        let sourceLabel: String = {
+            if let ai = aiRound, !ai.modelLabel.isEmpty { return ai.modelLabel }
+            return step == 1 ? "Curated Learn Session" : "Curated Multi-Activity Pack"
+        }()
+
+        return PlayLessonSessionDeck(
+            id: idPrefix,
+            topicId: topic.id,
+            languageId: topic.languageId,
+            cefrLevel: topic.level,
+            lessonKind: kind,
+            subStep: step,
+            sourceLabel: sourceLabel,
+            cards: cards
+        )
+    }
+
+    private static func buildListenPickMeaning(
+        for topic: PlayTopicUnit,
+        step: Int,
+        variantOffset: Int
+    ) -> ListenPickMeaningExercise {
+        let phrases = topic.guidebook.phrases
+        let targetSentence: String
+        let correctEnglish: String
+        let note: String
+
+        if !phrases.isEmpty {
+            let pick = phrases[abs(step - 1 + variantOffset) % phrases.count]
+            targetSentence = pick.german
+            correctEnglish = pick.english
+            note = pick.grammarNote
+        } else {
+            targetSentence = topic.cloze.spokenGerman
+            correctEnglish = topic.cloze.translation
+            note = topic.guidebook.conceptHeading
+        }
+
+        var options: [String] = [correctEnglish]
+        var seen: Set<String> = [correctEnglish.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)]
+
+        let distractorPool: [String] =
+            phrases.map(\.english)
+            + [topic.cloze.translation, topic.builder.promptEnglish]
+            + topic.matchPairs.map(\.english)
+            + [
+                "Excuse me, where is the train station?",
+                "I would like to pay separately, please.",
+                "We are meeting tomorrow morning at nine."
+            ]
+
+        for candidate in distractorPool where options.count < 3 {
+            let clean = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            let norm = clean.lowercased()
+            guard !clean.isEmpty, seen.insert(norm).inserted else { continue }
+            options.append(clean)
+        }
+
+        let shuffled = deterministicShuffleStrings(options, seed: targetSentence.count + step * 17 + variantOffset * 7)
+        return ListenPickMeaningExercise(
+            spokenTarget: targetSentence,
+            correctMeaning: correctEnglish,
+            options: shuffled,
+            grammarNote: note.isEmpty ? topic.guidebook.conceptHeading : note
+        )
+    }
+
+    private static func buildActiveTypeIt(
+        for topic: PlayTopicUnit,
+        builder: SentenceBuilderExercise,
+        step: Int
+    ) -> ActiveTypeItExercise {
+        let firstToken = builder.targetTokens.first
+        return ActiveTypeItExercise(
+            promptEnglish: builder.promptEnglish,
+            expectedTarget: builder.spokenGerman,
+            hintPrefix: step <= 2 ? firstToken : nil,
+            grammarTip: builder.grammarTip.isEmpty ? topic.guidebook.conceptHeading : builder.grammarTip
+        )
+    }
+
+    private static func deterministicShuffleStrings(_ items: [String], seed: Int) -> [String] {
+        guard items.count > 1 else { return items }
+        var arr = items
+        for i in stride(from: arr.count - 1, through: 1, by: -1) {
+            let j = abs(seed * 31 + i * 13) % (i + 1)
+            arr.swapAt(i, j)
+        }
+        return arr
+    }
+}

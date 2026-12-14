@@ -58,6 +58,9 @@ public struct PlayMiniGameView: View {
     @State private var isGeneratingRemix: Bool = false
     @State private var remixError: String? = nil
     @State private var showAISettingsSheet: Bool = false
+    @State private var sessionProgress: Double = 0.08
+    @State private var sessionReloadNonce: Int = 0
+    @State private var refreshSpinAngle: Double = 0
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private let waveformHeights: [CGFloat] = [
@@ -96,20 +99,22 @@ public struct PlayMiniGameView: View {
         activeAIRound?.matchPairs ?? topic.matchPairs
     }
 
+    private var activeMixPack: PlayAIMixWorkoutPack {
+        activeAIRound?.mixPack ?? AIPlayContentService.buildOfflineMixPack(for: topic)
+    }
+
+    private var activeSessionDeck: PlayLessonSessionDeck {
+        PlayLessonSessionBuilder.buildDeck(
+            topic: topic,
+            kind: lesson.kind,
+            subStep: activeSubStep,
+            aiRound: activeAIRound,
+            variantOffset: sessionReloadNonce
+        )
+    }
+
     private var lessonProgress: Double {
-        switch lesson.kind {
-        case .audioCloze:
-            if clozeSolved == true { return 1.0 }
-            let filled = clozeSlots.compactMap { $0 }.count
-            return max(0.08, Double(filled) / Double(max(1, clozeSlots.count)) * 0.82)
-        case .sentenceBuilder:
-            if builderCheckedCorrect == true { return 1.0 }
-            return max(0.08, min(0.82, Double(builderSelected.count) / Double(max(1, activeBuilder.targetTokens.count)) * 0.82))
-        case .vocabBlitz:
-            return max(0.08, Double(matchedPairIds.count) / Double(max(1, activeMatchPairs.count)))
-        default:
-            return 0.08
-        }
+        sessionProgress
     }
 
     private var lessonBaseXP: Int {
@@ -169,17 +174,16 @@ public struct PlayMiniGameView: View {
                     }
                 }
 
-                // Full-Width Hairline Bottom Footer
-                minimalBottomFooter
+                // Session footer is managed inline by PlayLessonSessionView
             }
         }
         .onAppear {
             setupGame()
-            guard !reduceMotion else { return }
-            aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+            selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: initialSubStep)
             activeSubStep = initialSubStep
             syncRoundSelectionForSubStep(initialSubStep, autoGenerateIfNeeded: initialSubStep >= 2)
-            store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind)
+            store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind, subStep: initialSubStep >= 2 ? 3 : 2)
+            guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                 activeSlotPulse = true
             }
@@ -360,16 +364,30 @@ public struct PlayMiniGameView: View {
         return VStack(spacing: 0) {
             aiRemixDeckBar
             Divider().opacity(isDark ? 0.16 : 0.10)
-            switch lesson.kind {
-            case .audioCloze:
-                audioClozeMonolithContent
-            case .sentenceBuilder:
-                sentenceBuilderMonolithContent
-            case .vocabBlitz:
-                vocabBlitzMonolithContent
-            default:
-                sentenceBuilderMonolithContent
-            }
+            PlayLessonSessionView(
+                store: store,
+                topic: topic,
+                lesson: lesson,
+                deck: activeSessionDeck,
+                accentColor: stageAccentColor,
+                onProgressChanged: { progress in
+                    sessionProgress = progress
+                },
+                onSessionCompleted: { gained in
+                    earnedXP = gained
+                    onEarnedXP(gained)
+                },
+                onAdvanceSubStep: { nextStep in
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        activeSubStep = nextStep
+                        sessionProgress = 0.08
+                        syncRoundSelectionForSubStep(nextStep, autoGenerateIfNeeded: nextStep >= 2)
+                    }
+                },
+                onClose: {
+                    dismiss()
+                }
+            )
         }
         .background(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -1618,10 +1636,11 @@ public struct PlayMiniGameView: View {
         let isDark = colorScheme == .dark
         let completedSteps = store.subLessonProgress(for: lesson.id)
         let steps: [(num: Int, title: String)] = [
-            (1, "1/3 Core"),
-            (2, "2/3 AI Mix"),
-            (3, "3/3 Mastery")
+            (1, PlaySubLessonTier.core.shortLabel),
+            (2, PlaySubLessonTier.guidedPractice.shortLabel),
+            (3, PlaySubLessonTier.masteryChallenge.shortLabel)
         ]
+        let levelVibes = PlayRemixVibe.allowedVibes(for: topic.level)
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -1659,40 +1678,81 @@ public struct PlayMiniGameView: View {
 
                 Spacer(minLength: 4)
 
-                Menu {
-                    ForEach(PlayRemixVibe.allCases) { vibe in
-                        Button {
-                            selectedVibe = vibe
-                            if aiReady {
-                                generateAIRemixRound()
-                            } else {
-                                showAISettingsSheet = true
-                            }
-                        } label: {
-                            Label(vibe.label, systemImage: selectedVibe == vibe ? "checkmark" : vibe.iconName)
+                HStack(spacing: 2) {
+                    Button {
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                            refreshSpinAngle += 360
                         }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        if isGeneratingRemix {
-                            ProgressView().controlSize(.small)
+                        if activeSubStep == 1 {
+                            sessionReloadNonce += 1
+                            sessionProgress = 0.08
+                        } else if aiReady {
+                            generateAIRemixRound()
                         } else {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 11, weight: .bold))
+                            sessionReloadNonce += 1
+                            sessionProgress = 0.08
                         }
-                        Text(isGeneratingRemix ? "Generating…" : (aiReady ? "Remix" : "Connect AI"))
-                            .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                    } label: {
+                        Group {
+                            if isGeneratingRemix {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .rotationEffect(.degrees(refreshSpinAngle))
+                            }
+                        }
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .frame(width: 28, height: 26)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(stageAccentColor)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        Capsule().fill(stageAccentColor.opacity(isDark ? 0.16 : 0.11))
-                    )
+                    .buttonStyle(.plain)
+                    .disabled(isGeneratingRemix)
+                    .help("Refresh with a fresh variation")
+
+                    Rectangle()
+                        .fill(Color.primary.opacity(isDark ? 0.14 : 0.10))
+                        .frame(width: 1, height: 14)
+
+                    Menu {
+                        ForEach(levelVibes) { vibe in
+                            Button {
+                                selectedVibe = vibe
+                                if activeSubStep < 2 { activeSubStep = 2 }
+                                if aiReady {
+                                    generateAIRemixRound()
+                                } else {
+                                    showAISettingsSheet = true
+                                }
+                            } label: {
+                                Label(vibe.label, systemImage: selectedVibe == vibe ? "checkmark" : vibe.iconName)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(stageAccentColor)
+                            Text(isGeneratingRemix ? "Loading…" : (aiReady ? "Remix" : "Connect AI"))
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                                .foregroundStyle(.primary.opacity(0.88))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .disabled(isGeneratingRemix)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .disabled(isGeneratingRemix)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule()
+                        .fill(Color.primary.opacity(isDark ? 0.08 : 0.055))
+                        .overlay(
+                            Capsule().strokeBorder(Color.primary.opacity(isDark ? 0.12 : 0.08), lineWidth: 1)
+                        )
+                )
             }
 
             if let err = remixError {
@@ -1707,35 +1767,40 @@ public struct PlayMiniGameView: View {
 
     private func syncRoundSelectionForSubStep(_ step: Int, autoGenerateIfNeeded: Bool) {
         remixError = nil
-        aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
         if step <= 1 {
+            aiRounds = []
             selectedAIRoundIndex = nil
             setupGame()
             return
         }
-        let desiredIdx = step - 2
-        if aiRounds.indices.contains(desiredIdx) {
-            selectedAIRoundIndex = desiredIdx
+        let targetStep = min(3, max(2, step))
+        aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: targetStep)
+        if !aiRounds.isEmpty {
+            selectedAIRoundIndex = aiRounds.count - 1
             setupGame()
         } else if autoGenerateIfNeeded && store.isPlayAIReady(for: topic.languageId) {
+            selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: targetStep)
             generateAIRemixRound()
         } else {
-            selectedAIRoundIndex = aiRounds.isEmpty ? nil : (aiRounds.count - 1)
+            selectedAIRoundIndex = nil
             setupGame()
         }
     }
 
     private func generateAIRemixRound() {
+        let targetStep = min(3, max(2, activeSubStep))
+        sessionReloadNonce += 1
         isGeneratingRemix = true
         remixError = nil
+        let allExisting = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
         var avoid: [String] = []
         switch lesson.kind {
         case .audioCloze:
-            avoid = [topic.cloze.spokenGerman] + aiRounds.compactMap { $0.cloze?.spokenGerman }
+            avoid = [topic.cloze.spokenGerman] + allExisting.compactMap { $0.cloze?.spokenGerman }
         case .sentenceBuilder:
-            avoid = [topic.builder.spokenGerman] + aiRounds.compactMap { $0.builder?.spokenGerman }
+            avoid = [topic.builder.spokenGerman] + allExisting.compactMap { $0.builder?.spokenGerman }
         case .vocabBlitz:
-            avoid = topic.matchPairs.map(\.german) + aiRounds.flatMap { ($0.matchPairs ?? []).map(\.german) }
+            avoid = topic.matchPairs.map(\.german) + allExisting.flatMap { ($0.matchPairs ?? []).map(\.german) }
         default:
             break
         }
@@ -1746,12 +1811,13 @@ public struct PlayMiniGameView: View {
                     config: store.aiConfig,
                     topic: topic,
                     kind: lesson.kind,
+                    subStep: targetStep,
                     vibe: selectedVibe,
                     avoidTexts: avoid
                 )
                 await MainActor.run {
                     store.saveAIRemixRound(round)
-                    aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+                    aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: targetStep)
                     selectedAIRoundIndex = max(0, aiRounds.count - 1)
                     isGeneratingRemix = false
                     setupGame()

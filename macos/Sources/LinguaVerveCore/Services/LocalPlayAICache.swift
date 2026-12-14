@@ -12,7 +12,7 @@ public final class LocalPlayAICache: @unchecked Sendable {
 
     public init(directory: URL? = nil) {
         let baseDir = directory ?? Self.defaultCacheDirectory()
-        self.fileURL = baseDir.appendingPathComponent("play-ai-cache-v1.json")
+        self.fileURL = baseDir.appendingPathComponent("play-ai-cache-v3.json")
         self.entries = Self.loadFromDisk(url: fileURL)
     }
 
@@ -22,10 +22,26 @@ public final class LocalPlayAICache: @unchecked Sendable {
         return appSupport.appendingPathComponent("LinguaVerve", isDirectory: true)
     }
 
-    public func rounds(for topicId: String, kind: PlayLessonKind) -> [PlayAIRemixRound] {
+    private static func slotKey(kind: PlayLessonKind, subStep: Int?) -> String {
+        if let subStep {
+            let clamped = min(3, max(2, subStep))
+            return "\(kind.rawValue)::step\(clamped)"
+        }
+        return kind.rawValue
+    }
+
+    public func rounds(for topicId: String, kind: PlayLessonKind, subStep: Int? = nil) -> [PlayAIRemixRound] {
         lock.lock()
         defer { lock.unlock() }
-        return entries[topicId]?.roundsByKind[kind.rawValue] ?? []
+        guard let entry = entries[topicId] else { return [] }
+        if let subStep {
+            return entry.roundsByKind[Self.slotKey(kind: kind, subStep: subStep)] ?? []
+        }
+        // Aggregate across sub-step slots when no specific step is requested
+        let step2 = entry.roundsByKind[Self.slotKey(kind: kind, subStep: 2)] ?? []
+        let step3 = entry.roundsByKind[Self.slotKey(kind: kind, subStep: 3)] ?? []
+        let legacy = entry.roundsByKind[kind.rawValue] ?? []
+        return step2 + step3 + legacy
     }
 
     public func saveRound(_ round: PlayAIRemixRound) {
@@ -35,13 +51,14 @@ public final class LocalPlayAICache: @unchecked Sendable {
             topicId: round.topicId,
             languageId: round.languageId
         )
-        var list = entry.roundsByKind[round.kind.rawValue] ?? []
+        let key = Self.slotKey(kind: round.kind, subStep: round.subStep)
+        var list = entry.roundsByKind[key] ?? []
         list.removeAll { $0.id == round.id }
         list.append(round)
         if list.count > Self.maxRoundsPerNode {
             list = Array(list.suffix(Self.maxRoundsPerNode))
         }
-        entry.roundsByKind[round.kind.rawValue] = list
+        entry.roundsByKind[key] = list
         entry.updatedAtISO = ISO8601DateFormatter().string(from: Date())
         entries[round.topicId] = entry
         persistLocked()

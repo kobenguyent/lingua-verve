@@ -1,0 +1,1241 @@
+{
+  "version": 1,
+  "topics": {
+    "de-a1-t1": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Guten Tag! Ich heiße Lukas und wohne in Wien.",
+          "translation": "Good day! My name is Lukas and I live in Vienna.",
+          "answers": ["heiße", "wohne"],
+          "distractors": ["heißt", "bin", "kommst"]
+        },
+        "builder": {
+          "targetSentence": "Woher kommen Sie und wo wohnen Sie?",
+          "englishTranslation": "Where are you from and where do you live?",
+          "grammarTip": "Use formal 'Sie' with the infinitive verb form: kommen Sie, wohnen Sie.",
+          "distractors": ["kommst", "bin"]
+        },
+        "trap": {
+          "naturalSentence": "Guten Tag, ich komme aus München.",
+          "trapSentence": "Guten Tag, ich kommst aus München.",
+          "explanation": "With 'ich', regular verbs end in -e: 'ich komme' (not 'kommst')."
+        },
+        "vocabPairs": [
+          { "target": "Guten Morgen!", "english": "Good morning!" },
+          { "target": "der Vorname", "english": "first name" },
+          { "target": "Ich wohne in ...", "english": "I live in ..." },
+          { "target": "Willkommen!", "english": "Welcome!" },
+          { "target": "Wie heißen Sie?", "english": "What is your name? (formal)" }
+        ],
+        "story": {
+          "title": "Kaffee im Sprachkurs",
+          "locationTag": "München · Sprachschule",
+          "steps": [
+            {
+              "speaker": "Frau Weber",
+              "line": "Guten Morgen! Ich bin Frau Weber. Wie heißen Sie?",
+              "gloss": "Good morning! I am Ms. Weber. What is your name?"
+            },
+            {
+              "choicePrompt": "Introduce yourself politely in formal German:",
+              "options": [
+                {
+                  "text": "Guten Morgen! Ich heiße Alex und komme aus Vietnam.",
+                  "isCorrect": true,
+                  "feedback": "Natural A1 introduction with 'ich heiße' and 'komme aus'."
+                },
+                {
+                  "text": "Hallo du! Ich bin heißen Alex aus Vietnam.",
+                  "isCorrect": false,
+                  "feedback": "Avoid mixing 'bin' with 'heißen', and use formal 'Sie' with a teacher."
+                }
+              ]
+            },
+            {
+              "speaker": "Frau Weber",
+              "line": "Schön, Sie kennenzulernen, Alex! Wohnen Sie jetzt in München?",
+              "gloss": "Nice to meet you, Alex! Do you live in Munich now?"
+            },
+            {
+              "speaker": "Frau Weber",
+              "line": "Willkommen im Deutschkurs! Nehmen Sie gern Platz.",
+              "gloss": "Welcome to the German course! Please have a seat."
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Sprachkurs-Empfang · Frau Weber",
+          "scenario": "You arrive at your first German class in Munich. Greet Frau Weber, introduce yourself, and say where you are from.",
+          "openingLine": "Guten Tag! Herzlich willkommen in München. Ich bin Frau Weber. Wie heißen Sie?",
+          "objectives": [
+            { "label": "Greet Frau Weber politely", "keywords": ["hallo", "guten tag", "guten morgen", "servus"] },
+            { "label": "Say your name", "keywords": ["heiße", "heisse", "ich bin", "mein name"] },
+            { "label": "Say where you are from", "keywords": ["komme aus", "aus", "wohne in"] }
+          ],
+          "tacticChips": ["Guten Tag!", "Ich heiße ...", "Ich komme aus ...", "Schön, Sie kennenzulernen!"],
+          "replies": [
+            "Schön, Sie kennenzulernen! Und woher kommen Sie?",
+            "Wie interessant! Gefällt Ihnen München bisher?",
+            "Wunderbar! Herzlich willkommen im Kurs — los geht's!"
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Hallo, ich bin Hannah. Wie geht es dir heute?",
+          "translation": "Hello, I am Hannah. How are you today?",
+          "answers": ["geht", "dir"],
+          "distractors": ["gehen", "Sie", "bist"]
+        },
+        "builder": {
+          "targetSentence": "Es geht mir gut, und wie heißen Sie?",
+          "englishTranslation": "I am doing well, and what is your name?",
+          "grammarTip": "The fixed phrase 'Es geht mir gut' always uses the dative pronoun 'mir'.",
+          "distractors": ["mich", "bist"]
+        },
+        "trap": {
+          "naturalSentence": "Schön, Sie kennenzulernen!",
+          "trapSentence": "Schön, du kennenzulernen!",
+          "explanation": "With formal 'Sie' use 'Sie kennenzulernen'; informal uses 'dich kennenzulernen'."
+        },
+        "vocabPairs": [
+          { "target": "Wie geht es dir?", "english": "How are you? (informal)" },
+          { "target": "Es geht mir gut.", "english": "I am doing well." },
+          { "target": "der Nachbar", "english": "neighbor" },
+          { "target": "Bis bald!", "english": "See you soon!" },
+          { "target": "Auf Wiedersehen!", "english": "Goodbye! (formal)" }
+        ],
+        "story": {
+          "title": "Neue Nachbarn in Wien",
+          "locationTag": "Wien · Innenhof",
+          "steps": [
+            {
+              "speaker": "Lukas",
+              "line": "Hallo! Bist du neu hier im Haus? Ich bin Lukas.",
+              "gloss": "Hello! Are you new here in the building? I'm Lukas."
+            },
+            {
+              "choicePrompt": "Reply warmly in informal 'du' register:",
+              "options": [
+                {
+                  "text": "Hi Lukas! Ja, ich bin neu hier. Freut mich!",
+                  "isCorrect": true,
+                  "feedback": "Warm, idiomatic informal reply matching Lukas's 'du'."
+                },
+                {
+                  "text": "Guten Tag, mein Herr. Ich heiße Sie neu.",
+                  "isCorrect": false,
+                  "feedback": "Too stiff for a peer neighbor, and 'ich heiße Sie neu' is ungrammatical."
+                }
+              ]
+            },
+            {
+              "speaker": "Lukas",
+              "line": "Willkommen in Wien! Woher kommst du ursprünglich?",
+              "gloss": "Welcome to Vienna! Where are you originally from?"
+            },
+            {
+              "speaker": "Lukas",
+              "line": "Super! Wenn du Fragen hast, klingel einfach bei mir.",
+              "gloss": "Awesome! If you have any questions, just ring my doorbell."
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Nachbar-Treffen · Lukas in Wien",
+          "scenario": "Meet your new neighbor Lukas in Vienna. Greet him, share your name and origin, and ask how he is doing.",
+          "openingLine": "Hallo! Ich bin Lukas aus dem dritten Stock. Wie heißt du?",
+          "objectives": [
+            { "label": "Introduce your name", "keywords": ["heiße", "heisse", "ich bin", "mein name"] },
+            { "label": "Say where you come from", "keywords": ["komme aus", "aus", "wohne"] },
+            { "label": "Ask how Lukas is doing", "keywords": ["wie geht", "geht es", "alles gut"] }
+          ],
+          "tacticChips": ["Hallo Lukas!", "Ich heiße ...", "Ich komme aus ...", "Wie geht es dir?"],
+          "replies": [
+            "Freut mich sehr! Und woher kommst du?",
+            "Cool! Und wie geht es dir in der neuen Wohnung?",
+            "Mir geht es super, danke! Bis bald im Hof!"
+          ]
+        }
+      }
+    },
+    "de-a1-t2": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Der Zug nach Berlin fährt um acht Uhr ab.",
+          "translation": "The train to Berlin departs at eight o'clock.",
+          "answers": ["acht", "Uhr"],
+          "distractors": ["Montag", "Tag", "Woche"]
+        },
+        "builder": {
+          "targetSentence": "Am Montag habe ich um zehn Uhr Zeit.",
+          "englishTranslation": "On Monday I have time at ten o'clock.",
+          "grammarTip": "Use 'am' for days of the week (am Montag) and 'um' for exact clock times (um zehn Uhr).",
+          "distractors": ["im", "auf"]
+        },
+        "trap": {
+          "naturalSentence": "Der Kurs beginnt um neun Uhr.",
+          "trapSentence": "Der Kurs beginnt am neun Uhr.",
+          "explanation": "Clock times always take 'um' (um neun Uhr), while days take 'am' (am Montag)."
+        },
+        "vocabPairs": [
+          { "target": "der Termin", "english": "appointment" },
+          { "target": "um acht Uhr", "english": "at eight o'clock" },
+          { "target": "am Dienstag", "english": "on Tuesday" },
+          { "target": "die Woche", "english": "week" },
+          { "target": "die Zeit", "english": "time" }
+        ],
+        "story": {
+          "title": "Termin beim Zahnarzt",
+          "locationTag": "Hamburg · Praxis",
+          "steps": [
+            {
+              "speaker": "Frau Klein",
+              "line": "Guten Tag! Wann möchten Sie den Termin? Am Dienstag oder am Mittwoch?",
+              "gloss": "Good day! When would you like the appointment? On Tuesday or Wednesday?"
+            },
+            {
+              "choicePrompt": "Choose Tuesday at 10 o'clock using the right prepositions:",
+              "options": [
+                {
+                  "text": "Am Dienstag um zehn Uhr passt mir sehr gut.",
+                  "isCorrect": true,
+                  "feedback": "Spot on! 'Am Dienstag' + 'um zehn Uhr'."
+                },
+                {
+                  "text": "Um Dienstag am zehn Uhr passt mir gut.",
+                  "isCorrect": false,
+                  "feedback": "Prepositions are swapped: days take 'am', clock times take 'um'."
+                }
+              ]
+            },
+            {
+              "speaker": "Frau Klein",
+              "line": "Perfekt! Dienstag, den zwölften Mai um zehn Uhr.",
+              "gloss": "Perfect! Tuesday, May twelfth at ten o'clock."
+            },
+            {
+              "speaker": "Frau Klein",
+              "line": "Vielen Dank und bis Dienstag!",
+              "gloss": "Thank you very much and see you Tuesday!"
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Terminplanung · Frau Klein",
+          "scenario": "Book an appointment in Hamburg by naming a weekday, a clock time, and confirming politely.",
+          "openingLine": "Guten Tag, Praxis Klein! Für welchen Tag möchten Sie einen Termin?",
+          "objectives": [
+            { "label": "Name a weekday (am Montag...)", "keywords": ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"] },
+            { "label": "State a clock time (um ... Uhr)", "keywords": ["uhr", "um", "halb", "viertel"] },
+            { "label": "Confirm or thank politely", "keywords": ["danke", "passt", "gut", "perfekt", "bis"] }
+          ],
+          "tacticChips": ["Am Dienstag bitte.", "Um zehn Uhr.", "Das passt sehr gut, danke!"],
+          "replies": [
+            "Gern! Und um wie viel Uhr passt es Ihnen?",
+            "Notiert! Passt Ihnen dieser Termin?",
+            "Wunderbar, alles ist eingetragen. Bis dann!"
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Es ist halb drei, wir treffen uns am Freitag.",
+          "translation": "It is half past two, we are meeting on Friday.",
+          "answers": ["halb", "Freitag"],
+          "distractors": ["Viertel", "Uhr", "heute"]
+        },
+        "builder": {
+          "targetSentence": "Wie spät ist es jetzt in Zürich?",
+          "englishTranslation": "What time is it right now in Zurich?",
+          "grammarTip": "'Wie spät ist es?' is the standard everyday way to ask for the time.",
+          "distractors": ["wann", "sind"]
+        },
+        "trap": {
+          "naturalSentence": "Wir treffen uns um halb vier.",
+          "trapSentence": "Wir treffen uns bei halb vier.",
+          "explanation": "Always use 'um' before clock times: 'um halb vier' (3:30)."
+        },
+        "vocabPairs": [
+          { "target": "halb drei", "english": "half past two (2:30)" },
+          { "target": "Viertel nach vier", "english": "quarter past four" },
+          { "target": "am Wochenende", "english": "on the weekend" },
+          { "target": "Wie spät ist es?", "english": "What time is it?" },
+          { "target": "der Monat", "english": "month" }
+        ],
+        "story": {
+          "title": "Treffen am Bahnhof",
+          "locationTag": "Zürich · Hauptbahnhof",
+          "steps": [
+            {
+              "speaker": "Hannah",
+              "line": "Hallo! Wie spät ist es? Mein Zug kommt um halb fünf.",
+              "gloss": "Hello! What time is it? My train arrives at 4:30."
+            },
+            {
+              "choicePrompt": "Tell Hannah it is 4:15 and you have time:",
+              "options": [
+                {
+                  "text": "Es ist Viertel nach vier. Wir haben noch Zeit!",
+                  "isCorrect": true,
+                  "feedback": "Accurate! 'Viertel nach vier' = 4:15."
+                },
+                {
+                  "text": "Es sind vier Uhr fünfzehn am Uhr.",
+                  "isCorrect": false,
+                  "feedback": "Use singular 'Es ist...' and avoid 'am Uhr'."
+                }
+              ]
+            },
+            {
+              "speaker": "Hannah",
+              "line": "Super, dann trinken wir schnell einen Kaffee bis halb fünf!",
+              "gloss": "Great, then let's grab a quick coffee until 4:30!"
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Reiseplan · Hannah in Zürich",
+          "scenario": "Coordinate a weekend meetup with Hannah: ask the time, suggest a day, and confirm the hour.",
+          "openingLine": "Hallo! Wann wollen wir uns diese Woche in Zürich treffen?",
+          "objectives": [
+            { "label": "Suggest a day of the week", "keywords": ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag"] },
+            { "label": "Give an exact clock time", "keywords": ["uhr", "halb", "viertel", "um"] },
+            { "label": "Confirm the plan", "keywords": ["super", "gut", "passt", "perfekt", "bis"] }
+          ],
+          "tacticChips": ["Am Samstag?", "Um halb drei.", "Perfekt, bis Samstag!"],
+          "replies": [
+            "Klingt gut! Um wie viel Uhr treffen wir uns?",
+            "Das passt mir perfekt! Bleibt es dabei?",
+            "Abgemacht! Ich freue mich auf unser Treffen!"
+          ]
+        }
+      }
+    },
+    "de-a1-t3": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Das ist meine Schwester, sie wohnt in Köln.",
+          "translation": "That is my sister, she lives in Cologne.",
+          "answers": ["meine", "Schwester"],
+          "distractors": ["mein", "Bruder", "dein"]
+        },
+        "builder": {
+          "targetSentence": "Mein Bruder arbeitet als Lehrer in Berlin.",
+          "englishTranslation": "My brother works as a teacher in Berlin.",
+          "grammarTip": "Masculine nouns ('der Bruder') take 'mein' without -e in the nominative.",
+          "distractors": ["meine", "arbeitetest"]
+        },
+        "trap": {
+          "naturalSentence": "Meine Mutter heißt Anna.",
+          "trapSentence": "Mein Mutter heißt Anna.",
+          "explanation": "Feminine nouns ('die Mutter') require the -e ending: 'meine Mutter'."
+        },
+        "vocabPairs": [
+          { "target": "die Geschwister", "english": "siblings" },
+          { "target": "der Bruder", "english": "brother" },
+          { "target": "die Schwester", "english": "sister" },
+          { "target": "meine Eltern", "english": "my parents" },
+          { "target": "der Freund", "english": "friend (male)" }
+        ],
+        "story": {
+          "title": "Familienfoto im Café",
+          "locationTag": "Köln · Altstadt",
+          "steps": [
+            {
+              "speaker": "Lukas",
+              "line": "Schau mal, das ist ein Foto von meiner Familie. Hast du Geschwister?",
+              "gloss": "Look, that's a photo of my family. Do you have siblings?"
+            },
+            {
+              "choicePrompt": "Mention your brother or sister with the right possessive ending:",
+              "options": [
+                {
+                  "text": "Ja, ich habe eine Schwester und einen Bruder.",
+                  "isCorrect": true,
+                  "feedback": "Correct! 'eine Schwester' (fem.) and 'einen Bruder' (masc. accusative)."
+                },
+                {
+                  "text": "Ja, ich habe ein Schwester und ein Bruder.",
+                  "isCorrect": false,
+                  "feedback": "After 'haben', feminine uses 'eine' and masculine uses 'einen'."
+                }
+              ]
+            },
+            {
+              "speaker": "Lukas",
+              "line": "Wie schön! Wohnen deine Eltern auch in der Nähe?",
+              "gloss": "How lovely! Do your parents also live nearby?"
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Familienrunde · Lukas",
+          "scenario": "Tell Lukas about your family: mention a family member, say their name, and ask about his family.",
+          "openingLine": "Hallo! Erzähl mal, ist deine Familie groß oder klein?",
+          "objectives": [
+            { "label": "Mention a family member (mein/meine)", "keywords": ["mein", "meine", "bruder", "schwester", "mutter", "vater", "eltern"] },
+            { "label": "Share a detail or name", "keywords": ["heißt", "wohnt", "arbeitet", "ist", "jahre"] },
+            { "label": "Ask about Lukas's family", "keywords": ["deine", "hast du", "und du", "familie"] }
+          ],
+          "tacticChips": ["Meine Familie ist klein.", "Mein Bruder heißt ...", "Hast du Geschwister?"],
+          "replies": [
+            "Wie schön! Wie heißt dein Bruder oder deine Schwester?",
+            "Toll! Und willst du etwas über meine Familie wissen?",
+            "Ich habe eine kleine Schwester — sie studiert in Wien!"
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Unsere Eltern besuchen uns am Wochenende.",
+          "translation": "Our parents are visiting us on the weekend.",
+          "answers": ["Unsere", "Eltern"],
+          "distractors": ["Unser", "Mutter", "dein"]
+        },
+        "builder": {
+          "targetSentence": "Ist das dein Freund aus München?",
+          "englishTranslation": "Is that your friend from Munich?",
+          "grammarTip": "Yes/no questions put the conjugated verb ('Ist') in Position 1.",
+          "distractors": ["deine", "bist"]
+        },
+        "trap": {
+          "naturalSentence": "Ich besuche meine Eltern am Sonntag.",
+          "trapSentence": "Ich besuche mein Eltern am Sonntag.",
+          "explanation": "Plural nouns ('die Eltern') always take 'meine' with -e."
+        },
+        "vocabPairs": [
+          { "target": "besuchen", "english": "to visit" },
+          { "target": "die Großeltern", "english": "grandparents" },
+          { "target": "die Tochter", "english": "daughter" },
+          { "target": "der Sohn", "english": "son" },
+          { "target": "zusammen", "english": "together" }
+        ],
+        "story": {
+          "title": "Besuch am Sonntag",
+          "locationTag": "München · Bäckerei",
+          "steps": [
+            {
+              "speaker": "Frau Weber",
+              "line": "Guten Morgen! Kaufen Sie heute Brötchen für Ihre ganze Familie?",
+              "gloss": "Good morning! Are you buying rolls for your whole family today?"
+            },
+            {
+              "choicePrompt": "Explain that your parents are visiting:",
+              "options": [
+                {
+                  "text": "Ja genau, meine Eltern sind heute zu Besuch!",
+                  "isCorrect": true,
+                  "feedback": "Natural plural possessive 'meine Eltern' + 'sind'."
+                },
+                {
+                  "text": "Ja, mein Eltern ist heute zu Besuch!",
+                  "isCorrect": false,
+                  "feedback": "'Eltern' is plural: use 'meine Eltern sind'."
+                }
+              ]
+            },
+            {
+              "speaker": "Frau Weber",
+              "line": "Wie schön! Dann wünsche ich Ihnen ein wunderbares Frühstück!",
+              "gloss": "How lovely! Then I wish you a wonderful breakfast!"
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Sonntags-Plausch · Frau Weber",
+          "scenario": "Chat with Frau Weber about your parents or friends, using 'mein/meine' accurately.",
+          "openingLine": "Guten Tag! Kommt Ihre Familie dieses Wochenende zu Besuch?",
+          "objectives": [
+            { "label": "Use 'mein' or 'meine' with a person", "keywords": ["mein", "meine", "eltern", "freunde", "mutter", "vater"] },
+            { "label": "Say what you are doing together", "keywords": ["besuchen", "essen", "trinken", "gehen", "kochen", "kaffee"] },
+            { "label": "Say goodbye warmly", "keywords": ["danke", "wochenende", "tschüss", "auf wiedersehen", "schönen"] }
+          ],
+          "tacticChips": ["Ja, meine Eltern kommen.", "Wir trinken zusammen Kaffee.", "Schönes Wochenende!"],
+          "replies": [
+            "Das klingt gemütlich! Was machen Sie zusammen?",
+            "Wie wunderbar! Grüßen Sie Ihre Familie lieb von mir.",
+            "Vielen Dank, Ihnen auch ein schönes Wochenende!"
+          ]
+        }
+      }
+    },
+    "de-a1-t4": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Ich möchte bitte einen Kaffee und ein Croissant.",
+          "translation": "I would like a coffee and a croissant, please.",
+          "answers": ["einen", "Kaffee"],
+          "distractors": ["ein", "eine", "Wasser"]
+        },
+        "builder": {
+          "targetSentence": "Ich nehme einen Tee mit Zitrone, bitte.",
+          "englishTranslation": "I will take a tea with lemon, please.",
+          "grammarTip": "'der Tee' is masculine, so after 'nehmen' it becomes accusative 'einen Tee'.",
+          "distractors": ["ein", "nehmt"]
+        },
+        "trap": {
+          "naturalSentence": "Ich hätte gern einen Apfelsaft.",
+          "trapSentence": "Ich hätte gern ein Apfelsaft.",
+          "explanation": "'der Apfelsaft' is masculine -> accusative 'einen Apfelsaft'."
+        },
+        "vocabPairs": [
+          { "target": "der Apfelsaft", "english": "apple juice" },
+          { "target": "mit Milch", "english": "with milk" },
+          { "target": "der Kuchen", "english": "cake" },
+          { "target": "bestellen", "english": "to order" },
+          { "target": "die Rechnung", "english": "the bill / check" }
+        ],
+        "story": {
+          "title": "Frühstück im Café",
+          "locationTag": "Wien · Kaffeehaus",
+          "steps": [
+            {
+              "speaker": "Kellner",
+              "line": "Guten Morgen! Was möchten Sie heute trinken?",
+              "gloss": "Good morning! What would you like to drink today?"
+            },
+            {
+              "choicePrompt": "Order a coffee politely using the masculine accusative:",
+              "options": [
+                {
+                  "text": "Ich hätte gern einen Kaffee mit Milch, bitte.",
+                  "isCorrect": true,
+                  "feedback": "Polite 'ich hätte gern' + correct accusative 'einen Kaffee'."
+                },
+                {
+                  "text": "Ich will ein Kaffee mit Milch.",
+                  "isCorrect": false,
+                  "feedback": "'Ich will' sounds blunt in a café, and 'Kaffee' takes 'einen'."
+                }
+              ]
+            },
+            {
+              "speaker": "Kellner",
+              "line": "Sehr gern! Kommt sofort. Möchten Sie auch ein Stück Kuchen?",
+              "gloss": "With pleasure! Coming right up. Would you also like a piece of cake?"
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Kaffeehaus · Bestellung",
+          "scenario": "Order a drink and a snack at a Viennese café, then ask for the bill politely.",
+          "openingLine": "Grüß Gott! Was darf ich Ihnen heute bringen?",
+          "objectives": [
+            { "label": "Order a drink politely", "keywords": ["kaffee", "tee", "wasser", "saft", "möchte", "hätte gern"] },
+            { "label": "Order a food item", "keywords": ["kuchen", "croissant", "brötchen", "brot", "salat", "suppe"] },
+            { "label": "Ask for the bill", "keywords": ["zahlen", "rechnung", "kostet", "bitte"] }
+          ],
+          "tacticChips": ["Ich hätte gern einen Kaffee.", "Und ein Croissant, bitte.", "Die Rechnung, bitte."],
+          "replies": [
+            "Sehr gern! Möchten Sie auch etwas essen?",
+            "Alles klar, ich bringe es sofort!",
+            "Das macht zusammen sieben Euro fünfzig. Vielen Dank!"
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Zahlen, bitte! Wir möchten zusammen bezahlen.",
+          "translation": "Check, please! We would like to pay together.",
+          "answers": ["Zahlen", "zusammen"],
+          "distractors": ["Essen", "getrennt", "trinken"]
+        },
+        "builder": {
+          "targetSentence": "Haben Sie auch frisches Brot ohne Nüsse?",
+          "englishTranslation": "Do you also have fresh bread without nuts?",
+          "grammarTip": "'ohne' is always followed by the accusative case.",
+          "distractors": ["mit", "habt"]
+        },
+        "trap": {
+          "naturalSentence": "Ich bestelle eine Gemüsesuppe.",
+          "trapSentence": "Ich bestelle einen Gemüsesuppe.",
+          "explanation": "'die Suppe' is feminine -> 'eine Gemüsesuppe'."
+        },
+        "vocabPairs": [
+          { "target": "die Brezel", "english": "pretzel" },
+          { "target": "das Brötchen", "english": "bread roll" },
+          { "target": "getrennt zahlen", "english": "to pay separately" },
+          { "target": "Was kostet das?", "english": "How much does that cost?" },
+          { "target": "Guten Appetit!", "english": "Enjoy your meal!" }
+        ],
+        "story": {
+          "title": "In der Bäckerei",
+          "locationTag": "München · Bäckerei",
+          "steps": [
+            {
+              "speaker": "Bäckerin",
+              "line": "Hallo! Die Brezeln sind ganz frisch. Was darf es sein?",
+              "gloss": "Hello! The pretzels are completely fresh. What can I get you?"
+            },
+            {
+              "choicePrompt": "Order two pretzels and ask the price:",
+              "options": [
+                {
+                  "text": "Zwei Brezeln, bitte. Was kostet das zusammen?",
+                  "isCorrect": true,
+                  "feedback": "Crisp, natural German bakery phrasing!"
+                },
+                {
+                  "text": "Zwei Brezel bitte. Wie viel kosten es?",
+                  "isCorrect": false,
+                  "feedback": "Plural is 'zwei Brezeln', and 'es' takes singular 'kostet'."
+                }
+              ]
+            },
+            {
+              "speaker": "Bäckerin",
+              "line": "Das macht zwei Euro vierzig. Guten Appetit!",
+              "gloss": "That comes to two euros forty. Enjoy your meal!"
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Bäckerei-Check · München",
+          "scenario": "Buy fresh bread and drinks at a bakery, ask the price, and thank the baker.",
+          "openingLine": "Guten Morgen! Was darf es heute in unserer Bäckerei sein?",
+          "objectives": [
+            { "label": "Order bread or pastries", "keywords": ["brot", "brötchen", "brezel", "brezeln", "croissant", "kuchen"] },
+            { "label": "Ask the price", "keywords": ["kostet", "macht", "wie viel", "preis"] },
+            { "label": "Thank and say goodbye", "keywords": ["danke", "tschüss", "schönen tag", "wiedersehen"] }
+          ],
+          "tacticChips": ["Ich möchte zwei Brezeln.", "Was kostet das?", "Danke, schönen Tag noch!"],
+          "replies": [
+            "Gern! Sonst noch etwas dazu?",
+            "Das macht drei Euro zwanzig, bitte.",
+            "Vielen Dank und einen schönen Tag noch!"
+          ]
+        }
+      }
+    },
+    "de-a1-t5": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Ich stehe jeden Morgen um sieben Uhr auf.",
+          "translation": "I get up every morning at seven o'clock.",
+          "answers": ["stehe", "auf"],
+          "distractors": ["steht", "an", "ein"]
+        },
+        "builder": {
+          "targetSentence": "Am Samstag kaufe ich auf dem Markt ein.",
+          "englishTranslation": "On Saturday I shop at the market.",
+          "grammarTip": "Separable verb 'einkaufen': 'kaufe' stays in Position 2, 'ein' goes to the very end.",
+          "distractors": ["einkaufe", "auf"]
+        },
+        "trap": {
+          "naturalSentence": "Ich rufe meine Freundin am Abend an.",
+          "trapSentence": "Ich anrufe meine Freundin am Abend.",
+          "explanation": "'anrufen' splits in main clauses: 'rufe' in Position 2, prefix 'an' at the end."
+        },
+        "vocabPairs": [
+          { "target": "aufstehen", "english": "to get up" },
+          { "target": "einkaufen", "english": "to go shopping" },
+          { "target": "anrufen", "english": "to call (on the phone)" },
+          { "target": "spazieren gehen", "english": "to go for a walk" },
+          { "target": "der Alltag", "english": "daily routine" }
+        ],
+        "story": {
+          "title": "Pläne für das Wochenende",
+          "locationTag": "Berlin · Park",
+          "steps": [
+            {
+              "speaker": "Hannah",
+              "line": "Wann stehst du am Samstag normalerweise auf?",
+              "gloss": "When do you normally get up on Saturday?"
+            },
+            {
+              "choicePrompt": "Answer using the separable verb 'aufstehen' correctly:",
+              "options": [
+                {
+                  "text": "Am Samstag stehe ich erst um neun Uhr auf.",
+                  "isCorrect": true,
+                  "feedback": "Perfect V2 + separable prefix 'auf' at the very end!"
+                },
+                {
+                  "text": "Am Samstag ich aufstehe um neun Uhr.",
+                  "isCorrect": false,
+                  "feedback": "Keep 'stehe' in Position 2 and send 'auf' to the end."
+                }
+              ]
+            },
+            {
+              "speaker": "Hannah",
+              "line": "Herrlich! Danach können wir zusammen im Park spazieren gehen.",
+              "gloss": "Wonderful! Afterwards we can go for a walk in the park together."
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Tagesablauf · Hannah",
+          "scenario": "Describe your daily routine to Hannah using separable verbs and hobbies.",
+          "openingLine": "Hallo! Wie sieht dein normaler Tag in der Woche aus?",
+          "objectives": [
+            { "label": "Say when you wake up (aufstehen)", "keywords": ["stehe", "auf", "uhr", "morgen"] },
+            { "label": "Mention a daily activity or hobby", "keywords": ["arbeite", "lerne", "kaufe", "koche", "sport", "lese", "musik"] },
+            { "label": "Ask about Hannah's routine", "keywords": ["und du", "wann", "was machst", "dein"] }
+          ],
+          "tacticChips": ["Ich stehe um sieben Uhr auf.", "Am Abend lerne ich Deutsch.", "Und was machst du gern?"],
+          "replies": [
+            "Früh aufstehen ist super! Und was machst du nachmittags oder abends?",
+            "Das klingt nach einer tollen Routine! Willst du meinen Tag hören?",
+            "Ich jogge morgens gern und koche abends mit Freunden!"
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Abends sehe ich gern einen deutschen Film fern.",
+          "translation": "In the evening I like watching a German movie on TV.",
+          "answers": ["sehe", "fern"],
+          "distractors": ["sieht", "auf", "mit"]
+        },
+        "builder": {
+          "targetSentence": "Kommst du heute Abend ins Kino mit?",
+          "englishTranslation": "Are you coming along to the cinema tonight?",
+          "grammarTip": "With 'mitkommen', 'Kommst' starts the question and 'mit' closes the sentence.",
+          "distractors": ["mitkommst", "an"]
+        },
+        "trap": {
+          "naturalSentence": "Der Film fängt um acht Uhr an.",
+          "trapSentence": "Der Film anfängt um acht Uhr.",
+          "explanation": "'anfangen' is separable: 'fängt' in Position 2, 'an' at the end."
+        },
+        "vocabPairs": [
+          { "target": "fernsehen", "english": "to watch TV" },
+          { "target": "mitkommen", "english": "to come along" },
+          { "target": "anfangen", "english": "to begin / start" },
+          { "target": "das Kino", "english": "cinema" },
+          { "target": "die Freizeit", "english": "free time" }
+        ],
+        "story": {
+          "title": "Kinoabend in Berlin",
+          "locationTag": "Berlin · Kino",
+          "steps": [
+            {
+              "speaker": "Lukas",
+              "line": "Hey! Der neue Film fängt um zwanzig Uhr an. Kommst du mit?",
+              "gloss": "Hey! The new movie starts at 8 PM. Are you coming along?"
+            },
+            {
+              "choicePrompt": "Accept enthusiastically using 'mitkommen':",
+              "options": [
+                {
+                  "text": "Ja gern, ich komme auf jeden Fall mit!",
+                  "isCorrect": true,
+                  "feedback": "Spot on! 'komme ... mit' splits cleanly."
+                },
+                {
+                  "text": "Ja gern, ich mitkomme auf jeden Fall!",
+                  "isCorrect": false,
+                  "feedback": "Split 'mitkommen': put 'komme' in Position 2 and 'mit' at the end."
+                }
+              ]
+            },
+            {
+              "speaker": "Lukas",
+              "line": "Klasse! Ich kaufe schon mal die Tickets ein.",
+              "gloss": "Awesome! I'll go ahead and buy the tickets."
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Freizeit-Plan · Lukas",
+          "scenario": "Plan an evening outing with Lukas: accept or suggest an activity, check when it starts, and confirm.",
+          "openingLine": "Hey! Hast du heute Abend nach der Arbeit schon etwas vor?",
+          "objectives": [
+            { "label": "Mention a free-time activity", "keywords": ["kino", "park", "kaffee", "essen", "sport", "musik", "komme mit"] },
+            { "label": "Use a separable verb or time", "keywords": ["fängt", "an", "komme", "mit", "uhr", "um"] },
+            { "label": "Confirm the meetup", "keywords": ["super", "gern", "bis", "perfekt", "klappt"] }
+          ],
+          "tacticChips": ["Ich habe Zeit!", "Wann fängt es an?", "Super, ich komme gern mit!"],
+          "replies": [
+            "Super Idee! Sollen wir um sieben Uhr anfangen?",
+            "Perfekt, das klappt wunderbar!",
+            "Ich freue mich — bis heute Abend!"
+          ]
+        }
+      }
+    },
+    "de-a1-t6": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Die Wohnung hat zwei Zimmer und einen Balkon.",
+          "translation": "The apartment has two rooms and a balcony.",
+          "answers": ["Wohnung", "Balkon"],
+          "distractors": ["Tisch", "Küche", "Stuhl"]
+        },
+        "builder": {
+          "targetSentence": "Die Küche ist hell und sehr modern.",
+          "englishTranslation": "The kitchen is bright and very modern.",
+          "grammarTip": "Nouns ending in -e like 'die Küche' and 'die Lampe' are almost always feminine.",
+          "distractors": ["Der", "sind"]
+        },
+        "trap": {
+          "naturalSentence": "Im Wohnzimmer steht ein großes Sofa.",
+          "trapSentence": "Im Wohnzimmer steht eine großes Sofa.",
+          "explanation": "'das Sofa' is neuter -> 'ein großes Sofa' (not 'eine')."
+        },
+        "vocabPairs": [
+          { "target": "die Wohnung", "english": "apartment" },
+          { "target": "die Küche", "english": "kitchen" },
+          { "target": "das Wohnzimmer", "english": "living room" },
+          { "target": "der Balkon", "english": "balcony" },
+          { "target": "die Miete", "english": "rent" }
+        ],
+        "story": {
+          "title": "Wohnungsbesichtigung",
+          "locationTag": "München · Schwabing",
+          "steps": [
+            {
+              "speaker": "Frau Weber",
+              "line": "Willkommen! Hier ist das Wohnzimmer. Es ist sehr hell, oder?",
+              "gloss": "Welcome! Here is the living room. It is very bright, isn't it?"
+            },
+            {
+              "choicePrompt": "Compliment the room and ask about the kitchen:",
+              "options": [
+                {
+                  "text": "Ja, sehr schön! Wo ist die Küche?",
+                  "isCorrect": true,
+                  "feedback": "Clean A1 question with the right article 'die Küche'."
+                },
+                {
+                  "text": "Ja, schön! Wo ist der Küche?",
+                  "isCorrect": false,
+                  "feedback": "'Küche' is feminine: use 'die Küche'."
+                }
+              ]
+            },
+            {
+              "speaker": "Frau Weber",
+              "line": "Gleich links! Sie hat einen neuen Herd und viel Platz.",
+              "gloss": "Right on the left! It has a new stove and lots of space."
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Wohnungssuche · Frau Weber",
+          "scenario": "Tour an apartment with Frau Weber: ask about rooms, mention a piece of furniture or balcony, and ask the rent.",
+          "openingLine": "Guten Tag! Schauen Sie sich die Wohnung gern an. Was ist Ihnen wichtig?",
+          "objectives": [
+            { "label": "Mention a room (Küche, Wohnzimmer...)", "keywords": ["küche", "wohnzimmer", "schlafzimmer", "bad", "zimmer"] },
+            { "label": "Ask about balcony or furniture", "keywords": ["balkon", "sofa", "tisch", "bett", "hell", "groß"] },
+            { "label": "Ask about the rent", "keywords": ["miete", "kostet", "euro", "preis"] }
+          ],
+          "tacticChips": ["Die Küche ist sehr hell!", "Hat die Wohnung einen Balkon?", "Wie hoch ist die Miete?"],
+          "replies": [
+            "Ja, die Wohnung hat zwei helle Zimmer und einen Südbalkon.",
+            "Die Miete beträgt neunhundert Euro warm.",
+            "Wunderbar! Ich schicke Ihnen heute noch den Vertrag."
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Der Tisch steht zwischen dem Fenster und dem Sofa.",
+          "translation": "The table stands between the window and the sofa.",
+          "answers": ["Tisch", "Fenster"],
+          "distractors": ["Küche", "Miete", "Balkon"]
+        },
+        "builder": {
+          "targetSentence": "Mein Zimmer ist klein, aber sehr gemütlich.",
+          "englishTranslation": "My room is small, but very cozy.",
+          "grammarTip": "'aber' connects two clauses without changing word order.",
+          "distractors": ["Meine", "und"]
+        },
+        "trap": {
+          "naturalSentence": "Die Wohnung gefällt mir sehr gut.",
+          "trapSentence": "Die Wohnung gefällt ich sehr gut.",
+          "explanation": "'gefallen' always takes the dative pronoun: 'gefällt mir'."
+        },
+        "vocabPairs": [
+          { "target": "der Tisch", "english": "table" },
+          { "target": "das Sofa", "english": "sofa / couch" },
+          { "target": "das Fenster", "english": "window" },
+          { "target": "gemütlich", "english": "cozy" },
+          { "target": "einrichten", "english": "to furnish" }
+        ],
+        "story": {
+          "title": "Möbel aussuchen",
+          "locationTag": "Hamburg · Möbelhaus",
+          "steps": [
+            {
+              "speaker": "Verkäufer",
+              "line": "Guten Tag! Suchen Sie heute einen Tisch oder ein Sofa?",
+              "gloss": "Good day! Are you looking for a table or a sofa today?"
+            },
+            {
+              "choicePrompt": "Say you need a small table for the kitchen:",
+              "options": [
+                {
+                  "text": "Ich suche einen kleinen Tisch für die Küche.",
+                  "isCorrect": true,
+                  "feedback": "Spot on! Masculine accusative 'einen kleinen Tisch'."
+                },
+                {
+                  "text": "Ich suche ein kleiner Tisch für der Küche.",
+                  "isCorrect": false,
+                  "feedback": "Use accusative 'einen kleinen Tisch' and 'für die Küche'."
+                }
+              ]
+            },
+            {
+              "speaker": "Verkäufer",
+              "line": "Dieses Modell aus Holz passt perfekt in kleine Küchen!",
+              "gloss": "This wooden model fits perfectly into small kitchens!"
+            }
+          ]
+        },
+        "bossQuest": {
+          "title": "Einrichtung · Möbelhaus",
+          "scenario": "Describe your room and pick out furniture with the store advisor.",
+          "openingLine": "Hallo! Welches Zimmer möchten Sie heute einrichten?",
+          "objectives": [
+            { "label": "Name the room you are furnishing", "keywords": ["wohnzimmer", "schlafzimmer", "küche", "zimmer"] },
+            { "label": "Ask for a piece of furniture", "keywords": ["tisch", "stuhl", "sofa", "bett", "lampe", "schrank"] },
+            { "label": "Give your opinion", "keywords": ["gefällt", "schön", "gemütlich", "groß", "klein", "gut"] }
+          ],
+          "tacticChips": ["Ich richte mein Wohnzimmer ein.", "Ich suche ein gemütliches Sofa.", "Das gefällt mir sehr gut!"],
+          "replies": [
+            "Prima! Welches Möbelstück brauchen Sie zuerst?",
+            "Dieses Stück ist sehr beliebt — wie gefällt es Ihnen?",
+            "Ausgezeichnete Wahl! Wir liefern schon am Freitag."
+          ]
+        }
+      }
+    },
+    "en-a1-t1": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Hello, I am Oliver and I live in London.",
+          "translation": "Hello, I am Oliver and I live in London.",
+          "answers": ["am", "live"],
+          "distractors": ["is", "are", "lives"]
+        },
+        "builder": {
+          "targetSentence": "Where are you from and what is your name?",
+          "englishTranslation": "Where are you from and what is your name?",
+          "grammarTip": "Use 'are' with 'you' and 'is' with singular 'your name'.",
+          "distractors": ["am", "does"]
+        },
+        "trap": {
+          "naturalSentence": "Nice to meet you! I am from Vietnam.",
+          "trapSentence": "Nice to meet you! I are from Vietnam.",
+          "explanation": "Always pair 'I' with 'am' ('I am from...')."
+        },
+        "story": {
+          "title": "Coffee Shop Welcome",
+          "locationTag": "London · Soho Café",
+          "steps": [
+            {
+              "speaker": "Oliver",
+              "line": "Hi there! I'm Oliver. Are you new in London?",
+              "gloss": "Warm everyday English greeting."
+            },
+            {
+              "choicePrompt": "Introduce yourself naturally:",
+              "options": [
+                {
+                  "text": "Hi Oliver! Yes, I am new here. Nice to meet you!",
+                  "isCorrect": true,
+                  "feedback": "Friendly, natural A1 English!"
+                },
+                {
+                  "text": "Hello Oliver! Yes, I is new here.",
+                  "isCorrect": false,
+                  "feedback": "Always use 'I am' (not 'I is')."
+                }
+              ]
+            },
+            {
+              "speaker": "Oliver",
+              "line": "Welcome to the city! Let me know if you want café tips.",
+              "gloss": "Friendly closing offer."
+            }
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "She is a designer and works near the station.",
+          "translation": "She is a designer and works near the station.",
+          "answers": ["is", "works"],
+          "distractors": ["am", "work", "are"]
+        },
+        "builder": {
+          "targetSentence": "How are you doing this morning?",
+          "englishTranslation": "How are you doing this morning?",
+          "grammarTip": "Invert 'are' before 'you' in questions.",
+          "distractors": ["is", "do"]
+        },
+        "trap": {
+          "naturalSentence": "He lives in Seattle with his brother.",
+          "trapSentence": "He live in Seattle with his brother.",
+          "explanation": "Third-person singular ('he/she/it') adds -s in present simple: 'he lives'."
+        }
+      }
+    },
+    "en-a1-t2": {
+      "step2": {
+        "cloze": {
+          "spokenText": "I usually drink coffee before work at eight.",
+          "translation": "I usually drink coffee before work at eight.",
+          "answers": ["drink", "eight"],
+          "distractors": ["drinks", "Monday", "eats"]
+        },
+        "builder": {
+          "targetSentence": "We meet every Tuesday at ten o'clock.",
+          "englishTranslation": "We meet every Tuesday at ten o'clock.",
+          "grammarTip": "Use 'at' for clock times (at ten o'clock).",
+          "distractors": ["on", "meets"]
+        },
+        "trap": {
+          "naturalSentence": "The class starts at nine o'clock.",
+          "trapSentence": "The class start at nine o'clock.",
+          "explanation": "Singular subjects ('the class') take -s: 'starts'."
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Do you have free time on Friday afternoon?",
+          "translation": "Do you have free time on Friday afternoon?",
+          "answers": ["have", "Friday"],
+          "distractors": ["has", "at", "having"]
+        },
+        "builder": {
+          "targetSentence": "What time does the next train leave?",
+          "englishTranslation": "What time does the next train leave?",
+          "grammarTip": "Use 'does' + base verb ('leave') for singular third-person questions.",
+          "distractors": ["do", "leaves"]
+        },
+        "trap": {
+          "naturalSentence": "I am free on Monday morning.",
+          "trapSentence": "I am free in Monday morning.",
+          "explanation": "Days of the week always take 'on' (on Monday)."
+        }
+      }
+    },
+    "fr-a1-t1": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Bonjour ! Je m'appelle Camille et j'habite à Lyon.",
+          "translation": "Hello! My name is Camille and I live in Lyon.",
+          "answers": ["m'appelle", "habite"],
+          "distractors": ["t'appelles", "suis", "habites"]
+        },
+        "builder": {
+          "targetSentence": "Comment vous appelez-vous et d'où venez-vous ?",
+          "englishTranslation": "What is your name and where are you from?",
+          "grammarTip": "Use formal 'vous' with '-ez' verb endings: appelez-vous, venez-vous.",
+          "distractors": ["t'appelles", "viens"]
+        },
+        "trap": {
+          "naturalSentence": "Enchanté de vous rencontrer !",
+          "trapSentence": "Enchanté de tu rencontrer !",
+          "explanation": "Use object pronoun 'vous' (formal) or 'te' (informal), never subject 'tu'."
+        },
+        "story": {
+          "title": "Premier Jour à Lyon",
+          "locationTag": "Lyon · École de Français",
+          "steps": [
+            {
+              "speaker": "Camille",
+              "line": "Bonjour ! Je m'appelle Camille. Comment vous appelez-vous ?",
+              "gloss": "Hello! My name is Camille. What is your name?"
+            },
+            {
+              "choicePrompt": "Introduce yourself politely in French:",
+              "options": [
+                {
+                  "text": "Bonjour Camille ! Je m'appelle Alex, enchanté.",
+                  "isCorrect": true,
+                  "feedback": "Natural, polite A1 French introduction!"
+                },
+                {
+                  "text": "Salut ! Je suis appelle Alex.",
+                  "isCorrect": false,
+                  "feedback": "Use reflexive 'Je m'appelle', not 'Je suis appelle'."
+                }
+              ]
+            },
+            {
+              "speaker": "Camille",
+              "line": "Enchantée, Alex ! Bienvenue dans notre cours à Lyon.",
+              "gloss": "Pleased to meet you, Alex! Welcome to our class in Lyon."
+            }
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Salut ! Ça va très bien aujourd'hui, merci.",
+          "translation": "Hi! I'm doing very well today, thank you.",
+          "answers": ["va", "merci"],
+          "distractors": ["vais", "bonjour", "suis"]
+        },
+        "builder": {
+          "targetSentence": "Je viens du Vietnam et j'étudie à Paris.",
+          "englishTranslation": "I come from Vietnam and I study in Paris.",
+          "grammarTip": "Use 'à' before cities ('à Paris') and 'du' before masculine countries ('du Vietnam').",
+          "distractors": ["en", "viens-tu"]
+        },
+        "trap": {
+          "naturalSentence": "J'habite à Paris depuis deux mois.",
+          "trapSentence": "Je habite en Paris depuis deux mois.",
+          "explanation": "Elide 'je' -> 'j'habite' before a silent h, and use 'à' before cities."
+        }
+      }
+    },
+    "fr-a1-t2": {
+      "step2": {
+        "cloze": {
+          "spokenText": "Je voudrais un café et un croissant, s'il vous plaît.",
+          "translation": "I would like a coffee and a croissant, please.",
+          "answers": ["voudrais", "croissant"],
+          "distractors": ["veux", "une", "eau"]
+        },
+        "builder": {
+          "targetSentence": "Combien coûte ce pain au chocolat ?",
+          "englishTranslation": "How much does this chocolate croissant cost?",
+          "grammarTip": "'Combien coûte...' is the polite everyday way to ask a price.",
+          "distractors": ["coûtent", "cette"]
+        },
+        "trap": {
+          "naturalSentence": "L'addition, s'il vous plaît.",
+          "trapSentence": "La addition, s'il vous plaît.",
+          "explanation": "Before a vowel, 'la' elides to 'l'': 'L'addition'."
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "Nous prenons deux thés verts et une carafe d'eau.",
+          "translation": "We'll have two green teas and a carafe of water.",
+          "answers": ["prenons", "eau"],
+          "distractors": ["prends", "un", "café"]
+        },
+        "builder": {
+          "targetSentence": "C'est délicieux, merci beaucoup !",
+          "englishTranslation": "It is delicious, thank you very much!",
+          "grammarTip": "Use 'C'est + masculine adjective' for general exclamations.",
+          "distractors": ["Il", "très"]
+        },
+        "trap": {
+          "naturalSentence": "Je prends un jus d'orange.",
+          "trapSentence": "Je prendre un jus d'orange.",
+          "explanation": "Conjugate 'prendre' for 'je': 'je prends'."
+        }
+      }
+    },
+    "ja-a1-t1": {
+      "step2": {
+        "cloze": {
+          "spokenText": "はじめまして、佐藤です。東京から来ました。",
+          "translation": "Nice to meet you, I am Sato. I came from Tokyo.",
+          "answers": ["佐藤", "東京"],
+          "distractors": ["京都", "学生", "先生"]
+        },
+        "builder": {
+          "targetSentence": "私は 会社の 社員 です。",
+          "englishTranslation": "I am a company employee.",
+          "grammarTip": "Topic marker は introduces the subject, and の links two nouns.",
+          "distractors": ["を", "ました"]
+        },
+        "trap": {
+          "naturalSentence": "はじめまして、よろしくお願いします。",
+          "trapSentence": "はじめまして、さようならお願いします。",
+          "explanation": "Use 'よろしくお願いします' when introducing yourself politely."
+        },
+        "story": {
+          "title": "東京での初めての出会い",
+          "locationTag": "東京 · カフェ",
+          "steps": [
+            {
+              "speaker": "佐藤健司",
+              "line": "はじめまして、佐藤健司です。お名前は何ですか。",
+              "gloss": "Nice to meet you, I'm Kenji Sato. What is your name?"
+            },
+            {
+              "choicePrompt": "Introduce yourself politely in Japanese:",
+              "options": [
+                {
+                  "text": "はじめまして、アレックスです。よろしくお願いします。",
+                  "isCorrect": true,
+                  "feedback": "Polite, natural A1 self-introduction!"
+                },
+                {
+                  "text": "こんにちは、アレックスが何ですか。",
+                  "isCorrect": false,
+                  "feedback": "'〜が何ですか' asks 'what is Alex?'; use '〜です' to state your name."
+                }
+              ]
+            },
+            {
+              "speaker": "佐藤健司",
+              "line": "アレックスさんですね。どうぞよろしくお願いします！",
+              "gloss": "Alex, right? Very nice to meet you!"
+            }
+          ]
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "お元気ですか。はい、とても元気です。",
+          "translation": "How are you? Yes, I am very well.",
+          "answers": ["元気"],
+          "distractors": ["学生", "名前", "東京"]
+        },
+        "builder": {
+          "targetSentence": "こちらは 私の 友達 の 美咲さん です。",
+          "englishTranslation": "This is my friend Misaki.",
+          "grammarTip": "'こちらは' politely introduces another person.",
+          "distractors": ["を", "へ"]
+        },
+        "trap": {
+          "naturalSentence": "私は日本語の学生です。",
+          "trapSentence": "私を日本語の学生です。",
+          "explanation": "Use topic particle は (not object particle を) for 'I am...'."
+        }
+      }
+    },
+    "ja-a1-t2": {
+      "step2": {
+        "cloze": {
+          "spokenText": "コーヒーを一つお願いします。",
+          "translation": "One coffee, please.",
+          "answers": ["一つ"],
+          "distractors": ["二つ", "今日", "駅"]
+        },
+        "builder": {
+          "targetSentence": "これは いくら です か。",
+          "englishTranslation": "How much is this?",
+          "grammarTip": "Add か at the end of a です sentence to form a polite question.",
+          "distractors": ["を", "ね"]
+        },
+        "trap": {
+          "naturalSentence": "お水をください。",
+          "trapSentence": "お水にください。",
+          "explanation": "Direct objects before ください take the particle を."
+        }
+      },
+      "step3": {
+        "cloze": {
+          "spokenText": "すみません、メニューを見せてください。",
+          "translation": "Excuse me, please show me the menu.",
+          "answers": ["メニュー"],
+          "distractors": ["切符", "時計", "名前"]
+        },
+        "builder": {
+          "targetSentence": "お会計 を お願いします。",
+          "englishTranslation": "The check, please.",
+          "grammarTip": "'お会計をお願いします' is the natural polite way to ask for the bill.",
+          "distractors": ["は", "で"]
+        },
+        "trap": {
+          "naturalSentence": "とてもおいしかったです。",
+          "trapSentence": "とてもおいしいでした。",
+          "explanation": "Past polite form of い-adjectives changes い -> かったです."
+        }
+      }
+    }
+  }
+}
