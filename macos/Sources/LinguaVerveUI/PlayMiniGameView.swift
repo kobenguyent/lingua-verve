@@ -8,6 +8,7 @@ public struct PlayMiniGameView: View {
     @Bindable var store: CurriculumStore
     public let topic: PlayTopicUnit
     public let lesson: PlayLessonNode
+    public let initialSubStep: Int
     public var onEarnedXP: (Int) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -49,6 +50,18 @@ public struct PlayMiniGameView: View {
     @State private var isBuilderBankTargeted: Bool = false
     @State private var targetedClozeSlotIndex: Int? = nil
 
+    // AI Remix & Sub-Lesson Deck state (Issue #3)
+    @State private var activeSubStep: Int = 1
+    @State private var aiRounds: [PlayAIRemixRound] = []
+    @State private var selectedAIRoundIndex: Int? = nil
+    @State private var selectedVibe: PlayRemixVibe = .surprise
+    @State private var isGeneratingRemix: Bool = false
+    @State private var remixError: String? = nil
+    @State private var showAISettingsSheet: Bool = false
+    @State private var sessionProgress: Double = 0.08
+    @State private var sessionReloadNonce: Int = 0
+    @State private var refreshSpinAngle: Double = 0
+
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private let waveformHeights: [CGFloat] = [
         9, 16, 22, 12, 24, 18, 10, 21, 15, 24, 13, 20,
@@ -59,28 +72,49 @@ public struct PlayMiniGameView: View {
         store: CurriculumStore,
         topic: PlayTopicUnit,
         lesson: PlayLessonNode,
+        initialSubStep: Int = 1,
         onEarnedXP: @escaping (Int) -> Void
     ) {
         self.store = store
         self.topic = topic
         self.lesson = lesson
+        self.initialSubStep = min(3, max(1, initialSubStep))
         self.onEarnedXP = onEarnedXP
     }
 
+    private var activeAIRound: PlayAIRemixRound? {
+        guard let idx = selectedAIRoundIndex, aiRounds.indices.contains(idx) else { return nil }
+        return aiRounds[idx]
+    }
+
+    private var activeCloze: AudioClozeExercise {
+        activeAIRound?.cloze ?? topic.cloze
+    }
+
+    private var activeBuilder: SentenceBuilderExercise {
+        activeAIRound?.builder ?? topic.builder
+    }
+
+    private var activeMatchPairs: [MatchBlitzPair] {
+        activeAIRound?.matchPairs ?? topic.matchPairs
+    }
+
+    private var activeMixPack: PlayAIMixWorkoutPack {
+        activeAIRound?.mixPack ?? AIPlayContentService.buildOfflineMixPack(for: topic)
+    }
+
+    private var activeSessionDeck: PlayLessonSessionDeck {
+        PlayLessonSessionBuilder.buildDeck(
+            topic: topic,
+            kind: lesson.kind,
+            subStep: activeSubStep,
+            aiRound: activeAIRound,
+            variantOffset: sessionReloadNonce
+        )
+    }
+
     private var lessonProgress: Double {
-        switch lesson.kind {
-        case .audioCloze:
-            if clozeSolved == true { return 1.0 }
-            let filled = clozeSlots.compactMap { $0 }.count
-            return max(0.08, Double(filled) / Double(max(1, clozeSlots.count)) * 0.82)
-        case .sentenceBuilder:
-            if builderCheckedCorrect == true { return 1.0 }
-            return max(0.08, min(0.82, Double(builderSelected.count) / Double(max(1, topic.builder.targetTokens.count)) * 0.82))
-        case .vocabBlitz:
-            return max(0.08, Double(matchedPairIds.count) / Double(max(1, topic.matchPairs.count)))
-        default:
-            return 0.08
-        }
+        sessionProgress
     }
 
     private var lessonBaseXP: Int {
@@ -103,8 +137,8 @@ public struct PlayMiniGameView: View {
 
     private var currentAudioText: String {
         switch lesson.kind {
-        case .audioCloze: return topic.cloze.spokenGerman
-        case .sentenceBuilder: return topic.builder.spokenGerman
+        case .audioCloze: return activeCloze.spokenGerman
+        case .sentenceBuilder: return activeBuilder.spokenGerman
         default: return ""
         }
     }
@@ -140,16 +174,23 @@ public struct PlayMiniGameView: View {
                     }
                 }
 
-                // Full-Width Hairline Bottom Footer
-                minimalBottomFooter
+                // Session footer is managed inline by PlayLessonSessionView
             }
         }
         .onAppear {
             setupGame()
+            selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: initialSubStep)
+            activeSubStep = initialSubStep
+            syncRoundSelectionForSubStep(initialSubStep, autoGenerateIfNeeded: initialSubStep >= 2)
+            store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind, subStep: initialSubStep >= 2 ? 3 : 2)
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                 activeSlotPulse = true
             }
+        }
+        .sheet(isPresented: $showAISettingsSheet) {
+            AIProviderSheetView(store: store)
+                .applyAppFontScale(store)
         }
         .onChange(of: isSpeakingActiveAudio) { _, speaking in
             guard !reduceMotion else { return }
@@ -173,7 +214,7 @@ public struct PlayMiniGameView: View {
             store.recordLearningInteraction()
             return handleKeyboardShortcut(press)
         }
-        .trackLearningSession(store: store, activity: .playPath, languageId: "german", cefrLevel: topic.level)
+        .trackLearningSession(store: store, activity: .playPath, languageId: topic.languageId, cefrLevel: topic.level)
         .playAdaptiveLessonSheetFrame()
     }
 
@@ -321,16 +362,32 @@ public struct PlayMiniGameView: View {
         let isDark = colorScheme == .dark
 
         return VStack(spacing: 0) {
-            switch lesson.kind {
-            case .audioCloze:
-                audioClozeMonolithContent
-            case .sentenceBuilder:
-                sentenceBuilderMonolithContent
-            case .vocabBlitz:
-                vocabBlitzMonolithContent
-            default:
-                sentenceBuilderMonolithContent
-            }
+            aiRemixDeckBar
+            Divider().opacity(isDark ? 0.16 : 0.10)
+            PlayLessonSessionView(
+                store: store,
+                topic: topic,
+                lesson: lesson,
+                deck: activeSessionDeck,
+                accentColor: stageAccentColor,
+                onProgressChanged: { progress in
+                    sessionProgress = progress
+                },
+                onSessionCompleted: { gained in
+                    earnedXP = gained
+                    onEarnedXP(gained)
+                },
+                onAdvanceSubStep: { nextStep in
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        activeSubStep = nextStep
+                        sessionProgress = 0.08
+                        syncRoundSelectionForSubStep(nextStep, autoGenerateIfNeeded: nextStep >= 2)
+                    }
+                },
+                onClose: {
+                    dismiss()
+                }
+            )
         }
         .background(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -416,7 +473,7 @@ public struct PlayMiniGameView: View {
         return HStack(spacing: 14) {
             // Glowing Play Orb
             Button {
-                NativeAudioEngine.shared.speak(text, languageId: "german", slow: isSlowPlayback)
+                NativeAudioEngine.shared.speak(text, languageId: topic.languageId, slow: isSlowPlayback)
             } label: {
                 ZStack {
                     Circle()
@@ -478,7 +535,7 @@ public struct PlayMiniGameView: View {
             .frame(height: 26)
             .contentShape(Rectangle())
             .onTapGesture {
-                NativeAudioEngine.shared.speak(text, languageId: "german", slow: isSlowPlayback)
+                NativeAudioEngine.shared.speak(text, languageId: topic.languageId, slow: isSlowPlayback)
             }
 
             // 1.0× / 0.75× Speed Pill
@@ -486,7 +543,7 @@ public struct PlayMiniGameView: View {
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
                     isSlowPlayback.toggle()
                 }
-                NativeAudioEngine.shared.speak(text, languageId: "german", slow: isSlowPlayback)
+                NativeAudioEngine.shared.speak(text, languageId: topic.languageId, slow: isSlowPlayback)
             } label: {
                 Text(isSlowPlayback ? "0.75×" : "1.0×")
                     .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
@@ -529,7 +586,7 @@ public struct PlayMiniGameView: View {
     // MARK: - 1. Audio Cloze Monolith Content
 
     private var audioClozeMonolithContent: some View {
-        let cloze = topic.cloze
+        let cloze = activeCloze
         let sky = PlayPalette.readableSky(for: colorScheme)
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
         let rose = PlayPalette.readableRose(for: colorScheme)
@@ -623,7 +680,7 @@ public struct PlayMiniGameView: View {
                                       cloze.options.contains(dropped),
                                       slotIdx < clozeSlots.count else { return false }
                                 PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                                NativeAudioEngine.shared.speak(dropped, languageId: "german", slow: false)
+                                NativeAudioEngine.shared.speak(dropped, languageId: topic.languageId, slow: false)
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                                     if let existingIdx = clozeSlots.firstIndex(of: dropped) {
                                         let previous = clozeSlots[slotIdx]
@@ -665,7 +722,7 @@ public struct PlayMiniGameView: View {
                             guard !used, clozeSolved != true,
                                   let emptyIdx = clozeSlots.firstIndex(where: { $0 == nil }) else { return }
                             PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                            NativeAudioEngine.shared.speak(option, languageId: "german", slow: false)
+                            NativeAudioEngine.shared.speak(option, languageId: topic.languageId, slow: false)
                             withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
                                 clozeSlots[emptyIdx] = option
                                 clozeSolved = nil
@@ -688,7 +745,7 @@ public struct PlayMiniGameView: View {
     // MARK: - 2. Sentence Builder Monolith Content
 
     private var sentenceBuilderMonolithContent: some View {
-        let exercise = topic.builder
+        let exercise = activeBuilder
         let lilac = PlayPalette.readableFocusLilac(for: colorScheme)
         let isDark = colorScheme == .dark
 
@@ -727,7 +784,7 @@ public struct PlayMiniGameView: View {
                             let isPeeking = peekedWordIndex == idx
 
                             Button {
-                                NativeAudioEngine.shared.speak(clean, languageId: "german", slow: false)
+                                NativeAudioEngine.shared.speak(clean, languageId: topic.languageId, slow: false)
                                 withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
                                     peekedWordIndex = (peekedWordIndex == idx) ? nil : idx
                                 }
@@ -881,7 +938,7 @@ public struct PlayMiniGameView: View {
                         Button {
                             guard !isUsed, builderCheckedCorrect != true else { return }
                             PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                            NativeAudioEngine.shared.speak(tile.text, languageId: "german", slow: false)
+                            NativeAudioEngine.shared.speak(tile.text, languageId: topic.languageId, slow: false)
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                                 builderSelected.append(tile)
                                 builderCheckedCorrect = nil
@@ -945,7 +1002,7 @@ public struct PlayMiniGameView: View {
                             .overlay(Capsule().strokeBorder((secondsRemaining <= 10 ? rose : amber).opacity(0.35), lineWidth: 1))
                     )
 
-                    Text("\(matchedPairIds.count) / \(topic.matchPairs.count) MATCHED")
+                    Text("\(matchedPairIds.count) / \(activeMatchPairs.count) MATCHED")
                         .scaledFont(size: 12.5, weight: .bold, design: .monospaced)
                         .monospacedDigit()
                         .foregroundStyle(emerald)
@@ -977,7 +1034,7 @@ public struct PlayMiniGameView: View {
                         let selected = selectedLeftId == pair.id
                         Button {
                             guard !matched, secondsRemaining > 0 else { return }
-                            NativeAudioEngine.shared.speak(pair.german, languageId: "german", slow: false)
+                            NativeAudioEngine.shared.speak(pair.german, languageId: topic.languageId, slow: false)
                             withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                 selectedLeftId = pair.id
                             }
@@ -1202,7 +1259,7 @@ public struct PlayMiniGameView: View {
             Button {
                 PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                    clozeSlots = Array(repeating: nil, count: max(1, topic.cloze.answers.count))
+                    clozeSlots = Array(repeating: nil, count: max(1, activeCloze.answers.count))
                     clozeSolved = nil
                 }
             } label: {
@@ -1229,8 +1286,8 @@ public struct PlayMiniGameView: View {
         case .sentenceBuilder:
             Button {
                 let nextIdx = builderSelected.count
-                guard nextIdx < topic.builder.targetTokens.count else { return }
-                let needed = topic.builder.targetTokens[nextIdx]
+                guard nextIdx < activeBuilder.targetTokens.count else { return }
+                let needed = activeBuilder.targetTokens[nextIdx]
                 if let tile = builderPool.first(where: { $0.text == needed && !builderSelected.contains($0) }) {
                     PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
@@ -1257,7 +1314,7 @@ public struct PlayMiniGameView: View {
             .silkyTactile(pressedScale: 0.96)
 
         default:
-            Text("\(topic.matchPairs.count - matchedPairIds.count) pairs left")
+            Text("\(activeMatchPairs.count - matchedPairIds.count) pairs left")
                 .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
                 .foregroundStyle(.secondary)
         }
@@ -1330,7 +1387,7 @@ public struct PlayMiniGameView: View {
 
     private func handleKeyboardShortcut(_ press: KeyPress) -> KeyPress.Result {
         if press.key == .space, !currentAudioText.isEmpty {
-            NativeAudioEngine.shared.speak(currentAudioText, languageId: "german", slow: isSlowPlayback)
+            NativeAudioEngine.shared.speak(currentAudioText, languageId: topic.languageId, slow: isSlowPlayback)
             return .handled
         }
         if press.key == .return {
@@ -1375,12 +1432,12 @@ public struct PlayMiniGameView: View {
             let idx = digit - 1
             switch lesson.kind {
             case .audioCloze where clozeSolved != true:
-                let options = topic.cloze.options
+                let options = activeCloze.options
                 guard idx < options.count else { return .ignored }
                 let option = options[idx]
                 guard !clozeSlots.contains(option), let emptyIdx = clozeSlots.firstIndex(where: { $0 == nil }) else { return .ignored }
                 PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                NativeAudioEngine.shared.speak(option, languageId: "german", slow: false)
+                NativeAudioEngine.shared.speak(option, languageId: topic.languageId, slow: false)
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                     clozeSlots[emptyIdx] = option
                     clozeSolved = nil
@@ -1391,7 +1448,7 @@ public struct PlayMiniGameView: View {
                 let tile = builderPool[idx]
                 guard !builderSelected.contains(tile) else { return .ignored }
                 PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                NativeAudioEngine.shared.speak(tile.text, languageId: "german", slow: false)
+                NativeAudioEngine.shared.speak(tile.text, languageId: topic.languageId, slow: false)
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                     builderSelected.append(tile)
                     builderCheckedCorrect = nil
@@ -1455,7 +1512,7 @@ public struct PlayMiniGameView: View {
 
         if let poolTile = builderPool.first(where: { $0.id == draggedId }) {
             PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-            NativeAudioEngine.shared.speak(poolTile.text, languageId: "german", slow: false)
+            NativeAudioEngine.shared.speak(poolTile.text, languageId: topic.languageId, slow: false)
             withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
                 if let beforeTileId,
                    let targetIdx = builderSelected.firstIndex(where: { $0.id == beforeTileId }) {
@@ -1473,19 +1530,20 @@ public struct PlayMiniGameView: View {
     // MARK: - Evaluation & Setup
 
     private func checkClozeAnswer() {
-        let ok = zip(clozeSlots, topic.cloze.answers).allSatisfy { $0.0 == $0.1 }
+        let ok = zip(clozeSlots, activeCloze.answers).allSatisfy { $0.0 == $0.1 }
         withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
             clozeSolved = ok
         }
         if ok {
             combo = min(4, combo + 1)
             PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
-            let spoken = topic.cloze.spokenGerman
+            let spoken = activeCloze.spokenGerman
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 280_000_000)
-                NativeAudioEngine.shared.speak(spoken, languageId: "german", slow: false)
+                NativeAudioEngine.shared.speak(spoken, languageId: topic.languageId, slow: false)
             }
-            let gained = store.completePlayLesson(lessonId: lesson.id, kind: .audioCloze, baseXP: 20, comboMultiplier: 1)
+            let base = activeSubStep == 1 ? 20 : (activeSubStep == 2 ? 25 : 40)
+            let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .audioCloze, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
             store.recordLearningSessionOutcome(accuracyPercent: combo > 1 ? 100 : 85, xpEarned: gained)
             earnedXP = gained
             onEarnedXP(gained)
@@ -1498,7 +1556,7 @@ public struct PlayMiniGameView: View {
 
     private func checkBuilderAnswer() {
         let attempt = builderSelected.map(\.text).joined(separator: " ")
-        let expected = topic.builder.targetTokens.joined(separator: " ")
+        let expected = activeBuilder.targetTokens.joined(separator: " ")
         let ok = attempt == expected
         withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
             builderCheckedCorrect = ok
@@ -1506,12 +1564,13 @@ public struct PlayMiniGameView: View {
         if ok {
             combo = min(4, combo + 1)
             PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
-            let spoken = topic.builder.spokenGerman
+            let spoken = activeBuilder.spokenGerman
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 280_000_000)
-                NativeAudioEngine.shared.speak(spoken, languageId: "german", slow: false)
+                NativeAudioEngine.shared.speak(spoken, languageId: topic.languageId, slow: false)
             }
-            let gained = store.completePlayLesson(lessonId: lesson.id, kind: .sentenceBuilder, baseXP: 20, comboMultiplier: combo)
+            let base = activeSubStep == 1 ? 20 : (activeSubStep == 2 ? 25 : 40)
+            let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .sentenceBuilder, subStep: activeSubStep, baseXP: base, comboMultiplier: combo)
             store.recordLearningSessionOutcome(accuracyPercent: combo > 1 ? 100 : 85, xpEarned: gained)
             earnedXP = gained
             onEarnedXP(gained)
@@ -1531,10 +1590,11 @@ public struct PlayMiniGameView: View {
                 selectedRightId = nil
                 combo = min(4, combo + 1)
             }
-            if matchedPairIds.count == topic.matchPairs.count {
+            if matchedPairIds.count == activeMatchPairs.count {
                 blitzFinished = true
                 PlaySoundFXEngine.shared.play(.celebrate, enabled: store.playProfile.soundEffectsEnabled)
-                let gained = store.completePlayLesson(lessonId: lesson.id, kind: .vocabBlitz, baseXP: 25, comboMultiplier: 1)
+                let base = activeSubStep == 1 ? 25 : (activeSubStep == 2 ? 25 : 40)
+                let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .vocabBlitz, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
                 store.recordLearningSessionOutcome(accuracyPercent: 100, xpEarned: gained)
                 earnedXP = gained
                 onEarnedXP(gained)
@@ -1550,22 +1610,224 @@ public struct PlayMiniGameView: View {
     }
 
     private func setupGame() {
-        let b = topic.builder
+        let b = activeBuilder
         builderPool = (b.targetTokens + b.distractors).enumerated().map { WordTile(id: "\($0.offset)-\($0.element)", text: $0.element) }.shuffled()
         builderSelected = []
         builderCheckedCorrect = nil
         peekedWordIndex = nil
 
-        leftPairs = topic.matchPairs.shuffled()
-        rightPairs = topic.matchPairs.shuffled()
+        leftPairs = activeMatchPairs.shuffled()
+        rightPairs = activeMatchPairs.shuffled()
         matchedPairIds = []
         selectedLeftId = nil
         selectedRightId = nil
         secondsRemaining = 60
         blitzFinished = false
 
-        clozeSlots = Array(repeating: nil, count: max(1, topic.cloze.answers.count))
+        clozeSlots = Array(repeating: nil, count: max(1, activeCloze.answers.count))
         clozeSolved = nil
         earnedXP = 0
+    }
+
+    // MARK: - Tidy 3-Step Sub-Lesson Bar (1/3 Core -> 2/3 AI Mix -> 3/3 Mastery)
+
+    private var aiRemixDeckBar: some View {
+        let aiReady = store.isPlayAIReady(for: topic.languageId)
+        let isDark = colorScheme == .dark
+        let completedSteps = store.subLessonProgress(for: lesson.id)
+        let steps: [(num: Int, title: String)] = [
+            (1, PlaySubLessonTier.core.shortLabel),
+            (2, PlaySubLessonTier.guidedPractice.shortLabel),
+            (3, PlaySubLessonTier.masteryChallenge.shortLabel)
+        ]
+        let levelVibes = PlayRemixVibe.allowedVibes(for: topic.level)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    ForEach(steps, id: \.num) { item in
+                        let isSelected = activeSubStep == item.num
+                        let isDone = completedSteps >= item.num
+                        Button {
+                            activeSubStep = item.num
+                            syncRoundSelectionForSubStep(item.num, autoGenerateIfNeeded: item.num >= 2)
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isDone && !isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundStyle(PlayPalette.readableEmerald(for: colorScheme))
+                                }
+                                Text(item.title)
+                                    .scaledFont(size: 11.5, weight: isSelected ? .bold : .semibold, design: .rounded)
+                            }
+                            .foregroundStyle(isSelected ? .white : .secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                Capsule().fill(isSelected ? stageAccentColor : Color.clear)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(
+                    Capsule().fill(Color.primary.opacity(isDark ? 0.08 : 0.055))
+                )
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 2) {
+                    Button {
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                            refreshSpinAngle += 360
+                        }
+                        if activeSubStep == 1 {
+                            sessionReloadNonce += 1
+                            sessionProgress = 0.08
+                        } else if aiReady {
+                            generateAIRemixRound()
+                        } else {
+                            sessionReloadNonce += 1
+                            sessionProgress = 0.08
+                        }
+                    } label: {
+                        Group {
+                            if isGeneratingRemix {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .rotationEffect(.degrees(refreshSpinAngle))
+                            }
+                        }
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .frame(width: 28, height: 26)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isGeneratingRemix)
+                    .help("Refresh with a fresh variation")
+
+                    Rectangle()
+                        .fill(Color.primary.opacity(isDark ? 0.14 : 0.10))
+                        .frame(width: 1, height: 14)
+
+                    Menu {
+                        ForEach(levelVibes) { vibe in
+                            Button {
+                                selectedVibe = vibe
+                                if activeSubStep < 2 { activeSubStep = 2 }
+                                if aiReady {
+                                    generateAIRemixRound()
+                                } else {
+                                    showAISettingsSheet = true
+                                }
+                            } label: {
+                                Label(vibe.label, systemImage: selectedVibe == vibe ? "checkmark" : vibe.iconName)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(stageAccentColor)
+                            Text(isGeneratingRemix ? "Loading…" : (aiReady ? "Remix" : "Connect AI"))
+                                .scaledFont(size: 11.5, weight: .semibold, design: .rounded)
+                                .foregroundStyle(.primary.opacity(0.88))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .disabled(isGeneratingRemix)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule()
+                        .fill(Color.primary.opacity(isDark ? 0.08 : 0.055))
+                        .overlay(
+                            Capsule().strokeBorder(Color.primary.opacity(isDark ? 0.12 : 0.08), lineWidth: 1)
+                        )
+                )
+            }
+
+            if let err = remixError {
+                Text(err)
+                    .scaledFont(size: 12, weight: .medium, design: .rounded)
+                    .foregroundStyle(PlayPalette.readableRose(for: colorScheme))
+            }
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 12)
+    }
+
+    private func syncRoundSelectionForSubStep(_ step: Int, autoGenerateIfNeeded: Bool) {
+        remixError = nil
+        if step <= 1 {
+            aiRounds = []
+            selectedAIRoundIndex = nil
+            setupGame()
+            return
+        }
+        let targetStep = min(3, max(2, step))
+        aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: targetStep)
+        if !aiRounds.isEmpty {
+            selectedAIRoundIndex = aiRounds.count - 1
+            setupGame()
+        } else if autoGenerateIfNeeded && store.isPlayAIReady(for: topic.languageId) {
+            selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: targetStep)
+            generateAIRemixRound()
+        } else {
+            selectedAIRoundIndex = nil
+            setupGame()
+        }
+    }
+
+    private func generateAIRemixRound() {
+        let targetStep = min(3, max(2, activeSubStep))
+        sessionReloadNonce += 1
+        isGeneratingRemix = true
+        remixError = nil
+        let allExisting = store.aiRemixRounds(for: topic.id, kind: lesson.kind)
+        var avoid: [String] = []
+        switch lesson.kind {
+        case .audioCloze:
+            avoid = [topic.cloze.spokenGerman] + allExisting.compactMap { $0.cloze?.spokenGerman }
+        case .sentenceBuilder:
+            avoid = [topic.builder.spokenGerman] + allExisting.compactMap { $0.builder?.spokenGerman }
+        case .vocabBlitz:
+            avoid = topic.matchPairs.map(\.german) + allExisting.flatMap { ($0.matchPairs ?? []).map(\.german) }
+        default:
+            break
+        }
+
+        Task {
+            do {
+                let round = try await store.aiPlayService.generateRemixRound(
+                    config: store.aiConfig,
+                    topic: topic,
+                    kind: lesson.kind,
+                    subStep: targetStep,
+                    vibe: selectedVibe,
+                    avoidTexts: avoid
+                )
+                await MainActor.run {
+                    store.saveAIRemixRound(round)
+                    aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: targetStep)
+                    selectedAIRoundIndex = max(0, aiRounds.count - 1)
+                    isGeneratingRemix = false
+                    setupGame()
+                }
+            } catch {
+                await MainActor.run {
+                    remixError = error.localizedDescription
+                    isGeneratingRemix = false
+                }
+            }
+        }
     }
 }

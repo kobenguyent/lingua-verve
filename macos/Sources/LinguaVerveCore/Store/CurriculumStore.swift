@@ -125,6 +125,10 @@ public final class CurriculumStore {
     private let terminationDelayMs: UInt64
     private let defaults: UserDefaults
     public let backupManager: LocalBackupManager
+    public let playAICache: LocalPlayAICache
+    public let aiPlayService: AIPlayContentService
+    @ObservationIgnored private var playTopicsCache: [String: [PlayTopicUnit]] = [:]
+    @ObservationIgnored private var inFlightPlayPrefetches: Set<String> = []
     @ObservationIgnored private let persistSynchronously: Bool
     @ObservationIgnored private let persistQueue = DispatchQueue(label: "com.linguaverve.store.persistence", qos: .utility)
 
@@ -164,6 +168,11 @@ public final class CurriculumStore {
                     .appendingPathComponent("linguaverve-test-backups-\(UUID().uuidString)", isDirectory: true)
         )
         self.backupManager = LocalBackupManager(backupDirectory: resolvedBackupDir)
+        let resolvedPlayCacheDir = isStandardDefaults
+            ? LocalPlayAICache.defaultCacheDirectory()
+            : resolvedBackupDir.appendingPathComponent("play-ai-cache", isDirectory: true)
+        self.playAICache = LocalPlayAICache(directory: resolvedPlayCacheDir)
+        self.aiPlayService = AIPlayContentService()
         self.persistSynchronously = persistSynchronously ?? !isStandardDefaults
         self.updateService = updateService
         self.currentAppVersion = SemanticVersion.normalize(currentAppVersion)
@@ -809,21 +818,179 @@ public final class CurriculumStore {
         return !required.isEmpty && required.allSatisfy { isPlayLessonCompleted($0.id) }
     }
 
-    public func isPlayLevelUnlocked(_ level: CEFRLevel) -> Bool {
+    private func levelStorageKey(_ level: CEFRLevel, languageId: String) -> String {
+        let normalized = LearningLanguage.normalize(languageId)
+        return normalized == "german" ? level.rawValue : "\(normalized):\(level.rawValue)"
+    }
+
+    /// Returns the 12 Play Path topics for any academy language (`german`, `english`, `french`, `japanese`)
+    /// and CEFR level (`A1`–`C2`), cached in memory for O(1) SwiftUI reads.
+    public func playTopics(for level: CEFRLevel, languageId: String? = nil) -> [PlayTopicUnit] {
+        let normalized = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        let cacheKey = "\(normalized):\(level.rawValue)"
+        if let cached = playTopicsCache[cacheKey] {
+            return cached
+        }
+        let topics = PlayCatalogService.topics(for: normalized, level: level, courses: bundle.intensiveCourses)
+        playTopicsCache[cacheKey] = topics
+        return topics
+    }
+
+    public func isPlayAIReady(for languageId: String? = nil) -> Bool {
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        return aiConfig.resolved(for: lang).isReady
+    }
+
+    public func activePlayAIModelLabel(for languageId: String? = nil) -> String {
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        let resolved = aiConfig.resolved(for: lang)
+        guard resolved.isReady else { return "AI Not Connected" }
+        return "\(resolved.provider.label) · \(resolved.model)"
+    }
+
+    public func aiRemixRounds(for topicId: String, kind: PlayLessonKind, subStep: Int? = nil) -> [PlayAIRemixRound] {
+        playAICache.rounds(for: topicId, kind: kind, subStep: subStep)
+    }
+
+    public func saveAIRemixRound(_ round: PlayAIRemixRound) {
+        playAICache.saveRound(round)
+    }
+
+    public func aiGuidebookPhrases(for topicId: String) -> [GuidebookPhrase] {
+        playAICache.guidebookPhrases(for: topicId)
+    }
+
+    @discardableResult
+    public func appendAIGuidebookPhrases(
+        _ phrases: [GuidebookPhrase],
+        topicId: String,
+        languageId: String
+    ) -> [GuidebookPhrase] {
+        playAICache.appendGuidebookPhrases(phrases, topicId: topicId, languageId: languageId)
+    }
+
+    /// Returns 0...3 sub-lesson completion count for a playable node.
+    /// Legacy completed lessons without an explicit sub-step count default to 1 so unlocked progress is preserved.
+    public func subLessonProgress(for lessonId: String) -> Int {
+        let recorded = min(3, max(0, learnerState.playProfile.lessonSubStepProgress[lessonId] ?? 0))
+        if recorded > 0 { return recorded }
+        return learnerState.playProfile.completedLessonIds.contains(lessonId) ? 1 : 0
+    }
+
+    /// Records completion of sub-lesson `subStep` (1...3). Completing 1/3 unlocks the next node immediately; 3/3 marks Gold Mastery.
+    @discardableResult
+    public func completePlaySubLesson(
+        lessonId: String,
+        kind: PlayLessonKind,
+        subStep: Int,
+        baseXP: Int = 20,
+        comboMultiplier: Int = 1,
+        today: Date = Date()
+    ) -> Int {
+        let clamped = min(3, max(1, subStep))
+        let existing = subLessonProgress(for: lessonId)
+        if clamped > existing {
+            learnerState.playProfile.lessonSubStepProgress[lessonId] = clamped
+        }
+        return completePlayLesson(
+            lessonId: lessonId,
+            kind: kind,
+            baseXP: baseXP,
+            comboMultiplier: comboMultiplier,
+            today: today
+        )
+    }
+
+    /// Silently prefetches the next AI remix round for `subStep` (2 = Guided Practice, 3 = Mastery Challenge)
+    /// so 2/3 & 3/3 open in 0ms with level-calibrated content.
+    public func prefetchPlaySubLesson(topic: PlayTopicUnit, kind: PlayLessonKind, subStep: Int = 2) {
+        guard kind != .bonusChest else { return }
+        guard isPlayAIReady(for: topic.languageId) else { return }
+        let targetStep = min(3, max(2, subStep))
+        let existingStepRounds = aiRemixRounds(for: topic.id, kind: kind, subStep: targetStep)
+        guard existingStepRounds.isEmpty else { return }
+
+        let key = "\(topic.id)::\(kind.rawValue)::step\(targetStep)"
+        guard inFlightPlayPrefetches.insert(key).inserted else { return }
+
+        let allExisting = aiRemixRounds(for: topic.id, kind: kind)
+        let configSnapshot = aiConfig
+        let service = aiPlayService
+        let cache = playAICache
+        let levelSafeVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: targetStep)
+        let avoid: [String] = {
+            switch kind {
+            case .audioCloze:
+                return [topic.cloze.spokenGerman] + allExisting.compactMap { $0.cloze?.spokenGerman }
+            case .sentenceBuilder:
+                return [topic.builder.spokenGerman] + allExisting.compactMap { $0.builder?.spokenGerman }
+            case .vocabBlitz:
+                return topic.matchPairs.map(\.german) + allExisting.flatMap { ($0.matchPairs ?? []).map(\.german) }
+            case .storyEpisode:
+                return [topic.story.title] + allExisting.compactMap { $0.story?.title }
+            case .bossQuest:
+                return [topic.bossQuest.title] + allExisting.compactMap { $0.bossQuest?.title }
+            case .bonusChest:
+                return []
+            }
+        }()
+
+        Task.detached(priority: .utility) { [weak self] in
+            defer {
+                Task { @MainActor [weak self] in
+                    self?.inFlightPlayPrefetches.remove(key)
+                }
+            }
+            if targetStep == 2 && (kind == .audioCloze || kind == .sentenceBuilder || kind == .vocabBlitz) {
+                let pack = await service.generateAIMixPack(
+                    config: configSnapshot,
+                    topic: topic,
+                    vibe: levelSafeVibe,
+                    avoidTexts: avoid
+                )
+                if pack.isAIGenerated {
+                    let round = PlayAIRemixRound(
+                        topicId: topic.id,
+                        languageId: topic.languageId,
+                        cefrLevel: topic.level,
+                        subStep: 2,
+                        kind: kind,
+                        vibe: levelSafeVibe.label,
+                        modelLabel: pack.modelLabel,
+                        mixPack: pack
+                    )
+                    cache.saveRound(round)
+                }
+            } else if let round = try? await service.generateRemixRound(
+                config: configSnapshot,
+                topic: topic,
+                kind: kind,
+                subStep: targetStep,
+                vibe: levelSafeVibe,
+                avoidTexts: avoid
+            ) {
+                cache.saveRound(round)
+            }
+        }
+    }
+
+    public func isPlayLevelUnlocked(_ level: CEFRLevel, languageId: String? = nil) -> Bool {
         if level == .A1 { return true }
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
         let levels = CEFRLevel.allCases
         guard let targetIdx = levels.firstIndex(of: level) else { return false }
 
         // Unlocked directly or because a higher level was unlocked
         for idx in targetIdx..<levels.count {
-            if learnerState.playProfile.unlockedLevelRawValues.contains(levels[idx].rawValue) {
+            let key = levelStorageKey(levels[idx], languageId: lang)
+            if learnerState.playProfile.unlockedLevelRawValues.contains(key) {
                 return true
             }
         }
 
         // Naturally unlocked by completing the final topic of the previous level
         let prevLevel = levels[targetIdx - 1]
-        if let prevLastTopic = GermanPlayCatalog.topics(for: prevLevel).last,
+        if let prevLastTopic = playTopics(for: prevLevel, languageId: lang).last,
            isPlayTopicCompleted(prevLastTopic) {
             return true
         }
@@ -831,10 +998,10 @@ public final class CurriculumStore {
     }
 
     public func isPlayTopicUnlocked(_ topic: PlayTopicUnit) -> Bool {
-        guard isPlayLevelUnlocked(topic.level) else { return false }
+        guard isPlayLevelUnlocked(topic.level, languageId: topic.languageId) else { return false }
         if topic.topicNumber <= 1 { return true }
 
-        let levelTopics = GermanPlayCatalog.topics(for: topic.level)
+        let levelTopics = playTopics(for: topic.level, languageId: topic.languageId)
         // Directly unlocked or any later topic in the same level was unlocked via jump test
         if levelTopics.contains(where: {
             $0.topicNumber >= topic.topicNumber &&
@@ -861,9 +1028,10 @@ public final class CurriculumStore {
     }
 
     /// Returns the recommended focus topic number for a CEFR level (highest unlocked incomplete topic).
-    public func activePlayTopicNumber(for level: CEFRLevel) -> Int {
-        let topics = GermanPlayCatalog.topics(for: level)
-        guard isPlayLevelUnlocked(level) else { return 1 }
+    public func activePlayTopicNumber(for level: CEFRLevel, languageId: String? = nil) -> Int {
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        let topics = playTopics(for: level, languageId: lang)
+        guard isPlayLevelUnlocked(level, languageId: lang) else { return 1 }
         if let latestUnlockedIncomplete = topics.last(where: { isPlayTopicUnlocked($0) && !isPlayTopicCompleted($0) }) {
             return latestUnlockedIncomplete.topicNumber
         }
@@ -871,13 +1039,18 @@ public final class CurriculumStore {
     }
 
     @discardableResult
-    public func unlockPlayLevelViaPlacement(_ level: CEFRLevel, today: Date = Date()) -> Int {
+    public func unlockPlayLevelViaPlacement(
+        _ level: CEFRLevel,
+        languageId: String? = nil,
+        today: Date = Date()
+    ) -> Int {
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
         let levels = CEFRLevel.allCases
         if let targetIdx = levels.firstIndex(of: level) {
             for idx in 0...targetIdx {
-                let raw = levels[idx].rawValue
-                if !learnerState.playProfile.unlockedLevelRawValues.contains(raw) {
-                    learnerState.playProfile.unlockedLevelRawValues.append(raw)
+                let key = levelStorageKey(levels[idx], languageId: lang)
+                if !learnerState.playProfile.unlockedLevelRawValues.contains(key) {
+                    learnerState.playProfile.unlockedLevelRawValues.append(key)
                 }
             }
         }
@@ -890,13 +1063,13 @@ public final class CurriculumStore {
         let levels = CEFRLevel.allCases
         if let targetIdx = levels.firstIndex(of: topic.level) {
             for idx in 0...targetIdx {
-                let raw = levels[idx].rawValue
-                if !learnerState.playProfile.unlockedLevelRawValues.contains(raw) {
-                    learnerState.playProfile.unlockedLevelRawValues.append(raw)
+                let key = levelStorageKey(levels[idx], languageId: topic.languageId)
+                if !learnerState.playProfile.unlockedLevelRawValues.contains(key) {
+                    learnerState.playProfile.unlockedLevelRawValues.append(key)
                 }
             }
         }
-        let levelTopics = GermanPlayCatalog.topics(for: topic.level)
+        let levelTopics = playTopics(for: topic.level, languageId: topic.languageId)
         for t in levelTopics where t.topicNumber <= topic.topicNumber {
             if !learnerState.playProfile.unlockedTopicIds.contains(t.id) {
                 learnerState.playProfile.unlockedTopicIds.append(t.id)
@@ -1008,41 +1181,50 @@ public final class CurriculumStore {
         return awardPlayXP(50, comboMultiplier: 1, today: today)
     }
 
-    public func completedPlayTopicCount(in level: CEFRLevel) -> Int {
-        GermanPlayCatalog.topics(for: level).filter { isPlayTopicCompleted($0) }.count
+    public func completedPlayTopicCount(in level: CEFRLevel, languageId: String? = nil) -> Int {
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        return playTopics(for: level, languageId: lang).filter { isPlayTopicCompleted($0) }.count
     }
 
-    public func isPlayLevelCompleted(_ level: CEFRLevel) -> Bool {
-        let topics = GermanPlayCatalog.topics(for: level)
+    public func isPlayLevelCompleted(_ level: CEFRLevel, languageId: String? = nil) -> Bool {
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        let topics = playTopics(for: level, languageId: lang)
         return !topics.isEmpty && topics.allSatisfy { isPlayTopicCompleted($0) }
     }
 
-    public func isPlayLevelFinaleClaimed(_ level: CEFRLevel) -> Bool {
-        learnerState.playProfile.claimedLevelFinaleRawValues.contains(level.rawValue)
+    public func isPlayLevelFinaleClaimed(_ level: CEFRLevel, languageId: String? = nil) -> Bool {
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        return learnerState.playProfile.claimedLevelFinaleRawValues.contains(levelStorageKey(level, languageId: lang))
     }
 
     @discardableResult
-    public func claimPlayLevelFinale(for level: CEFRLevel, today: Date = Date()) -> Int {
-        guard isPlayLevelCompleted(level), !isPlayLevelFinaleClaimed(level) else { return 0 }
-        learnerState.playProfile.claimedLevelFinaleRawValues.append(level.rawValue)
+    public func claimPlayLevelFinale(for level: CEFRLevel, languageId: String? = nil, today: Date = Date()) -> Int {
+        let lang = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        guard isPlayLevelCompleted(level, languageId: lang),
+              !isPlayLevelFinaleClaimed(level, languageId: lang) else { return 0 }
+        learnerState.playProfile.claimedLevelFinaleRawValues.append(levelStorageKey(level, languageId: lang))
 
         // Ensure next CEFR level + its Topic 1 are unlocked
         let levels = CEFRLevel.allCases
         if let idx = levels.firstIndex(of: level), idx + 1 < levels.count {
             let nextLevel = levels[idx + 1]
-            if !learnerState.playProfile.unlockedLevelRawValues.contains(nextLevel.rawValue) {
-                learnerState.playProfile.unlockedLevelRawValues.append(nextLevel.rawValue)
+            let nextKey = levelStorageKey(nextLevel, languageId: lang)
+            if !learnerState.playProfile.unlockedLevelRawValues.contains(nextKey) {
+                learnerState.playProfile.unlockedLevelRawValues.append(nextKey)
             }
-            if let firstNextTopic = GermanPlayCatalog.topics(for: nextLevel).first,
+            if let firstNextTopic = playTopics(for: nextLevel, languageId: lang).first,
                !learnerState.playProfile.unlockedTopicIds.contains(firstNextTopic.id) {
                 learnerState.playProfile.unlockedTopicIds.append(firstNextTopic.id)
             }
         }
 
+        let finaleSlug = lang == "german"
+            ? "cefr-\(level.rawValue.lowercased())-finale"
+            : "\(lang)-cefr-\(level.rawValue.lowercased())-finale"
         pendingLessonAttempts.append(
             CloudLessonAttemptPayload(
-                topicId: "cefr-\(level.rawValue.lowercased())-finale",
-                lessonId: "cefr-\(level.rawValue.lowercased())-finale-crest",
+                topicId: finaleSlug,
+                lessonId: "\(finaleSlug)-crest",
                 kind: "levelFinale",
                 xpEarned: 500
             )

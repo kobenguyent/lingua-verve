@@ -6,11 +6,22 @@ import LinguaVerveCore
 /// left-accent Watch Out / Pronunciation callouts, and inline animated Listen + 0.75× audio orbs.
 public struct TopicGuidebookSheetView: View {
     public let topic: PlayTopicUnit
+    private var store: CurriculumStore?
+    private let totalTopicsInLevel: Int
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
-    public init(topic: PlayTopicUnit) {
+    @State private var aiPhrases: [GuidebookPhrase] = []
+    @State private var selectedContext: PlayRemixVibe = .everyday
+    @State private var customContext: String = ""
+    @State private var isGeneratingPhrases: Bool = false
+    @State private var generationError: String? = nil
+    @State private var showAISettingsSheet: Bool = false
+
+    public init(topic: PlayTopicUnit, store: CurriculumStore? = nil, totalTopicsInLevel: Int = 12) {
         self.topic = topic
+        self.store = store
+        self.totalTopicsInLevel = totalTopicsInLevel
     }
 
     private var skyTint: Color { PlayPalette.readableSky(for: colorScheme) }
@@ -27,7 +38,7 @@ public struct TopicGuidebookSheetView: View {
                     Divider().opacity(0.5)
                     coreIdeaSection
                     if let visual = topic.guidebook.visual {
-                        ExplanationVisualView(visual: visual, languageId: "german")
+                        ExplanationVisualView(visual: visual, languageId: topic.languageId)
                     }
                     Divider().opacity(0.5)
                     patternTableSection
@@ -35,11 +46,26 @@ public struct TopicGuidebookSheetView: View {
                     trapAndPronunciationSection
                     Divider().opacity(0.5)
                     essentialPhrasesSection
+                    if store != nil {
+                        Divider().opacity(0.5)
+                        aiPhraseLabSection
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 22)
                 .frame(maxWidth: 680, alignment: .leading)
                 .frame(maxWidth: .infinity)
+            }
+            .onAppear {
+                if let store {
+                    aiPhrases = store.aiGuidebookPhrases(for: topic.id)
+                }
+            }
+            .sheet(isPresented: $showAISettingsSheet) {
+                if let store {
+                    AIProviderSheetView(store: store)
+                        .applyAppFontScale(store)
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -57,7 +83,7 @@ public struct TopicGuidebookSheetView: View {
 
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(topic.subStage) · TOPIC \(topic.topicNumber) OF 12 · GUIDEBOOK")
+            Text("\(topic.subStage) · TOPIC \(topic.topicNumber) OF \(totalTopicsInLevel) · GUIDEBOOK")
                 .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
                 .foregroundStyle(skyTint)
 
@@ -235,7 +261,7 @@ public struct TopicGuidebookSheetView: View {
                         Divider().opacity(0.45)
                     }
                     HStack(alignment: .top, spacing: 12) {
-                        FancyAudioOrbButton(text: phrase.german, showLabel: false, includeSlowButton: false)
+                        FancyAudioOrbButton(text: phrase.german, languageId: topic.languageId, showLabel: false, includeSlowButton: false)
                             .padding(.top, 2)
 
                         VStack(alignment: .leading, spacing: 3) {
@@ -252,7 +278,7 @@ public struct TopicGuidebookSheetView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                         Button {
-                            NativeAudioEngine.shared.speak(phrase.german, languageId: "german", slow: true)
+                            NativeAudioEngine.shared.speak(phrase.german, languageId: topic.languageId, slow: true)
                         } label: {
                             Text("0.75×")
                                 .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
@@ -270,6 +296,185 @@ public struct TopicGuidebookSheetView: View {
                         .padding(.top, 2)
                     }
                     .padding(.vertical, 12)
+                }
+            }
+        }
+    }
+
+    // MARK: - 04 · AI Phrase Lab (Pillar 3 — On-Demand Contextual Examples)
+
+    private var aiPhraseLabSection: some View {
+        let aiReady = store?.isPlayAIReady(for: topic.languageId) ?? false
+        let modelLabel = store?.activePlayAIModelLabel(for: topic.languageId) ?? ""
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Label("AI Phrase Lab", systemImage: "sparkles")
+                    .scaledFont(size: 18, weight: .bold, design: .rounded)
+                    .foregroundStyle(.primary)
+                Spacer()
+                if aiReady {
+                    Text(modelLabel)
+                        .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
+                        .foregroundStyle(skyTint)
+                        .lineLimit(1)
+                } else {
+                    Button {
+                        showAISettingsSheet = true
+                    } label: {
+                        Text("Connect AI")
+                            .scaledFont(size: 12, weight: .semibold, design: .rounded)
+                            .foregroundStyle(skyTint)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach([PlayRemixVibe.everyday, .work, .travel, .witty, .academic], id: \.self) { vibe in
+                    let isSelected = selectedContext == vibe
+                    Button {
+                        selectedContext = vibe
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: vibe.iconName)
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(vibe.label)
+                                .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
+                        }
+                        .foregroundStyle(isSelected ? .white : .primary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(isSelected ? skyTint : Color.primary.opacity(0.06))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            HStack(spacing: 10) {
+                TextField("Optional custom scene (e.g. ordering espresso, tech interview)…", text: $customContext)
+                    .textFieldStyle(.plain)
+                    .scaledFont(size: 13.5, weight: .regular, design: .rounded)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.045))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                            )
+                    )
+
+                Button {
+                    if aiReady {
+                        generateFreshPhrases()
+                    } else {
+                        showAISettingsSheet = true
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isGeneratingPhrases {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 12, weight: .bold))
+                        }
+                        Text(isGeneratingPhrases ? "Generating…" : "3 Fresh Phrases")
+                            .scaledFont(size: 13, weight: .bold, design: .rounded)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(skyTint))
+                }
+                .buttonStyle(.plain)
+                .disabled(isGeneratingPhrases)
+            }
+
+            if let err = generationError {
+                Text(err)
+                    .scaledFont(size: 12.5, weight: .medium, design: .rounded)
+                    .foregroundStyle(roseTint)
+            }
+
+            if !aiPhrases.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(aiPhrases.enumerated()), id: \.element.id) { idx, phrase in
+                        if idx > 0 {
+                            Divider().opacity(0.45)
+                        }
+                        HStack(alignment: .top, spacing: 12) {
+                            FancyAudioOrbButton(text: phrase.german, languageId: topic.languageId, showLabel: false, includeSlowButton: false)
+                                .padding(.top, 2)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(phrase.german)
+                                    .scaledFont(size: 15.5, weight: .bold, design: .rounded)
+                                    .foregroundStyle(.primary)
+                                Text(phrase.english)
+                                    .scaledFont(size: 13.5, weight: .regular, design: .rounded)
+                                    .foregroundStyle(.secondary)
+                                Text(phrase.grammarNote)
+                                    .scaledFont(size: 12, weight: .medium, design: .rounded)
+                                    .foregroundStyle(skyTint)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Button {
+                                NativeAudioEngine.shared.speak(phrase.german, languageId: topic.languageId, slow: true)
+                            } label: {
+                                Text("0.75×")
+                                    .scaledFont(size: 11.5, weight: .semibold, design: .monospaced)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        Capsule()
+                                            .fill(Color.primary.opacity(0.05))
+                                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 2)
+                        }
+                        .padding(.vertical, 12)
+                    }
+                }
+            }
+        }
+    }
+
+    private func generateFreshPhrases() {
+        guard let store else { return }
+        isGeneratingPhrases = true
+        generationError = nil
+        let contextHint = customContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? selectedContext.promptDirective
+            : customContext.trimmingCharacters(in: .whitespacesAndNewlines)
+        let avoid = topic.guidebook.phrases.map(\.german) + aiPhrases.map(\.german)
+
+        Task {
+            do {
+                let fresh = try await store.aiPlayService.generateGuidebookPhrases(
+                    config: store.aiConfig,
+                    topic: topic,
+                    contextHint: contextHint,
+                    avoidPhrases: avoid
+                )
+                await MainActor.run {
+                    aiPhrases = store.appendAIGuidebookPhrases(fresh, topicId: topic.id, languageId: topic.languageId)
+                    isGeneratingPhrases = false
+                }
+            } catch {
+                await MainActor.run {
+                    generationError = error.localizedDescription
+                    isGeneratingPhrases = false
                 }
             }
         }
