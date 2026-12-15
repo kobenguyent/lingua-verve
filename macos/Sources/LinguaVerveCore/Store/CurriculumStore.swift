@@ -235,18 +235,7 @@ public final class CurriculumStore {
     }
 
     public static func loadDefaultBundle() -> CurriculumBundle {
-        let resolvedURL: URL? = {
-            if let mainURL = Bundle.main.url(forResource: "curriculum", withExtension: "json") {
-                return mainURL
-            }
-            if let nestedURL = Bundle.main.resourceURL?.appendingPathComponent("LinguaVerve_LinguaVerveCore.bundle/curriculum.json"),
-               FileManager.default.fileExists(atPath: nestedURL.path) {
-                return nestedURL
-            }
-            return Bundle.module.url(forResource: "curriculum", withExtension: "json")
-        }()
-
-        if let url = resolvedURL,
+        if let url = CoreResourceBundle.url(forResource: "curriculum", withExtension: "json"),
            let data = try? Data(contentsOf: url),
            let decoded = try? JSONDecoder().decode(CurriculumBundle.self, from: data) {
             return decoded

@@ -831,4 +831,75 @@ final class AIPlayContentTests: XCTestCase {
         XCTAssertTrue(ja.matches(userInput: "私は 学生 です", languageId: "japanese"))
         XCTAssertFalse(ja.matches(userInput: "彼は先生です", languageId: "japanese"))
     }
+
+    func testCoreResourceBundleResolvesPackagedMacOSAppLayoutWithoutFatalError() throws {
+        // 1. Default SwiftPM test lookup resolves both core JSON resources without touching Bundle.module
+        let variationsURL = try XCTUnwrap(
+            CoreResourceBundle.url(forResource: "play-variations", withExtension: "json")
+        )
+        let curriculumURL = try XCTUnwrap(
+            CoreResourceBundle.url(forResource: "curriculum", withExtension: "json")
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: variationsURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: curriculumURL.path))
+
+        // 2. Simulate a standalone macOS .app bundle where SwiftPM's .bundle lives under Contents/Resources/
+        //    (the exact layout produced by scripts/build-macos-app.sh where Bundle.module previously fatalError'd)
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("linguaverve-app-layout-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let fakeApp = tempRoot.appendingPathComponent("LinguaVerve.app")
+        let contentsDir = fakeApp.appendingPathComponent("Contents")
+        let resourcesDir = contentsDir.appendingPathComponent("Resources")
+        let nestedBundleDir = resourcesDir.appendingPathComponent("\(CoreResourceBundle.bundleName).bundle")
+        try fm.createDirectory(at: nestedBundleDir, withIntermediateDirectories: true)
+
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.linguaverve.testapp</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+        </dict></plist>
+        """
+        try plist.write(to: contentsDir.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
+        try fm.copyItem(at: variationsURL, to: nestedBundleDir.appendingPathComponent("play-variations.json"))
+
+        let fakeAppBundle = try XCTUnwrap(Bundle(url: fakeApp))
+        let resolvedInFakeApp = CoreResourceBundle.resolveBundle(
+            mainBundle: fakeAppBundle,
+            anchorBundle: fakeAppBundle,
+            environment: [:],
+            searchLoadedBundles: false
+        )
+        XCTAssertNotNil(resolvedInFakeApp, "Must locate LinguaVerve_LinguaVerveCore.bundle inside Contents/Resources")
+
+        let bankFromApp = PlayVariationBank(bundle: fakeAppBundle)
+        XCTAssertTrue(bankFromApp.bundledTopicIds.contains("de-a1-t1"))
+
+        // 3. Missing resource bundle must return empty bank & fall back to deterministic synthesis without crashing
+        let emptyApp = tempRoot.appendingPathComponent("Empty.app")
+        let emptyContents = emptyApp.appendingPathComponent("Contents")
+        try fm.createDirectory(at: emptyContents, withIntermediateDirectories: true)
+        try plist.write(to: emptyContents.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
+
+        let emptyBundle = try XCTUnwrap(Bundle(url: emptyApp))
+        XCTAssertNil(
+            CoreResourceBundle.resolveBundle(
+                mainBundle: emptyBundle,
+                anchorBundle: emptyBundle,
+                environment: [:],
+                searchLoadedBundles: false
+            )
+        )
+        let fallbackBank = PlayVariationBank(bundle: emptyBundle)
+        XCTAssertTrue(fallbackBank.bundledTopicIds.isEmpty)
+
+        let store = makeIsolatedStore()
+        let topic = try XCTUnwrap(store.playTopics(for: .A1, languageId: "german").first)
+        let mixPack = fallbackBank.mixWorkoutPack(for: topic, subStep: 2)
+        XCTAssertEqual(mixPack.quickPairs.count, 3)
+        XCTAssertFalse(mixPack.cloze.answers.isEmpty)
+    }
 }

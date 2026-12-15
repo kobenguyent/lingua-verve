@@ -111,6 +111,7 @@ rm -f "${OUT_DIR}/.LinguaVerve-universal"
 
 cp "${ICON_FILE}" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 cp "${MACOS_DIR}/Sources/LinguaVerveCore/Resources/curriculum.json" "${APP_BUNDLE}/Contents/Resources/curriculum.json"
+cp "${MACOS_DIR}/Sources/LinguaVerveCore/Resources/play-variations.json" "${APP_BUNDLE}/Contents/Resources/play-variations.json"
 
 # Copy SwiftPM resource bundle(s) into Contents/Resources
 for bundle in "${RESOURCE_BIN_PATH}"/*.bundle; do

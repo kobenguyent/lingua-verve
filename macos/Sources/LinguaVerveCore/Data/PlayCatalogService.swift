@@ -821,8 +821,11 @@ public final class PlayVariationBank: @unchecked Sendable {
     }
 
     public init(bundle: Bundle? = nil) {
-        let resolvedBundle = bundle ?? Bundle.module
-        if let url = resolvedBundle.url(forResource: "play-variations", withExtension: "json"),
+        if let url = CoreResourceBundle.url(
+            forResource: "play-variations",
+            withExtension: "json",
+            preferredBundle: bundle
+        ),
            let data = try? Data(contentsOf: url),
            let root = try? JSONDecoder().decode(PackRoot.self, from: data) {
             self.topicsById = root.topics
