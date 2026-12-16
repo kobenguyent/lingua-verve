@@ -1,5 +1,7 @@
 import XCTest
+import SwiftUI
 @testable import LinguaVerveCore
+@testable import LinguaVerveUI
 
 final class PlayfulLearningTests: XCTestCase {
 
@@ -254,5 +256,144 @@ final class PlayfulLearningTests: XCTestCase {
         XCTAssertEqual(store.playProfile.leagueTier, .silver)
         store.awardPlayXP(1_000)
         XCTAssertEqual(store.playProfile.leagueTier, .gold)
+    }
+
+    // MARK: - PlayPath Keyboard Shortcut Policy (Typing Safety Regression)
+
+    func testPlaySessionKeyboardPolicyNeverHijacksSpaceOrTypingOnActiveTypeItCard() {
+        let typeItCard = PlayActivityCard.activeTypeIt(
+            id: "type-1",
+            exercise: ActiveTypeItExercise(
+                promptEnglish: "I would like a coffee, please.",
+                expectedTarget: "Ich möchte einen Kaffee, bitte.",
+                hintPrefix: "Ich",
+                grammarTip: "Use möchte for polite requests."
+            )
+        )
+
+        // Focused text input on Type-It must ignore space, return, delete, and digits
+        for key in [KeyEquivalent.space, .return, .delete, KeyEquivalent("1"), KeyEquivalent("a")] {
+            XCTAssertEqual(
+                PlaySessionKeyboardPolicy.resolve(
+                    key: key,
+                    card: typeItCard,
+                    sessionFinished: false,
+                    cardSolvedCorrectly: nil,
+                    isTextInputFocused: true
+                ),
+                .ignored,
+                "Expected key \(key) to pass through to TextField while typing"
+            )
+        }
+
+        // Even if SwiftUI focus transiently reports false on an unanswered Type-It card, Space must not trigger audio
+        XCTAssertEqual(
+            PlaySessionKeyboardPolicy.resolve(
+                key: .space,
+                card: typeItCard,
+                sessionFinished: false,
+                cardSolvedCorrectly: nil,
+                isTextInputFocused: false
+            ),
+            .ignored
+        )
+
+        // Once solved and focus has left the disabled field, Space still does not hijack, while Return advances
+        XCTAssertEqual(
+            PlaySessionKeyboardPolicy.resolve(
+                key: .space,
+                card: typeItCard,
+                sessionFinished: false,
+                cardSolvedCorrectly: true,
+                isTextInputFocused: false
+            ),
+            .ignored
+        )
+        XCTAssertEqual(
+            PlaySessionKeyboardPolicy.resolve(
+                key: .return,
+                card: typeItCard,
+                sessionFinished: false,
+                cardSolvedCorrectly: true,
+                isTextInputFocused: false
+            ),
+            .advanceToNextCard
+        )
+    }
+
+    func testPlaySessionKeyboardPolicyReplaysCurrentCardAudioOnlyWhenNotTypingAndNoModifiers() {
+        let listenCard = PlayActivityCard.listenPickMeaning(
+            id: "listen-1",
+            exercise: ListenPickMeaningExercise(
+                spokenTarget: "Guten Morgen, wie geht es Ihnen?",
+                correctMeaning: "Good morning, how are you?",
+                options: ["Good morning, how are you?", "Good night."]
+            )
+        )
+        let clozeCard = PlayActivityCard.audioCloze(
+            id: "cloze-1",
+            exercise: AudioClozeExercise(
+                spokenGerman: "Ich fahre mit dem Zug.",
+                translation: "I travel by train.",
+                tokens: ["Ich", "fahre", "mit", nil, "Zug."],
+                answers: ["dem"],
+                options: ["dem", "den", "der"]
+            )
+        )
+
+        // Plain Space on audio cards replays the active card's spoken text
+        XCTAssertEqual(
+            PlaySessionKeyboardPolicy.resolve(
+                key: .space,
+                card: listenCard,
+                sessionFinished: false,
+                cardSolvedCorrectly: nil,
+                isTextInputFocused: false
+            ),
+            .replayAudio("Guten Morgen, wie geht es Ihnen?")
+        )
+        XCTAssertEqual(
+            PlaySessionKeyboardPolicy.resolve(
+                key: .space,
+                card: clozeCard,
+                sessionFinished: false,
+                cardSolvedCorrectly: nil,
+                isTextInputFocused: false
+            ),
+            .replayAudio("Ich fahre mit dem Zug.")
+        )
+
+        // Any active text input or modifier key (e.g. Ctrl+Space keyboard switcher) must always pass through
+        XCTAssertEqual(
+            PlaySessionKeyboardPolicy.resolve(
+                key: .space,
+                card: clozeCard,
+                sessionFinished: false,
+                cardSolvedCorrectly: nil,
+                isTextInputFocused: true
+            ),
+            .ignored
+        )
+        XCTAssertEqual(
+            PlaySessionKeyboardPolicy.resolve(
+                key: .space,
+                modifiers: [.control],
+                card: clozeCard,
+                sessionFinished: false,
+                cardSolvedCorrectly: nil,
+                isTextInputFocused: false
+            ),
+            .ignored
+        )
+        XCTAssertEqual(
+            PlaySessionKeyboardPolicy.resolve(
+                key: .space,
+                card: clozeCard,
+                sessionFinished: true,
+                cardSolvedCorrectly: true,
+                isTextInputFocused: false
+            ),
+            .ignored
+        )
     }
 }

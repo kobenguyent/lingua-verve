@@ -1,5 +1,56 @@
 import SwiftUI
 import LinguaVerveCore
+#if os(macOS)
+import AppKit
+#endif
+
+/// Keyboard shortcut actions resolved for the active card inside `PlayLessonSessionView`.
+public enum PlaySessionKeyboardAction: Equatable {
+    case ignored
+    case replayAudio(String)
+    case advanceToNextCard
+}
+
+/// Pure, testable keyboard routing policy for PlayPath lesson sessions.
+/// Guarantees that typing cards and focused text inputs never have Spacebar, Return,
+/// Delete, or character keys hijacked by audio/navigation shortcuts.
+public enum PlaySessionKeyboardPolicy {
+    public static func resolve(
+        key: KeyEquivalent,
+        modifiers: EventModifiers = [],
+        card: PlayActivityCard?,
+        sessionFinished: Bool,
+        cardSolvedCorrectly: Bool?,
+        isTextInputFocused: Bool
+    ) -> PlaySessionKeyboardAction {
+        guard !isTextInputFocused, modifiers.isEmpty, !sessionFinished, let card else {
+            return .ignored
+        }
+
+        if case .activeTypeIt = card, cardSolvedCorrectly == nil {
+            return .ignored
+        }
+
+        if key == .space {
+            switch card {
+            case .listenPickMeaning(_, let ex):
+                let spoken = ex.spokenTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+                return spoken.isEmpty ? .ignored : .replayAudio(spoken)
+            case .audioCloze(_, let ex):
+                let spoken = ex.spokenGerman.trimmingCharacters(in: .whitespacesAndNewlines)
+                return spoken.isEmpty ? .ignored : .replayAudio(spoken)
+            default:
+                return .ignored
+            }
+        }
+
+        if key == .return, cardSolvedCorrectly != nil {
+            return .advanceToNextCard
+        }
+
+        return .ignored
+    }
+}
 
 /// 5-Card Multi-Activity Lesson Session Runner (SLA Interleaving + Scaffolding + Mistake Review Queue).
 /// Powers `.audioCloze`, `.sentenceBuilder`, and `.vocabBlitz` nodes across 1/3 Learn -> 2/3 Practice -> 3/3 Master.
@@ -89,6 +140,23 @@ public struct PlayLessonSessionView: View {
         return activeQueue[currentIndex]
     }
 
+    private var isTypingCardOpen: Bool {
+        if case .activeTypeIt = currentCard, cardSolvedCorrectly == nil {
+            return true
+        }
+        return false
+    }
+
+    private var isAnyTextInputActive: Bool {
+        if isTypeFieldFocused { return true }
+        #if os(macOS)
+        if let responder = NSApp?.keyWindow?.firstResponder, responder is NSTextView {
+            return true
+        }
+        #endif
+        return false
+    }
+
     private var emerald: Color { PlayPalette.readableEmerald(for: colorScheme) }
     private var rose: Color { PlayPalette.readableRose(for: colorScheme) }
     private var amber: Color { PlayPalette.readableAmber(for: colorScheme) }
@@ -105,11 +173,38 @@ public struct PlayLessonSessionView: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 22)
+        .focusable(!isTypingCardOpen && !sessionFinished)
+        .focusEffectDisabled()
+        .onKeyPress(phases: .down) { press in
+            store.recordLearningInteraction()
+            return handleKeyboardShortcut(press)
+        }
         .onAppear {
             resetSession()
         }
         .onChange(of: deck.id) { _, _ in
             resetSession()
+        }
+    }
+
+    private func handleKeyboardShortcut(_ press: KeyPress) -> KeyPress.Result {
+        let action = PlaySessionKeyboardPolicy.resolve(
+            key: press.key,
+            modifiers: press.modifiers,
+            card: currentCard,
+            sessionFinished: sessionFinished,
+            cardSolvedCorrectly: cardSolvedCorrectly,
+            isTextInputFocused: isAnyTextInputActive
+        )
+        switch action {
+        case .ignored:
+            return .ignored
+        case .replayAudio(let text):
+            audio.speak(text, languageId: topic.languageId, slow: false)
+            return .handled
+        case .advanceToNextCard:
+            advanceToNextCard()
+            return .handled
         }
     }
 
@@ -750,6 +845,7 @@ public struct PlayLessonSessionView: View {
     }
 
     private func checkTypedAnswer(_ ex: ActiveTypeItExercise) {
+        isTypeFieldFocused = false
         let correct = ex.matches(userInput: typedAnswer, languageId: topic.languageId)
         audio.speak(ex.expectedTarget, languageId: topic.languageId, slow: false)
         recordCardOutcome(
@@ -987,6 +1083,7 @@ public struct PlayLessonSessionView: View {
     }
 
     private func recordCardOutcome(isCorrect: Bool, feedback: String) {
+        store.recordLearningInteraction()
         cardSolvedCorrectly = isCorrect
         cardFeedbackText = feedback
 

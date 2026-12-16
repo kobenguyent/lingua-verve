@@ -209,11 +209,6 @@ public struct PlayMiniGameView: View {
             guard lesson.kind == .vocabBlitz, !blitzFinished, secondsRemaining > 0 else { return }
             secondsRemaining -= 1
         }
-        .focusable()
-        .onKeyPress { press in
-            store.recordLearningInteraction()
-            return handleKeyboardShortcut(press)
-        }
         .trackLearningSession(store: store, activity: .playPath, languageId: topic.languageId, cefrLevel: topic.level)
         .playAdaptiveLessonSheetFrame()
     }
@@ -1381,84 +1376,6 @@ public struct PlayMiniGameView: View {
         }
         .silkyTactile(pressedScale: 0.96)
         .disabled(!enabled)
-    }
-
-    // MARK: - Keyboard Shortcuts (1–9, Backspace, Space, Return)
-
-    private func handleKeyboardShortcut(_ press: KeyPress) -> KeyPress.Result {
-        if press.key == .space, !currentAudioText.isEmpty {
-            NativeAudioEngine.shared.speak(currentAudioText, languageId: topic.languageId, slow: isSlowPlayback)
-            return .handled
-        }
-        if press.key == .return {
-            switch lesson.kind {
-            case .audioCloze:
-                if clozeSolved == true { dismiss(); return .handled }
-                if !clozeSlots.contains(nil) { checkClozeAnswer(); return .handled }
-            case .sentenceBuilder:
-                if builderCheckedCorrect == true { dismiss(); return .handled }
-                if !builderSelected.isEmpty { checkBuilderAnswer(); return .handled }
-            case .vocabBlitz:
-                if blitzFinished { dismiss(); return .handled }
-            default: break
-            }
-            return .ignored
-        }
-        if press.key == .delete {
-            switch lesson.kind {
-            case .audioCloze where clozeSolved != true:
-                if let lastIdx = clozeSlots.lastIndex(where: { $0 != nil }) {
-                    PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                        clozeSlots[lastIdx] = nil
-                        clozeSolved = nil
-                    }
-                    return .handled
-                }
-            case .sentenceBuilder where builderCheckedCorrect != true:
-                if !builderSelected.isEmpty {
-                    PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                        builderSelected.removeLast()
-                        builderCheckedCorrect = nil
-                    }
-                    return .handled
-                }
-            default: break
-            }
-            return .ignored
-        }
-        if let digit = Int(press.characters), digit >= 1, digit <= 9 {
-            let idx = digit - 1
-            switch lesson.kind {
-            case .audioCloze where clozeSolved != true:
-                let options = activeCloze.options
-                guard idx < options.count else { return .ignored }
-                let option = options[idx]
-                guard !clozeSlots.contains(option), let emptyIdx = clozeSlots.firstIndex(where: { $0 == nil }) else { return .ignored }
-                PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                NativeAudioEngine.shared.speak(option, languageId: topic.languageId, slow: false)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                    clozeSlots[emptyIdx] = option
-                    clozeSolved = nil
-                }
-                return .handled
-            case .sentenceBuilder where builderCheckedCorrect != true:
-                guard idx < builderPool.count else { return .ignored }
-                let tile = builderPool[idx]
-                guard !builderSelected.contains(tile) else { return .ignored }
-                PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                NativeAudioEngine.shared.speak(tile.text, languageId: topic.languageId, slow: false)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                    builderSelected.append(tile)
-                    builderCheckedCorrect = nil
-                }
-                return .handled
-            default:
-                return .ignored
-            }
-        }
-        return .ignored
     }
 
     private var currentFeedback: (isPositive: Bool, message: String)? {
