@@ -1241,14 +1241,65 @@ public final class CurriculumStore {
         scheduleCloudSync()
     }
 
+    /// Stress-free zero-heart Play Path: hearts are never deducted on mistakes.
     public func deductPlayHeart() {
-        learnerState.playProfile.hearts = max(1, learnerState.playProfile.hearts - 1)
-        persistLearnerState()
+        // Intentionally a no-op to preserve backwards API compatibility while keeping hearts penalty-free.
     }
 
     public func refillPlayHearts() {
         learnerState.playProfile.hearts = 5
         persistLearnerState()
+    }
+
+    // MARK: - Free Practice Hub: Mistakes Bank & 15-Minute Listening Mute
+
+    public func recordPlayMistake(_ record: PlayMistakeRecord) {
+        var list = learnerState.playProfile.mistakesBank
+        list.removeAll { $0.id == record.id }
+        list.insert(record, at: 0)
+        if list.count > 60 {
+            list = Array(list.prefix(60))
+        }
+        learnerState.playProfile.mistakesBank = list
+        persistLearnerState()
+    }
+
+    public func resolvePlayMistake(id: String) {
+        let before = learnerState.playProfile.mistakesBank.count
+        learnerState.playProfile.mistakesBank.removeAll { $0.id == id }
+        if learnerState.playProfile.mistakesBank.count != before {
+            persistLearnerState()
+        }
+    }
+
+    public func clearPlayMistakes(for languageId: String? = nil) {
+        if let languageId {
+            let norm = LearningLanguage.normalize(languageId)
+            learnerState.playProfile.mistakesBank.removeAll { $0.languageId == norm }
+        } else {
+            learnerState.playProfile.mistakesBank = []
+        }
+        persistLearnerState()
+    }
+
+    public func playMistakes(for languageId: String? = nil) -> [PlayMistakeRecord] {
+        let norm = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        return learnerState.playProfile.mistakesBank.filter { $0.languageId == norm }
+    }
+
+    public func mutePlayListeningFor15Minutes(now: Date = Date()) {
+        learnerState.playProfile.listeningMutedUntil = now.addingTimeInterval(15 * 60)
+        persistLearnerState()
+    }
+
+    public func unmutePlayListening() {
+        learnerState.playProfile.listeningMutedUntil = nil
+        persistLearnerState()
+    }
+
+    public func isPlayListeningMuted(now: Date = Date()) -> Bool {
+        guard let until = learnerState.playProfile.listeningMutedUntil else { return false }
+        return until > now
     }
 
     /// Resets Play Path XP, streak, hearts, completed lessons, chests, quests, and level/topic unlocks to fresh defaults.

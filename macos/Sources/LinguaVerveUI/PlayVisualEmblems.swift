@@ -2435,12 +2435,14 @@ public struct CelestialLessonCardView: View {
 // MARK: - Unified Study Mode & Live Telemetry Command Bar (macOS / iPadOS / iOS)
 
 /// Sleek single-row frosted command bar combining the custom animated Study Mode switcher,
-/// live Streak / XP / Hearts telemetry, Imperial Rank pill, and Learner Profile identity.
+/// Unified Floating Liquid Glass Command HUD for Practice Hub & Classic Syllabus (matches Shell B 3-zone geometry).
 public struct PlayStudyCommandBar: View {
-    @Binding public var usePlayfulPath: Bool
+    @Binding public var workspaceMode: CourseWorkspaceMode
+    public let languageCode: String
+    public let cefrLabel: String
     public let streak: Int
     public let totalXP: Int
-    public let hearts: Int
+    public let mistakesCount: Int
     public let leagueRank: Int
     public let rankProgress: RankProgressSnapshot
     public let avatarId: PlayAvatarID
@@ -2448,15 +2450,16 @@ public struct PlayStudyCommandBar: View {
     public let onOpenLeague: () -> Void
     public let onOpenProfile: () -> Void
 
-    @Namespace private var modeSwitchNS
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
-        usePlayfulPath: Binding<Bool>,
+        workspaceMode: Binding<CourseWorkspaceMode>,
+        languageCode: String = "DE",
+        cefrLabel: String = "A1",
         streak: Int,
         totalXP: Int,
-        hearts: Int,
+        mistakesCount: Int = 0,
         leagueRank: Int,
         rankProgress: RankProgressSnapshot,
         avatarId: PlayAvatarID,
@@ -2464,10 +2467,12 @@ public struct PlayStudyCommandBar: View {
         onOpenLeague: @escaping () -> Void,
         onOpenProfile: @escaping () -> Void
     ) {
-        self._usePlayfulPath = usePlayfulPath
+        self._workspaceMode = workspaceMode
+        self.languageCode = languageCode
+        self.cefrLabel = cefrLabel
         self.streak = streak
         self.totalXP = totalXP
-        self.hearts = hearts
+        self.mistakesCount = mistakesCount
         self.leagueRank = leagueRank
         self.rankProgress = rankProgress
         self.avatarId = avatarId
@@ -2478,199 +2483,83 @@ public struct PlayStudyCommandBar: View {
 
     public var body: some View {
         ViewThatFits(in: .horizontal) {
-            // Wide macOS / iPadOS: Single unified architectural command bar
-            HStack(spacing: 14) {
-                modeSwitcherPill
-
-                if usePlayfulPath {
-                    Rectangle()
-                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.09))
-                        .frame(width: 1, height: 22)
-                        .transition(.opacity)
-
-                    telemetryCluster
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            // Wide macOS / iPadOS: Floating 3-zone HUD matching Shell B (no outer box)
+            ZStack {
+                HStack(spacing: 12) {
+                    contextStatusPill
+                    Spacer(minLength: 12)
+                    HStack(spacing: 8) {
+                        telemetryCluster
+                        identityAndRankCluster
+                    }
                 }
 
-                Spacer(minLength: 10)
-
-                identityAndRankCluster
+                modeSwitcherPill
             }
 
-            // Compact iOS / split-view fallback: Clean two-row stacked bar
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    modeSwitcherPill
+            // Compact iOS / split-view fallback
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    contextStatusPill
                     Spacer(minLength: 4)
                     identityAndRankCluster
                 }
-                if usePlayfulPath {
-                    telemetryCluster
-                }
+                modeSwitcherPill
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(
-                    colorScheme == .dark
-                        ? Color.white.opacity(0.038)
-                        : Color.black.opacity(0.025)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(colorScheme == .dark ? 0.14 : 0.65),
-                                    Color.primary.opacity(colorScheme == .dark ? 0.05 : 0.08)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
-                )
-        )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.05),
-            radius: 12,
-            y: 4
-        )
-        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: usePlayfulPath)
+        .animation(reduceMotion ? .none : LVMotion.snappyPill, value: workspaceMode)
     }
 
-    // MARK: - Left: Custom Animated Mode Switcher
-
-    private var modeSwitcherPill: some View {
-        let emerald = PlayPalette.readableEmerald(for: colorScheme)
-
-        return HStack(spacing: 3) {
-            modeOptionButton(
-                title: "Play Path",
-                badge: "72",
-                systemIcon: "sparkles",
-                isSelected: usePlayfulPath,
-                accent: emerald
-            ) {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                    usePlayfulPath = true
-                }
-            }
-
-            modeOptionButton(
-                title: "Classic Syllabus",
-                badge: nil,
-                systemIcon: "book.closed.fill",
-                isSelected: !usePlayfulPath,
-                accent: PlayPalette.readableSky(for: colorScheme)
-            ) {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                    usePlayfulPath = false
-                }
-            }
-        }
-        .padding(3.5)
-        .background(
-            Capsule()
-                .fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.055))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07), lineWidth: 1)
-                )
-        )
-    }
-
-    private func modeOptionButton(
-        title: String,
-        badge: String?,
-        systemIcon: String,
-        isSelected: Bool,
-        accent: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: systemIcon)
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(isSelected ? accent : Color.secondary)
-
-                Text(title)
-                    .scaledFont(size: 12.5, weight: isSelected ? .bold : .semibold, design: .rounded)
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                if let badge {
-                    Text(badge)
-                        .scaledFont(size: 10, weight: .bold, design: .monospaced)
-                        .monospacedDigit()
-                        .foregroundStyle(isSelected ? accent : Color.secondary.opacity(0.85))
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? accent.opacity(0.16) : Color.primary.opacity(0.06))
-                        )
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6.5)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(
-                            colorScheme == .dark
-                                ? Color.white.opacity(0.11)
-                                : Color.white
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(accent.opacity(colorScheme == .dark ? 0.45 : 0.30), lineWidth: 1)
-                        )
-                        .shadow(color: accent.opacity(colorScheme == .dark ? 0.22 : 0.14), radius: 8, y: 2)
-                        .matchedGeometryEffect(id: "studyModeActivePill", in: modeSwitchNS)
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Center: Live Telemetry Cluster
-
-    private var telemetryCluster: some View {
-        let amber = PlayPalette.readableAmber(for: colorScheme)
-        let emerald = PlayPalette.readableEmerald(for: colorScheme)
-        let rose = PlayPalette.readableRose(for: colorScheme)
+    private var contextStatusPill: some View {
+        let accent = workspaceMode == .practice ? LVPalette.sapphire(for: colorScheme) : LVPalette.emerald(for: colorScheme)
+        let label = workspaceMode == .practice ? "Practice Hub" : "Classic Syllabus"
 
         return HStack(spacing: 8) {
-            telemetryChip(tint: amber) {
-                AnimatedStreakFlameEmblem(size: 14)
-                Text("\(streak)d")
-                    .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(amber)
-            }
+            Text("\(languageCode) · \(cefrLabel)")
+                .lvFont(12.5, weight: .bold, monospacedDigits: true)
+                .foregroundStyle(accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(Capsule(style: .continuous).fill(accent.opacity(0.16)))
 
-            telemetryChip(tint: emerald) {
-                AnimatedXPGemEmblem(size: 14)
-                Text("\(totalXP) XP")
-                    .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.primary)
-            }
-
-            telemetryChip(tint: rose) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(rose)
-                Text("\(hearts)")
-                    .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.primary)
-            }
+            Text(label)
+                .lvFont(LVTypography.eyebrowAndPill, weight: .semibold)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
         }
+        .padding(.leading, 7)
+        .padding(.trailing, 14)
+        .padding(.vertical, 6)
+        .background(
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule(style: .continuous).fill(LVPalette.surfaceSubtle(for: colorScheme)))
+                .overlay(Capsule(style: .continuous).strokeBorder(LVPalette.hairline(for: colorScheme), lineWidth: 1))
+        )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06), radius: 10, y: 4)
+    }
+
+    // MARK: - Center: 3-Way Liquid Glass Segmented Switcher
+
+    private var modeSwitcherPill: some View {
+        LVSegmentedControl(
+            options: [
+                LVSegmentedOption(id: CourseWorkspaceMode.playPath, title: "Play Path", systemImage: "sparkles"),
+                LVSegmentedOption(id: CourseWorkspaceMode.practice, title: "Practice", badgeCount: mistakesCount > 0 ? mistakesCount : nil),
+                LVSegmentedOption(id: CourseWorkspaceMode.classic, title: "Classic")
+            ],
+            selection: $workspaceMode
+        )
+    }
+
+    // MARK: - Right: Live Telemetry Cluster (Zero Hearts)
+
+    private var telemetryCluster: some View {
+        LVJewelFlamePill(
+            primaryValue: "\(streak)d",
+            primaryLabel: "",
+            secondaryXP: totalXP
+        )
     }
 
     private func telemetryChip<Content: View>(tint: Color, @ViewBuilder content: () -> Content) -> some View {

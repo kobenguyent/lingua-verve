@@ -109,7 +109,8 @@ public struct PlayMiniGameView: View {
             kind: lesson.kind,
             subStep: activeSubStep,
             aiRound: activeAIRound,
-            variantOffset: sessionReloadNonce
+            variantOffset: sessionReloadNonce,
+            isListeningMuted: store.isPlayListeningMuted()
         )
     }
 
@@ -270,8 +271,7 @@ public struct PlayMiniGameView: View {
     // MARK: - Minimal Top Chrome
 
     private var minimalTopBar: some View {
-        let rose = PlayPalette.readableRose(for: colorScheme)
-        let amber = PlayPalette.readableAmber(for: colorScheme)
+        let amber = LVPalette.flameAmber(for: colorScheme)
         let isDark = colorScheme == .dark
 
         return HStack(spacing: 16) {
@@ -293,56 +293,26 @@ public struct PlayMiniGameView: View {
             .silkyTactile(pressedScale: 0.92)
             .help("Close lesson")
 
-            // Continuous Sky -> Emerald progress rail
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.09))
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [PlayPalette.primaryColor(for: .sky), PlayPalette.primaryColor(for: .emerald)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(width: max(16, geo.size.width * lessonProgress))
-                        .shadow(color: PlayPalette.primaryColor(for: .sky).opacity(0.35), radius: 6, y: 0)
-                        .animation(.spring(response: 0.45, dampingFraction: 0.86), value: lessonProgress)
-                }
-            }
-            .frame(height: 8)
+            Spacer(minLength: 8)
+
+            Text("\(topic.subStage) · \(topic.title)")
+                .lvFont(14, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Spacer(minLength: 8)
 
             // +XP Pill
             Text("+\(lessonBaseXP) XP")
-                .scaledFont(size: 12, weight: .bold, design: .monospaced)
-                .monospacedDigit()
+                .lvFont(12.5, weight: .bold, monospacedDigits: true)
                 .foregroundStyle(amber)
-                .padding(.horizontal, 11)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 5.5)
                 .background(
                     Capsule()
                         .fill(amber.opacity(0.11))
                         .overlay(Capsule().strokeBorder(amber.opacity(0.26), lineWidth: 1))
                 )
-
-            // Hearts Pill
-            HStack(spacing: 5) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(rose)
-                Text("\(store.playProfile.hearts)")
-                    .scaledFont(size: 13.5, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(rose)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5.5)
-            .background(
-                Capsule()
-                    .fill(rose.opacity(0.11))
-                    .overlay(Capsule().strokeBorder(rose.opacity(0.25), lineWidth: 1))
-            )
         }
         .frame(maxWidth: 920)
         .frame(maxWidth: .infinity)
@@ -354,64 +324,38 @@ public struct PlayMiniGameView: View {
     // MARK: - Apple Glass Monolith Container
 
     private var monolithCard: some View {
-        let isDark = colorScheme == .dark
-
-        return VStack(spacing: 0) {
-            aiRemixDeckBar
-            Divider().opacity(isDark ? 0.16 : 0.10)
-            PlayLessonSessionView(
-                store: store,
-                topic: topic,
-                lesson: lesson,
-                deck: activeSessionDeck,
-                accentColor: stageAccentColor,
-                onProgressChanged: { progress in
-                    sessionProgress = progress
-                },
-                onSessionCompleted: { gained in
-                    earnedXP = gained
-                    onEarnedXP(gained)
-                },
-                onAdvanceSubStep: { nextStep in
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                        activeSubStep = nextStep
-                        sessionProgress = 0.08
-                        syncRoundSelectionForSubStep(nextStep, autoGenerateIfNeeded: nextStep >= 2)
+        LVGlassCard(cornerRadius: LVRadius.card, contentPadding: 0) {
+            VStack(spacing: 0) {
+                aiRemixDeckBar
+                Rectangle()
+                    .fill(LVPalette.hairline(for: colorScheme))
+                    .frame(height: 1)
+                PlayLessonSessionView(
+                    store: store,
+                    topic: topic,
+                    lesson: lesson,
+                    deck: activeSessionDeck,
+                    accentColor: stageAccentColor,
+                    onProgressChanged: { progress in
+                        sessionProgress = progress
+                    },
+                    onSessionCompleted: { gained in
+                        earnedXP = gained
+                        onEarnedXP(gained)
+                    },
+                    onAdvanceSubStep: { nextStep in
+                        withAnimation(reduceMotion ? .none : LVMotion.liquidMorph) {
+                            activeSubStep = nextStep
+                            sessionProgress = 0.08
+                            syncRoundSelectionForSubStep(nextStep, autoGenerateIfNeeded: false)
+                        }
+                    },
+                    onClose: {
+                        dismiss()
                     }
-                },
-                onClose: {
-                    dismiss()
-                }
-            )
+                )
+            }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: isDark
-                            ? [Color.white.opacity(0.052), Color.white.opacity(0.018)]
-                            : [Color.white.opacity(0.92), Color.white.opacity(0.78)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.primary.opacity(isDark ? 0.14 : 0.10),
-                            Color.primary.opacity(isDark ? 0.06 : 0.05)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-        )
-        .shadow(color: Color.black.opacity(isDark ? 0.44 : 0.10), radius: 34, y: 18)
     }
 
     // MARK: - Shared Centered Island Crown & Fade Hairline

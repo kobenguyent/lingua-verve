@@ -27,6 +27,7 @@ public struct PlayStoryAndQuestView: View {
     @State private var storyWrongHint: String? = nil
     @State private var storyWrongOptionId: String? = nil
     @State private var storyDone: Bool = false
+    @State private var showEnglishGlosses: Bool = true
     @State private var earnedXP: Int = 0
 
     // Boss Quest state
@@ -438,9 +439,23 @@ public struct PlayStoryAndQuestView: View {
                     .multilineTextAlignment(.center)
 
                 Text("Listen to the dialogue and pick the most natural \(LearningLanguage.from(topic.languageId).name) response.")
-                    .scaledFont(size: 13.5, weight: .medium, design: .rounded)
+                    .lvFont(LVTypography.directive, weight: .medium)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+
+                Button {
+                    withAnimation(reduceMotion ? .none : LVMotion.snappyPill) {
+                        showEnglishGlosses.toggle()
+                    }
+                } label: {
+                    Label(showEnglishGlosses ? "Hide English" : "Show English", systemImage: showEnglishGlosses ? "eye.slash" : "eye")
+                        .lvFont(13, weight: .semibold)
+                        .foregroundStyle(amber)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(amber.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 32)
             .padding(.top, 26)
@@ -627,16 +642,18 @@ public struct PlayStoryAndQuestView: View {
 
                 HStack(alignment: .center, spacing: 12) {
                     if !bubble.isLearner {
-                        FancyAudioOrbButton(text: bubble.line, languageId: topic.languageId, showLabel: false, includeSlowButton: false)
+                        LVSpeakerButton(style: .inline, isSpeaking: NativeAudioEngine.shared.currentlySpeakingText == bubble.line) {
+                            NativeAudioEngine.shared.speak(bubble.line, languageId: topic.languageId)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(bubble.line)
-                            .scaledFont(size: 15.5, weight: .semibold, design: .rounded)
+                            .lvFont(17, weight: .semibold)
                             .foregroundStyle(.primary)
-                        if !bubble.gloss.isEmpty {
+                        if showEnglishGlosses && !bubble.gloss.isEmpty {
                             Text(bubble.gloss)
-                                .scaledFont(size: 13, weight: .regular, design: .rounded)
+                                .lvFont(14, weight: .regular)
                                 .foregroundStyle(.secondary)
                         }
                     }

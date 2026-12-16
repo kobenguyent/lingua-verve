@@ -1186,9 +1186,9 @@ public final class PlayVariationBank: @unchecked Sendable {
     }
 }
 
-// MARK: - 5-Card Multi-Activity Lesson Session Builder
+// MARK: - Multi-Activity Lesson Session Builder (0ms PlayTemplateEngine Bridge)
 
-/// Assembles a guaranteed-valid, 5-card multimodal lesson session (`PlayLessonSessionDeck`)
+/// Assembles a guaranteed-valid, 6/6/8-card multimodal lesson session (`PlayLessonSessionDeck`)
 /// weighted to each node's signature skill with progressive `1/3 Learn -> 2/3 Practice -> 3/3 Master` scaffolding.
 public enum PlayLessonSessionBuilder {
     public static func buildDeck(
@@ -1196,200 +1196,16 @@ public enum PlayLessonSessionBuilder {
         kind: PlayLessonKind,
         subStep: Int,
         aiRound: PlayAIRemixRound? = nil,
-        variantOffset: Int = 0
+        variantOffset: Int = 0,
+        isListeningMuted: Bool = false
     ) -> PlayLessonSessionDeck {
-        let step = min(3, max(1, subStep))
-        let bank = PlayVariationBank.shared
-        let idPrefix = "\(topic.id)-\(kind.rawValue)-s\(step)-v\(variantOffset)"
-        let showGlosses = (step == 1)
-        let audioOnlyMatch = (step >= 2)
-
-        // Gather distinct exercises for this sub-step from Core + PlayVariationBank + optional Cloud AI round
-        let primaryCloze: AudioClozeExercise = {
-            if let aiCloze = aiRound?.cloze { return aiCloze }
-            if step == 1 { return topic.cloze }
-            return bank.variationRound(for: topic, kind: .audioCloze, subStep: step, variantOffset: variantOffset).cloze ?? topic.cloze
-        }()
-        let secondaryCloze: AudioClozeExercise = {
-            let altStep = step == 3 ? 2 : 3
-            return bank.variationRound(for: topic, kind: .audioCloze, subStep: altStep, variantOffset: variantOffset + 1).cloze ?? topic.cloze
-        }()
-
-        let primaryBuilder: SentenceBuilderExercise = {
-            if let aiBuilder = aiRound?.builder { return aiBuilder }
-            if step == 1 { return topic.builder }
-            return bank.variationRound(for: topic, kind: .sentenceBuilder, subStep: step, variantOffset: variantOffset).builder ?? topic.builder
-        }()
-        let secondaryBuilder: SentenceBuilderExercise = {
-            let altStep = step == 3 ? 2 : 3
-            return bank.variationRound(for: topic, kind: .sentenceBuilder, subStep: altStep, variantOffset: variantOffset + 1).builder ?? topic.builder
-        }()
-
-        let primaryTrap: SpotTheTrapExercise = {
-            if let aiTrap = aiRound?.mixPack?.trap { return aiTrap }
-            if step == 1 {
-                let langName = LearningLanguage.from(topic.languageId).name
-                return SpotTheTrapExercise(
-                    prompt: "Spot the natural \(langName) phrasing:",
-                    naturalSentence: topic.guidebook.trapRight,
-                    trapSentence: topic.guidebook.trapWrong,
-                    explanation: topic.guidebook.trapReason
-                )
-            }
-            return bank.mixWorkoutPack(for: topic, subStep: step, variantOffset: variantOffset).trap
-        }()
-
-        let primaryPairs: [MatchBlitzPair] = {
-            if let aiPairs = aiRound?.matchPairs, aiPairs.count >= 4 { return Array(aiPairs.prefix(5)) }
-            if step == 1 { return Array(topic.matchPairs.prefix(5)) }
-            let round = bank.variationRound(for: topic, kind: .vocabBlitz, subStep: step, variantOffset: variantOffset)
-            return Array((round.matchPairs ?? topic.matchPairs).prefix(5))
-        }()
-        let secondaryPairs: [MatchBlitzPair] = {
-            let altStep = step == 3 ? 2 : 3
-            let round = bank.variationRound(for: topic, kind: .vocabBlitz, subStep: altStep, variantOffset: variantOffset + 1)
-            return Array((round.matchPairs ?? topic.matchPairs).prefix(5))
-        }()
-        let audioMatchPairs = Array((step == 1 ? primaryPairs : secondaryPairs).prefix(4))
-
-        let listenPick = buildListenPickMeaning(for: topic, step: step, variantOffset: variantOffset)
-        let activeType = buildActiveTypeIt(for: topic, builder: primaryBuilder, step: step)
-
-        let cards: [PlayActivityCard]
-        switch kind {
-        case .audioCloze:
-            cards = [
-                .listenPickMeaning(id: "\(idPrefix)-c1", exercise: listenPick),
-                .audioCloze(id: "\(idPrefix)-c2", exercise: primaryCloze),
-                .spotTheTrap(id: "\(idPrefix)-c3", exercise: primaryTrap),
-                .vocabMatch(id: "\(idPrefix)-c4", pairs: audioMatchPairs, audioOnlyLeft: audioOnlyMatch),
-                step >= 3
-                    ? .activeTypeIt(id: "\(idPrefix)-c5", exercise: activeType)
-                    : .audioCloze(id: "\(idPrefix)-c5", exercise: secondaryCloze)
-            ]
-
-        case .sentenceBuilder:
-            cards = [
-                .spotTheTrap(id: "\(idPrefix)-c1", exercise: primaryTrap),
-                .sentenceBuilder(id: "\(idPrefix)-c2", exercise: primaryBuilder, showGlosses: showGlosses),
-                .audioCloze(id: "\(idPrefix)-c3", exercise: primaryCloze),
-                .sentenceBuilder(id: "\(idPrefix)-c4", exercise: secondaryBuilder, showGlosses: false),
-                step >= 3
-                    ? .activeTypeIt(id: "\(idPrefix)-c5", exercise: activeType)
-                    : (step == 2
-                        ? .vocabMatch(id: "\(idPrefix)-c5", pairs: audioMatchPairs, audioOnlyLeft: true)
-                        : .listenPickMeaning(id: "\(idPrefix)-c5", exercise: listenPick))
-            ]
-
-        case .vocabBlitz:
-            cards = [
-                .vocabMatch(id: "\(idPrefix)-c1", pairs: primaryPairs, audioOnlyLeft: false),
-                .listenPickMeaning(id: "\(idPrefix)-c2", exercise: listenPick),
-                .vocabMatch(id: "\(idPrefix)-c3", pairs: audioMatchPairs, audioOnlyLeft: audioOnlyMatch),
-                .spotTheTrap(id: "\(idPrefix)-c4", exercise: primaryTrap),
-                step >= 3
-                    ? .activeTypeIt(id: "\(idPrefix)-c5", exercise: activeType)
-                    : .vocabMatch(id: "\(idPrefix)-c5", pairs: secondaryPairs, audioOnlyLeft: false)
-            ]
-
-        default:
-            cards = [
-                .listenPickMeaning(id: "\(idPrefix)-c1", exercise: listenPick),
-                .spotTheTrap(id: "\(idPrefix)-c2", exercise: primaryTrap),
-                .sentenceBuilder(id: "\(idPrefix)-c3", exercise: primaryBuilder, showGlosses: showGlosses),
-                .vocabMatch(id: "\(idPrefix)-c4", pairs: audioMatchPairs, audioOnlyLeft: audioOnlyMatch),
-                .activeTypeIt(id: "\(idPrefix)-c5", exercise: activeType)
-            ]
-        }
-
-        let sourceLabel: String = {
-            if let ai = aiRound, !ai.modelLabel.isEmpty { return ai.modelLabel }
-            return step == 1 ? "Curated Learn Session" : "Curated Multi-Activity Pack"
-        }()
-
-        return PlayLessonSessionDeck(
-            id: idPrefix,
-            topicId: topic.id,
-            languageId: topic.languageId,
-            cefrLevel: topic.level,
-            lessonKind: kind,
-            subStep: step,
-            sourceLabel: sourceLabel,
-            cards: cards
+        PlayTemplateEngine.buildDeck(
+            topic: topic,
+            kind: kind,
+            subStep: subStep,
+            aiRound: aiRound,
+            variantOffset: variantOffset,
+            isListeningMuted: isListeningMuted
         )
-    }
-
-    private static func buildListenPickMeaning(
-        for topic: PlayTopicUnit,
-        step: Int,
-        variantOffset: Int
-    ) -> ListenPickMeaningExercise {
-        let phrases = topic.guidebook.phrases
-        let targetSentence: String
-        let correctEnglish: String
-        let note: String
-
-        if !phrases.isEmpty {
-            let pick = phrases[abs(step - 1 + variantOffset) % phrases.count]
-            targetSentence = pick.german
-            correctEnglish = pick.english
-            note = pick.grammarNote
-        } else {
-            targetSentence = topic.cloze.spokenGerman
-            correctEnglish = topic.cloze.translation
-            note = topic.guidebook.conceptHeading
-        }
-
-        var options: [String] = [correctEnglish]
-        var seen: Set<String> = [correctEnglish.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)]
-
-        let distractorPool: [String] =
-            phrases.map(\.english)
-            + [topic.cloze.translation, topic.builder.promptEnglish]
-            + topic.matchPairs.map(\.english)
-            + [
-                "Excuse me, where is the train station?",
-                "I would like to pay separately, please.",
-                "We are meeting tomorrow morning at nine."
-            ]
-
-        for candidate in distractorPool where options.count < 3 {
-            let clean = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-            let norm = clean.lowercased()
-            guard !clean.isEmpty, seen.insert(norm).inserted else { continue }
-            options.append(clean)
-        }
-
-        let shuffled = deterministicShuffleStrings(options, seed: targetSentence.count + step * 17 + variantOffset * 7)
-        return ListenPickMeaningExercise(
-            spokenTarget: targetSentence,
-            correctMeaning: correctEnglish,
-            options: shuffled,
-            grammarNote: note.isEmpty ? topic.guidebook.conceptHeading : note
-        )
-    }
-
-    private static func buildActiveTypeIt(
-        for topic: PlayTopicUnit,
-        builder: SentenceBuilderExercise,
-        step: Int
-    ) -> ActiveTypeItExercise {
-        let firstToken = builder.targetTokens.first
-        return ActiveTypeItExercise(
-            promptEnglish: builder.promptEnglish,
-            expectedTarget: builder.spokenGerman,
-            hintPrefix: step <= 2 ? firstToken : nil,
-            grammarTip: builder.grammarTip.isEmpty ? topic.guidebook.conceptHeading : builder.grammarTip
-        )
-    }
-
-    private static func deterministicShuffleStrings(_ items: [String], seed: Int) -> [String] {
-        guard items.count > 1 else { return items }
-        var arr = items
-        for i in stride(from: arr.count - 1, through: 1, by: -1) {
-            let j = abs(seed * 31 + i * 13) % (i + 1)
-            arr.swapAt(i, j)
-        }
-        return arr
     }
 }

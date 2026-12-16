@@ -19,16 +19,20 @@ public struct PlayActivitySelection: Identifiable, Hashable {
 /// Multi-Topic German A1–C2 Stepping-Stone Journey Path (12 Topics × 6 Lessons per Level).
 public struct PlayfulPathNativeView: View {
     @Bindable var store: CurriculumStore
+    @Binding public var workspaceMode: CourseWorkspaceMode
     public var showEmbeddedHud: Bool
     public var onOpenProfile: () -> Void
     public var onOpenLeague: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTopicFilter: Int? = nil // nil = All 12 Topics
     @State private var expandedTopicId: String? = nil
     @State private var visibleTopicNumber: Int = 1
     @State private var showScrollToActiveButton: Bool = false
     @State private var showTopicPickerPopover: Bool = false
+    @State private var showCourseMenuPopover: Bool = false
+    @State private var showGoalsPopover: Bool = false
     @State private var scrollTargetID: String? = nil
     @State private var guidebookTopic: PlayTopicUnit? = nil
     @State private var activeActivity: PlayActivitySelection? = nil
@@ -41,11 +45,13 @@ public struct PlayfulPathNativeView: View {
 
     public init(
         store: CurriculumStore,
+        workspaceMode: Binding<CourseWorkspaceMode> = .constant(.playPath),
         showEmbeddedHud: Bool = true,
         onOpenProfile: @escaping () -> Void,
         onOpenLeague: @escaping () -> Void
     ) {
         self.store = store
+        self._workspaceMode = workspaceMode
         self.showEmbeddedHud = showEmbeddedHud
         self.onOpenProfile = onOpenProfile
         self.onOpenLeague = onOpenLeague
@@ -79,61 +85,113 @@ public struct PlayfulPathNativeView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            // Live Play HUD (shown only when not hosted inside the unified Study Command Bar)
-            if showEmbeddedHud {
-                playHudBar
-            }
+        GeometryReader { layoutGeo in
+            let showDockedGoalsRail = !showEmbeddedHud && layoutGeo.size.width >= 940
 
-            // Transient XP / Chest Celebration Toast
-            if let message = bannerMessage {
-                HStack(spacing: 10) {
-                    AnimatedXPGemEmblem(size: 16)
-                    Text(message)
-                        .scaledFont(size: 13.5, weight: .semibold, design: .rounded)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(PlayPalette.readableSky(for: colorScheme).opacity(0.14))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(PlayPalette.readableSky(for: colorScheme).opacity(0.35), lineWidth: 1)
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    // Dedicated 54pt Pinned Sub-Header (Zero Scroll Overlap)
+                    if showEmbeddedHud {
+                        playHudBar
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                    } else {
+                        shellBTopHUD(showGoalsButton: !showDockedGoalsRail)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            .background {
+                                ZStack {
+                                    Rectangle().fill(.ultraThinMaterial)
+                                    Rectangle().fill(
+                                        colorScheme == .dark
+                                            ? Color.white.opacity(0.025)
+                                            : Color.white.opacity(0.40)
+                                    )
+                                }
+                            }
+                            .overlay(alignment: .bottom) {
+                                Rectangle()
+                                    .fill(LVPalette.hairline(for: colorScheme))
+                                    .frame(height: 1)
+                            }
+                    }
+
+                    // Transient XP / Chest Celebration Toast
+                    if let message = bannerMessage {
+                        HStack(spacing: 10) {
+                            AnimatedXPGemEmblem(size: 16)
+                            Text(message)
+                                .lvFont(14, weight: .semibold)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: 680)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(.ultraThinMaterial)
+                                .overlay(Capsule(style: .continuous).fill(LVPalette.skyGlow(for: colorScheme).opacity(0.14)))
+                                .overlay(Capsule(style: .continuous).strokeBorder(LVPalette.skyGlow(for: colorScheme).opacity(0.35), lineWidth: 1))
                         )
-                )
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
-            // Unclipped CEFR A1–C2 Pill Switcher + 12-Topic Filter Strip
-            levelAndTopicFilterCard
-
-            // Responsive Main Content: Deterministic width breakpoint so A1–C2 ALWAYS keep identical 2-column macOS layout
-            GeometryReader { layoutGeo in
-                if layoutGeo.size.width >= 760 {
-                    HStack(alignment: .top, spacing: 20) {
-                        continuousCelestialViewport
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        ScrollView(.vertical, showsIndicators: false) {
-                            questsAndLeagueSidebar
-                                .padding(.bottom, 16)
-                        }
-                        .frame(width: 340)
+                        .padding(.top, 10)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 18) {
-                            continuousCelestialViewport
-                                .frame(height: 620)
-                            questsAndLeagueSidebar
+
+                    // Layout 2 — Framed Bento Island Grid (Zero Overlap, Balanced Right Quests + League Stack)
+                    HStack(alignment: .top, spacing: 18) {
+                        continuousCelestialViewport(hasDockedRightRail: false)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        if showDockedGoalsRail {
+                            ScrollView(.vertical, showsIndicators: false) {
+                                VStack(spacing: 16) {
+                                    bentoDailyQuestsCard
+                                    bentoLeagueCard
+                                }
+                                .padding(.bottom, 16)
+                            }
+                            .scrollClipDisabled()
+                            .frame(width: 364)
                         }
-                        .padding(.bottom, 16)
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 16)
+                    .padding(.bottom, 18)
+                    .frame(maxWidth: 1240, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                // Tap-outside scrim to smoothly close anchored HUD popovers
+                if showCourseMenuPopover || (!showDockedGoalsRail && showGoalsPopover) {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                                showCourseMenuPopover = false
+                                showGoalsPopover = false
+                            }
+                        }
+                        .zIndex(20)
+                }
+
+                // Anchored Popover Layer (Course Menu + Compact Goals Popover)
+                HStack(alignment: .top) {
+                    if showCourseMenuPopover {
+                        shellBCourseMenuPopover
+                            .transition(LVMotion.popoverTransition(anchor: .topLeading, reduceMotion: reduceMotion))
+                    }
+                    Spacer(minLength: 0)
+                    if !showDockedGoalsRail && showGoalsPopover {
+                        shellBGoalsPopover
+                            .transition(LVMotion.popoverTransition(anchor: .topTrailing, reduceMotion: reduceMotion))
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 60)
+                .zIndex(30)
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .sheet(item: $guidebookTopic) { topic in
             TopicGuidebookSheetView(topic: topic, store: store, totalTopicsInLevel: max(1, levelTopics.count))
@@ -231,6 +289,735 @@ public struct PlayfulPathNativeView: View {
         }
     }
 
+    // MARK: - Shell B Immersive HUD (Floating Liquid Glass Overlays)
+
+    private var currentVisibleTopic: PlayTopicUnit? {
+        levelTopics.first(where: { $0.topicNumber == visibleTopicNumber }) ?? levelTopics.first
+    }
+
+    private var currentLanguageCode: String {
+        switch LearningLanguage.normalize(store.courseLanguageId) {
+        case "german": return "DE"
+        case "french": return "FR"
+        case "japanese": return "JA"
+        default: return "EN"
+        }
+    }
+
+    private func shellBTopHUD(showGoalsButton: Bool) -> some View {
+        let mistakesCount = store.playMistakes(for: store.courseLanguageId).count
+        let streakCount = max(store.studyStreak(), store.playProfile.currentStreak)
+        let emerald = LVPalette.emerald(for: colorScheme)
+
+        return ViewThatFits(in: .horizontal) {
+            // Wide macOS / iPadOS: Layout 2 Pinned Sub-Header (DE ▾ + inline A1-C2 | Centered Segmented | Streak + Profile)
+            ZStack {
+                HStack(spacing: 10) {
+                    HStack(spacing: 5) {
+                        Button {
+                            let opening = !showCourseMenuPopover
+                            withAnimation(reduceMotion ? .none : (opening ? LVMotion.popoverOpen : LVMotion.popoverClose)) {
+                                showGoalsPopover = false
+                                showCourseMenuPopover = opening
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(currentLanguageCode)
+                                    .lvFont(12.5, weight: .bold)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(showCourseMenuPopover ? 180 : 0))
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(LVPalette.surfaceSubtle(for: colorScheme))
+                                    .overlay(
+                                        Capsule(style: .continuous)
+                                            .strokeBorder(showCourseMenuPopover ? emerald.opacity(0.55) : LVPalette.hairline(for: colorScheme), lineWidth: 1)
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(CEFRLevel.allCases) { level in
+                            let selected = store.courseLevel == level
+                            let unlocked = store.isPlayLevelUnlocked(level)
+                            Button {
+                                withAnimation(reduceMotion ? .none : LVMotion.snappyPill) {
+                                    store.courseLevel = level
+                                    selectedTopicFilter = nil
+                                }
+                            } label: {
+                                Text(level.rawValue)
+                                    .lvFont(12, weight: .bold)
+                                    .foregroundStyle(selected ? Color.white : (unlocked ? .primary : .secondary))
+                                    .padding(.horizontal, 9.5)
+                                    .padding(.vertical, 5.5)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(selected ? emerald : LVPalette.surfaceSubtle(for: colorScheme))
+                                            .overlay(
+                                                Capsule(style: .continuous)
+                                                    .strokeBorder(selected ? Color.clear : LVPalette.hairline(for: colorScheme), lineWidth: 1)
+                                            )
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Spacer(minLength: 10)
+
+                    HStack(spacing: 8) {
+                        LVJewelFlamePill(
+                            primaryValue: "\(streakCount)d",
+                            primaryLabel: "",
+                            secondaryXP: store.playProfile.totalXP
+                        )
+                        if showGoalsButton {
+                            shellBGoalsButton
+                        } else {
+                            Button(action: onOpenProfile) {
+                                HStack(spacing: 6) {
+                                    PlayAvatarCrestView(avatarId: store.playProfile.avatarId, size: 20)
+                                    Text(store.displayLearnerName)
+                                        .lvFont(13, weight: .semibold)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                }
+                                .padding(.leading, 6)
+                                .padding(.trailing, 12)
+                                .padding(.vertical, 5.5)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(LVPalette.surfaceSubtle(for: colorScheme))
+                                        .overlay(Capsule(style: .continuous).strokeBorder(LVPalette.hairline(for: colorScheme), lineWidth: 1))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                LVSegmentedControl(
+                    options: [
+                        LVSegmentedOption(id: CourseWorkspaceMode.playPath, title: "Play Path", systemImage: "sparkles"),
+                        LVSegmentedOption(id: CourseWorkspaceMode.practice, title: "Practice", badgeCount: mistakesCount > 0 ? mistakesCount : nil),
+                        LVSegmentedOption(id: CourseWorkspaceMode.classic, title: "Classic")
+                    ],
+                    selection: $workspaceMode
+                )
+            }
+
+            // Compact iOS / split-view fallback: Clean 2-row sub-header
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    shellBCoursePillButton
+                    Spacer(minLength: 4)
+                    if showGoalsButton {
+                        shellBGoalsButton
+                    }
+                }
+                LVSegmentedControl(
+                    options: [
+                        LVSegmentedOption(id: CourseWorkspaceMode.playPath, title: "Play Path", systemImage: "sparkles"),
+                        LVSegmentedOption(id: CourseWorkspaceMode.practice, title: "Practice", badgeCount: mistakesCount > 0 ? mistakesCount : nil),
+                        LVSegmentedOption(id: CourseWorkspaceMode.classic, title: "Classic")
+                    ],
+                    selection: $workspaceMode
+                )
+            }
+        }
+    }
+
+    private var shellBCoursePillButton: some View {
+        let emerald = LVPalette.emerald(for: colorScheme)
+        let topicTitle = currentVisibleTopic?.title ?? "Topic \(visibleTopicNumber)"
+        let subStage = currentVisibleTopic?.subStage ?? store.courseLevel.rawValue
+
+        return Button {
+            let opening = !showCourseMenuPopover
+            withAnimation(reduceMotion ? .none : (opening ? LVMotion.popoverOpen : LVMotion.popoverClose)) {
+                showGoalsPopover = false
+                showCourseMenuPopover = opening
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text("\(currentLanguageCode) · \(subStage)")
+                    .lvFont(12.5, weight: .bold, monospacedDigits: true)
+                    .foregroundStyle(emerald)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule(style: .continuous).fill(emerald.opacity(0.16)))
+
+                Text(topicTitle)
+                    .lvFont(LVTypography.eyebrowAndPill, weight: .semibold)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(showCourseMenuPopover ? 180 : 0))
+            }
+            .padding(.leading, 7)
+            .padding(.trailing, 13)
+            .padding(.vertical, 6)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule(style: .continuous).fill(LVPalette.surfaceSubtle(for: colorScheme)))
+                    .overlay(Capsule(style: .continuous).strokeBorder(showCourseMenuPopover ? emerald.opacity(0.45) : LVPalette.hairline(for: colorScheme), lineWidth: 1))
+            )
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.08), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var shellBGoalsButton: some View {
+        let sky = LVPalette.sapphire(for: colorScheme)
+        return Button {
+            let opening = !showGoalsPopover
+            withAnimation(reduceMotion ? .none : (opening ? LVMotion.popoverOpen : LVMotion.popoverClose)) {
+                showCourseMenuPopover = false
+                showGoalsPopover = opening
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "target")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(showGoalsPopover ? sky : .secondary)
+                Text("Goals")
+                    .lvFont(LVTypography.eyebrowAndPill, weight: .semibold)
+                    .foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 7)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule(style: .continuous).fill(LVPalette.surfaceSubtle(for: colorScheme)))
+                    .overlay(Capsule(style: .continuous).strokeBorder(showGoalsPopover ? sky.opacity(0.50) : LVPalette.hairline(for: colorScheme), lineWidth: 1))
+            )
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.08), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var shellBCourseMenuPopover: some View {
+        let emerald = LVPalette.emerald(for: colorScheme)
+        let sky = LVPalette.sapphire(for: colorScheme)
+        let languages: [(id: String, flag: String, code: String)] = [
+            ("english", "🇬🇧", "EN"),
+            ("german", "🇩🇪", "DE"),
+            ("french", "🇫🇷", "FR"),
+            ("japanese", "🇯🇵", "JA")
+        ]
+        let langCols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
+        let levelCols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 6)
+
+        return LVGlassCard(cornerRadius: LVRadius.panel, contentPadding: 18) {
+            VStack(alignment: .leading, spacing: 16) {
+                // Language Segmented Rail (4 equal columns)
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("LANGUAGE")
+                        .lvFont(11, weight: .bold)
+                        .tracking(1.1)
+                        .foregroundStyle(.secondary)
+
+                    LazyVGrid(columns: langCols, spacing: 6) {
+                        ForEach(languages, id: \.id) { lang in
+                            let selected = LearningLanguage.normalize(store.courseLanguageId) == lang.id
+                            Button {
+                                withAnimation(reduceMotion ? .none : LVMotion.snappyPill) {
+                                    store.courseLanguageId = lang.id
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(lang.flag)
+                                        .font(.system(size: 13))
+                                    Text(lang.code)
+                                        .lvFont(13, weight: selected ? .bold : .semibold)
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(selected ? Color.white : .primary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(selected ? sky : Color.clear)
+                                        .shadow(color: selected ? sky.opacity(0.32) : .clear, radius: 6, y: 2)
+                                )
+                                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(LVPalette.surfaceSubtle(for: colorScheme))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(LVPalette.hairline(for: colorScheme), lineWidth: 1)
+                            )
+                    )
+                }
+
+                // CEFR A1-C2 Equal 6-Column Grid (zero line wrapping)
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text("CEFR LEVEL")
+                            .lvFont(11, weight: .bold)
+                            .tracking(1.1)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(store.isPlayLevelUnlocked(store.courseLevel) ? "Unlocked" : "Jump Test Ready")
+                            .lvFont(11, weight: .semibold)
+                            .foregroundStyle(store.isPlayLevelUnlocked(store.courseLevel) ? emerald : LVPalette.flameAmber(for: colorScheme))
+                    }
+
+                    LazyVGrid(columns: levelCols, spacing: 6) {
+                        ForEach(CEFRLevel.allCases) { level in
+                            let selected = store.courseLevel == level
+                            let unlocked = store.isPlayLevelUnlocked(level)
+                            Button {
+                                withAnimation(reduceMotion ? .none : LVMotion.snappyPill) {
+                                    store.courseLevel = level
+                                    selectedTopicFilter = nil
+                                }
+                            } label: {
+                                VStack(spacing: 2) {
+                                    Text(level.rawValue)
+                                        .lvFont(13, weight: .bold)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                    if !unlocked {
+                                        Image(systemName: "lock.fill")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                            .opacity(0.75)
+                                    } else {
+                                        Circle()
+                                            .fill(selected ? Color.white.opacity(0.85) : emerald.opacity(0.75))
+                                            .frame(width: 4, height: 4)
+                                    }
+                                }
+                                .foregroundStyle(selected ? Color.white : (unlocked ? .primary : .secondary))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(selected ? emerald : LVPalette.surfaceSubtle(for: colorScheme))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .strokeBorder(
+                                                    selected ? Color.white.opacity(0.28) : LVPalette.hairline(for: colorScheme),
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                        .shadow(color: selected ? emerald.opacity(0.32) : .clear, radius: 6, y: 2)
+                                )
+                                .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Rectangle()
+                    .fill(LVPalette.hairline(for: colorScheme))
+                    .frame(height: 1)
+
+                // 12-Topic Quick Jump List
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .center) {
+                        Text("TOPICS · \(store.courseLevel.rawValue)")
+                            .lvFont(11, weight: .bold)
+                            .tracking(1.1)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if let topic = currentVisibleTopic {
+                            Button {
+                                withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                                    showCourseMenuPopover = false
+                                }
+                                guidebookTopic = topic
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "book.closed.fill")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                    Text("Guidebook")
+                                        .lvFont(12, weight: .semibold)
+                                }
+                                .foregroundStyle(sky)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4.5)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(sky.opacity(0.14))
+                                        .overlay(Capsule(style: .continuous).strokeBorder(sky.opacity(0.30), lineWidth: 1))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 4) {
+                            ForEach(levelTopics) { topic in
+                                let isCurrent = topic.topicNumber == visibleTopicNumber
+                                let isDone = store.isPlayTopicCompleted(topic)
+                                let doneLessons = store.completedPlayableLessonCount(in: topic)
+                                let totalLessons = max(1, store.playableLessons(in: topic).count)
+
+                                Button {
+                                    visibleTopicNumber = topic.topicNumber
+                                    scrollTargetID = "topic-anchor-\(topic.topicNumber)"
+                                    withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                                        showCourseMenuPopover = false
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Text("\(topic.topicNumber)")
+                                            .lvFont(11.5, weight: .bold, monospacedDigits: true)
+                                            .foregroundStyle(isDone ? emerald : (isCurrent ? Color.white : .secondary))
+                                            .frame(width: 24, height: 24)
+                                            .background(
+                                                Circle()
+                                                    .fill(
+                                                        isDone
+                                                            ? emerald.opacity(0.16)
+                                                            : (isCurrent ? sky : LVPalette.surfaceSubtle(for: colorScheme))
+                                                    )
+                                            )
+
+                                        Text(topic.title)
+                                            .lvFont(13.5, weight: isCurrent ? .semibold : .medium)
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .multilineTextAlignment(.leading)
+
+                                        Spacer(minLength: 6)
+
+                                        if isDone {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 13.5))
+                                                .foregroundStyle(emerald)
+                                        } else if doneLessons > 0 {
+                                            Text("\(doneLessons)/\(totalLessons)")
+                                                .lvFont(11, weight: .semibold, monospacedDigits: true)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            .fill(isCurrent ? sky.opacity(0.14) : Color.clear)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                    .strokeBorder(isCurrent ? sky.opacity(0.32) : Color.clear, lineWidth: 1)
+                                            )
+                                    )
+                                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 256)
+                }
+            }
+        }
+        .frame(width: 382)
+    }
+
+    private var bentoDailyQuestsCard: some View {
+        let dailyGoal = max(1, store.playProfile.dailyXPGoal)
+        let dailyRatio = min(1.0, Double(store.playProfile.dailyXPEarned) / Double(dailyGoal))
+        let pct = min(100, Int(dailyRatio * 100))
+        let doneCount = store.playProfile.dailyQuests.filter(\.isCompleted).count
+        let totalQuests = store.playProfile.dailyQuests.count
+        let emerald = LVPalette.emerald(for: colorScheme)
+        let sky = LVPalette.sapphire(for: colorScheme)
+        let amber = LVPalette.flameAmber(for: colorScheme)
+
+        return LVGlassCard(cornerRadius: LVRadius.panel, contentPadding: 18) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .stroke(LVPalette.hairline(for: colorScheme), lineWidth: 4)
+                        Circle()
+                            .trim(from: 0, to: max(0.03, dailyRatio))
+                            .stroke(
+                                AngularGradient(colors: [sky, emerald, amber, sky], center: .center),
+                                style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+                            .animation(reduceMotion ? .none : LVMotion.liquidMorph, value: dailyRatio)
+
+                        Image(systemName: dailyRatio >= 1.0 ? "checkmark" : "bolt.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(dailyRatio >= 1.0 ? emerald : amber)
+                    }
+                    .frame(width: 36, height: 36)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Daily Quests")
+                            .lvFont(16, weight: .bold)
+                        Text("\(store.playProfile.dailyXPEarned) / \(store.playProfile.dailyXPGoal) XP · \(pct)%")
+                            .lvFont(12.5, weight: .semibold, monospacedDigits: true)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    Text("\(doneCount)/\(totalQuests)")
+                        .lvFont(12, weight: .bold, monospacedDigits: true)
+                        .foregroundStyle(doneCount == totalQuests ? emerald : sky)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill((doneCount == totalQuests ? emerald : sky).opacity(0.14))
+                                .overlay(
+                                    Capsule(style: .continuous)
+                                        .strokeBorder((doneCount == totalQuests ? emerald : sky).opacity(0.32), lineWidth: 1)
+                                )
+                        )
+                }
+
+                VStack(spacing: 8) {
+                    ForEach(store.playProfile.dailyQuests) { quest in
+                        let ratio = min(1.0, Double(quest.progress) / Double(max(1, quest.goal)))
+                        let tint: Color = quest.isCompleted ? emerald : (quest.rewardXP >= 30 ? amber : sky)
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 10) {
+                                Image(systemName: quest.isCompleted ? "checkmark.circle.fill" : "sparkles")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(tint)
+                                    .frame(width: 24, height: 24)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(tint.opacity(0.14))
+                                    )
+
+                                Text(quest.title)
+                                    .lvFont(13.5, weight: .semibold)
+                                    .foregroundStyle(quest.isCompleted ? .secondary : .primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                Spacer(minLength: 6)
+
+                                Text(quest.isCompleted ? "Claimed" : "+\(quest.rewardXP) XP")
+                                    .lvFont(11.5, weight: .bold, monospacedDigits: true)
+                                    .foregroundStyle(quest.isCompleted ? emerald : amber)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill((quest.isCompleted ? emerald : amber).opacity(0.14))
+                                    )
+                            }
+
+                            HStack(spacing: 10) {
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule(style: .continuous)
+                                            .fill(LVPalette.hairline(for: colorScheme))
+                                        if ratio > 0 {
+                                            Capsule(style: .continuous)
+                                                .fill(tint)
+                                                .frame(width: max(8, geo.size.width * ratio))
+                                        }
+                                    }
+                                }
+                                .frame(height: 5)
+
+                                Text("\(min(quest.progress, quest.goal))/\(quest.goal)")
+                                    .lvFont(11, weight: .bold, monospacedDigits: true)
+                                    .foregroundStyle(quest.isCompleted ? emerald : .secondary)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .fill(quest.isCompleted ? emerald.opacity(colorScheme == .dark ? 0.09 : 0.06) : LVPalette.surfaceSubtle(for: colorScheme))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .strokeBorder(quest.isCompleted ? emerald.opacity(0.28) : LVPalette.hairline(for: colorScheme), lineWidth: 1)
+                                )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private var bentoLeagueCard: some View {
+        let emerald = LVPalette.emerald(for: colorScheme)
+        let sky = LVPalette.sapphire(for: colorScheme)
+        let amber = LVPalette.flameAmber(for: colorScheme)
+        let topRows = Array(store.sortedLeagueStandings().prefix(3))
+
+        return LVGlassCard(cornerRadius: LVRadius.panel, contentPadding: 18) {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.currentRankProgress.divisionTitle)
+                            .lvFont(16, weight: .bold)
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(store.isUsingCloudLeague ? emerald : Color.secondary.opacity(0.5))
+                                .frame(width: 6, height: 6)
+                            Text(store.isUsingCloudLeague ? "Live · \(store.playProfile.cloudRoomCode)" : "Weekly Standing")
+                                .lvFont(12, weight: .medium)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                            showGoalsPopover = false
+                        }
+                        onOpenLeague()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Full Board")
+                                .lvFont(12, weight: .semibold)
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 10.5, weight: .bold))
+                        }
+                        .foregroundStyle(sky)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(sky.opacity(0.14))
+                                .overlay(Capsule(style: .continuous).strokeBorder(sky.opacity(0.30), lineWidth: 1))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                VStack(spacing: 6) {
+                    ForEach(topRows) { row in
+                        Button {
+                            withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                                showGoalsPopover = false
+                            }
+                            onOpenLeague()
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text("#\(row.rank)")
+                                    .lvFont(12, weight: .bold, monospacedDigits: true)
+                                    .foregroundStyle(row.rank <= 3 ? amber : .secondary)
+                                    .frame(width: 24, alignment: .leading)
+                                PlayAvatarCrestView(avatarId: row.avatarId, size: 22)
+                                Text(row.name)
+                                    .lvFont(13.5, weight: row.isCurrentUser ? .bold : .medium)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("\(row.weeklyXP) XP")
+                                    .lvFont(12, weight: .bold, monospacedDigits: true)
+                                    .foregroundStyle(row.isCurrentUser ? sky : .secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(row.isCurrentUser ? sky.opacity(0.14) : LVPalette.surfaceSubtle(for: colorScheme))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(row.isCurrentUser ? sky.opacity(0.32) : Color.clear, lineWidth: 1)
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private var shellBGoalsPopover: some View {
+        VStack(spacing: 12) {
+            bentoDailyQuestsCard
+            bentoLeagueCard
+        }
+        .frame(width: 364)
+    }
+
+    private var shellBBottomQuickLaunchPill: some View {
+        let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
+        let topic = levelTopics.first(where: { $0.topicNumber == activeNum }) ?? currentVisibleTopic
+        let activeLesson: PlayLessonNode? = {
+            guard let topic else { return nil }
+            return topic.lessons.first(where: { $0.kind != .bonusChest && !store.isPlayLessonCompleted($0.id) })
+                ?? topic.lessons.first(where: { $0.kind != .bonusChest })
+        }()
+        let nextStep: Int = {
+            guard let activeLesson else { return 1 }
+            let completedSteps = min(3, max(0, store.playProfile.lessonSubStepProgress[activeLesson.id] ?? 0))
+            return min(3, completedSteps + 1)
+        }()
+
+        return Group {
+            if let topic, let lesson = activeLesson {
+                let isDone = store.isPlayLessonCompleted(lesson.id)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(topic.subStage) · \(topic.title)")
+                            .lvFont(11.5, weight: .semibold)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Text(lesson.title)
+                            .lvFont(14.5, weight: .bold)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+
+                    Button {
+                        guidebookTopic = topic
+                    } label: {
+                        Image(systemName: "book.closed.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(LVPalette.surfaceSubtle(for: colorScheme)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open Topic Guidebook")
+
+                    Button(isDone ? "Practice Again" : "Start \(nextStep)/3") {
+                        activeActivity = PlayActivitySelection(topic: topic, lesson: lesson, initialSubStep: isDone ? 1 : nextStep)
+                    }
+                    .buttonStyle(LVPrimaryPillButtonStyle(isGold: isDone || nextStep >= 3))
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, 8)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay(Capsule(style: .continuous).fill(LVPalette.surfaceFill(for: colorScheme)))
+                        .overlay(Capsule(style: .continuous).strokeBorder(LVPalette.specularTopRim(for: colorScheme).opacity(0.65), lineWidth: 1))
+                )
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.12), radius: 18, y: 8)
+            }
+        }
+    }
+
     // MARK: - Top Play HUD Bar
 
     private var playHudBar: some View {
@@ -249,17 +1036,6 @@ public struct PlayfulPathNativeView: View {
                 HStack(spacing: 5) {
                     AnimatedXPGemEmblem(size: 15)
                     Text("\(store.playProfile.totalXP) XP")
-                        .scaledFont(size: 13.5, weight: .bold, design: .rounded)
-                        .monospacedDigit()
-                }
-
-                Divider().frame(height: 14)
-
-                HStack(spacing: 4) {
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(PlayPalette.readableRose(for: colorScheme))
-                    Text("\(store.playProfile.hearts)")
                         .scaledFont(size: 13.5, weight: .bold, design: .rounded)
                         .monospacedDigit()
                 }
@@ -751,7 +1527,7 @@ public struct PlayfulPathNativeView: View {
         levelTopics.first(where: { $0.topicNumber == visibleTopicNumber }) ?? levelTopics.first
     }
 
-    private var continuousCelestialViewport: some View {
+    private func continuousCelestialViewport(hasDockedRightRail: Bool) -> some View {
         let currentTopic = activeVisibleTopic ?? levelTopics.first
         let isTopicUnlocked = currentTopic.map { store.isPlayTopicUnlocked($0) } ?? false
         let isTopicCompleted = currentTopic.map { store.isPlayTopicCompleted($0) } ?? false
@@ -765,102 +1541,142 @@ public struct PlayfulPathNativeView: View {
             return "\(doneCount)/\(totalCount) DONE"
         }()
 
-        return ZStack(alignment: .top) {
-            // Stationary starfield dot-grid behind the scrolling constellation stream (subtle parallax + low memory)
-            CelestialStarfieldBackdrop(
-                activeCenter: CGPoint(x: 240, y: 220),
-                accentColor: islandAccent
-            )
-
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: true) {
-                    VStack(spacing: 0) {
-                        if !isCurrentLevelUnlocked {
-                            lockedLevelHeroCard(for: store.courseLevel)
-                                .padding(.horizontal, 16)
-                                .padding(.top, 96)
-                                .padding(.bottom, 8)
+        return LVGlassCard(cornerRadius: LVRadius.panel, contentPadding: 0) {
+            VStack(spacing: 0) {
+                // Layout 2 Pinned Topic Header Bar (completely above ScrollView — zero scroll overlap!)
+                if let topic = currentTopic {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(topic.subStage) · TOPIC \(topic.topicNumber) OF \(max(1, levelTopics.count)) · \(progressBadge)")
+                                .lvFont(11, weight: .bold, monospacedDigits: true)
+                                .tracking(0.8)
+                                .foregroundStyle(LVPalette.emerald(for: colorScheme))
+                                .lineLimit(1)
+                            Text(topic.title)
+                                .lvFont(18.5, weight: .bold)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
                         }
-
-                        continuousConstellationCanvas
-
-                        // Option 1: End-of-Level Celestial Apex Shrine & Imperial CEFR Seal
-                        levelFinaleShrineSection
-                            .padding(.bottom, 48)
-                    }
-                    .modifier(LegacyStreamScrollSensorModifier())
-                }
-                .coordinateSpace(name: "celestialStream")
-                .modifier(
-                    StreamScrollObserverModifier { scrollOffset in
-                        handleStreamScrollOffset(scrollOffset)
-                    }
-                )
-                .onChange(of: scrollTargetID) { _, target in
-                    guard let target else { return }
-                    withAnimation(.spring(response: 0.55, dampingFraction: 0.88)) {
-                        proxy.scrollTo(target, anchor: .top)
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        scrollTargetID = nil
-                    }
-                }
-            }
-
-            // Pinned Option B Sticky Frosted Glass Island Header
-            if let topic = currentTopic {
-                CelestialFrostedIslandHeader(
-                    kicker: "\(topic.subStage) · TOPIC \(topic.topicNumber) OF \(max(1, levelTopics.count))",
-                    title: topic.title,
-                    subtitle: topic.englishTitle,
-                    progressBadge: progressBadge,
-                    accentColor: islandAccent,
-                    progressFraction: Double(doneCount) / Double(totalCount)
-                ) {
-                    guidebookTopic = topic
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-            }
-
-            // Floating Return-to-Active Button (bottom-right)
-            if showScrollToActiveButton {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
+                        Spacer(minLength: 8)
                         Button {
-                            let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
-                            scrollTargetID = "topic-anchor-\(activeNum)"
+                            guidebookTopic = topic
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "arrow.up")
-                                    .font(.system(size: 12, weight: .bold))
-                                Text("Active")
-                                    .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                                Image(systemName: "book.closed.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("Guidebook")
+                                    .lvFont(13, weight: .semibold)
                             }
-                            .foregroundStyle(PlayPalette.readableSky(for: colorScheme))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
                             .background(
-                                Capsule()
-                                    .fill(colorScheme == .dark ? Color(red: 0.10, green: 0.12, blue: 0.15).opacity(0.94) : Color.white.opacity(0.95))
-                                    .overlay(
-                                        Capsule()
-                                            .strokeBorder(PlayPalette.readableSky(for: colorScheme).opacity(0.42), lineWidth: 1)
-                                    )
-                                    .shadow(color: Color.black.opacity(0.32), radius: 10, y: 4)
+                                Capsule(style: .continuous)
+                                    .fill(LVPalette.surfaceSubtle(for: colorScheme))
+                                    .overlay(Capsule(style: .continuous).strokeBorder(LVPalette.hairline(for: colorScheme), lineWidth: 1))
                             )
                         }
-                        .silkyTactile(pressedScale: 0.94)
-                        .padding(16)
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    .background {
+                        ZStack {
+                            Rectangle().fill(.ultraThinMaterial)
+                            Rectangle().fill(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(0.03)
+                                    : Color.white.opacity(0.45)
+                            )
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(LVPalette.hairline(for: colorScheme))
+                            .frame(height: 1)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+
+                // Scrolling Celestial Path Stage (100% clipped cleanly below the Topic Header!)
+                ZStack(alignment: .top) {
+                    CelestialStarfieldBackdrop(
+                        activeCenter: CGPoint(x: 240, y: 220),
+                        accentColor: islandAccent
+                    )
+
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: true) {
+                            VStack(spacing: 0) {
+                                if !isCurrentLevelUnlocked {
+                                    lockedLevelHeroCard(for: store.courseLevel)
+                                        .padding(.horizontal, 16)
+                                        .padding(.top, 28)
+                                        .padding(.bottom, 8)
+                                }
+
+                                continuousConstellationCanvas
+
+                                // End-of-Level Celestial Apex Shrine & Imperial CEFR Seal
+                                levelFinaleShrineSection
+                                    .padding(.bottom, 48)
+                            }
+                            .modifier(LegacyStreamScrollSensorModifier())
+                        }
+                        .coordinateSpace(name: "celestialStream")
+                        .modifier(
+                            StreamScrollObserverModifier { scrollOffset in
+                                handleStreamScrollOffset(scrollOffset)
+                            }
+                        )
+                        .onChange(of: scrollTargetID) { _, target in
+                            guard let target else { return }
+                            withAnimation(.spring(response: 0.55, dampingFraction: 0.88)) {
+                                proxy.scrollTo(target, anchor: .top)
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                scrollTargetID = nil
+                            }
+                        }
+                    }
+
+                    // Floating Return-to-Active Button (bottom-right of the Bento Path Island)
+                    if showScrollToActiveButton {
+                        VStack {
+                            Spacer()
+                            HStack {
+                                Spacer()
+                                Button {
+                                    let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
+                                    scrollTargetID = "topic-anchor-\(activeNum)"
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "arrow.up")
+                                            .font(.system(size: 12, weight: .bold))
+                                        Text("Active")
+                                            .lvFont(12, weight: .bold)
+                                    }
+                                    .foregroundStyle(LVPalette.skyGlow(for: colorScheme))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(LVPalette.surfaceElevated(for: colorScheme))
+                                            .overlay(
+                                                Capsule(style: .continuous)
+                                                    .strokeBorder(LVPalette.skyGlow(for: colorScheme).opacity(0.42), lineWidth: 1)
+                                            )
+                                            .shadow(color: Color.black.opacity(0.30), radius: 10, y: 4)
+                                    )
+                                }
+                                .silkyTactile(pressedScale: 0.94)
+                                .padding(16)
+                            }
+                        }
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
+                }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .goldenGateSurface(cornerRadius: 22)
     }
 
     private struct StreamNodeDescriptor: Identifiable {
@@ -893,7 +1709,7 @@ public struct PlayfulPathNativeView: View {
         let nodeStepY: CGFloat = 92
         let gateTopGap: CGFloat = 38
         let gateBottomGap: CGFloat = 122
-        let initialTopY: CGFloat = isCurrentLevelUnlocked ? 186 : 84
+        let initialTopY: CGFloat = isCurrentLevelUnlocked ? 68 : 48
 
         // Precompute deterministic layout for all 12 topics (72 nodes) + 11 Chapter Gates
         var descriptors: [StreamNodeDescriptor] = []
@@ -1638,19 +2454,19 @@ public struct PlayfulPathNativeView: View {
         pointsDown: Bool
     ) -> some View {
         let isDark = colorScheme == .dark
-        let borderTint = Color.primary.opacity(isDark ? 0.16 : 0.11)
-        let fillSurface = isDark
-            ? Color(red: 0.12, green: 0.135, blue: 0.165).opacity(0.96)
-            : Color.white.opacity(0.96)
+        let fillSurface = LVPalette.surfaceElevated(for: colorScheme)
+        let topRim = LVPalette.specularTopRim(for: colorScheme)
+        let hairline = LVPalette.hairline(for: colorScheme)
+        let cardShape = RoundedRectangle(cornerRadius: LVRadius.domeInner, style: .continuous)
 
         return VStack(spacing: 0) {
             if !pointsDown {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                     .fill(fillSurface)
                     .frame(width: 12, height: 12)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .strokeBorder(borderTint, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .strokeBorder(topRim.opacity(0.65), lineWidth: 1)
                     )
                     .rotationEffect(.degrees(45))
                     .offset(x: pointerOffsetX, y: 6)
@@ -1664,25 +2480,37 @@ public struct PlayfulPathNativeView: View {
                 isGoldMastered: isGoldMastered,
                 xp: xp
             )
-            .frame(width: cardWidth)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(fillSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(borderTint, lineWidth: 1)
+            .frame(width: max(cardWidth, 316))
+            .background {
+                ZStack {
+                    cardShape.fill(.ultraThinMaterial)
+                    cardShape.fill(fillSurface)
+                    cardShape.fill(
+                        LVPalette.spotlightDomeGradient(isGold: isGoldMastered || nextStep >= 3, for: colorScheme)
                     )
-                    .shadow(color: Color.black.opacity(isDark ? 0.48 : 0.16), radius: 18, y: 8)
-            )
+                }
+            }
+            .clipShape(cardShape)
+            .overlay {
+                cardShape.strokeBorder(
+                    LinearGradient(
+                        colors: [topRim, hairline],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+            }
+            .shadow(color: Color.black.opacity(isDark ? 0.54 : 0.16), radius: 24, y: 12)
             .zIndex(1)
 
             if pointsDown {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                     .fill(fillSurface)
                     .frame(width: 12, height: 12)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .strokeBorder(borderTint, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .strokeBorder(hairline, lineWidth: 1)
                     )
                     .rotationEffect(.degrees(45))
                     .offset(x: pointerOffsetX, y: -6)
@@ -1698,42 +2526,86 @@ public struct PlayfulPathNativeView: View {
         isGoldMastered: Bool,
         xp: Int
     ) -> some View {
-        let accent: Color = isGoldMastered
-            ? BrandTheme.deepGold
-            : (nextStep == 2 ? PlayPalette.readableEmerald(for: colorScheme) : BrandTheme.editorialBlue)
+        let isGold = isGoldMastered || nextStep >= 3
+        let accent: Color = isGold
+            ? LVPalette.gold(for: colorScheme)
+            : (nextStep == 2 ? LVPalette.emerald(for: colorScheme) : LVPalette.sapphire(for: colorScheme))
         let currentNumber = isGoldMastered ? 3 : nextStep
         let completedCount = store.subLessonProgress(for: lesson.id)
+        let stageSubtitle: String = {
+            if isGoldMastered { return "3/3 Mastered · Practice anytime" }
+            if lesson.kind == .storyEpisode { return "Interactive story episode" }
+            if lesson.kind == .bossQuest { return "Roleplay quest · 3 goals" }
+            switch nextStep {
+            case 1: return "Next: 1/3 Learn · 6 cards"
+            case 2: return "Next: 2/3 Practice · 6 cards"
+            default: return "Next: 3/3 Master · 8 cards"
+            }
+        }()
+        let ctaLabel: String = {
+            if isGoldMastered { return "Practice Again" }
+            if lesson.kind == .storyEpisode || lesson.kind == .bossQuest { return "Start Lesson" }
+            switch nextStep {
+            case 1: return "Start 1/3 Learn"
+            case 2: return "Start 2/3 Practice"
+            default: return "Start 3/3 Master"
+            }
+        }()
 
         return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(lesson.code) · \(lesson.kind.displayLabel.uppercased())")
-                        .scaledFont(size: 10.5, weight: .bold, design: .monospaced)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 8) {
+                    HStack(spacing: 5) {
+                        Image(systemName: activityIconName(for: lesson, isCompleted: false, isClaimedChest: false))
+                            .font(.system(size: 10.5, weight: .bold))
+                        Text("\(lesson.code) · \(lesson.kind.displayLabel.uppercased())")
+                            .lvFont(11, weight: .bold)
+                            .tracking(0.4)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(accent)
+
+                    Spacer(minLength: 6)
+
+                    Text("\(completedCount)/3")
+                        .lvFont(11.5, weight: .bold, monospacedDigits: true)
                         .foregroundStyle(accent)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text("\(currentNumber)/3")
-                        .scaledFont(size: 11, weight: .bold, design: .monospaced)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(accent.opacity(0.14))
+                                .overlay(Capsule(style: .continuous).strokeBorder(accent.opacity(0.30), lineWidth: 1))
+                        )
                 }
 
                 Text(lesson.title)
-                    .scaledFont(size: 16, weight: .bold, design: .rounded)
+                    .lvFont(17.5, weight: .bold)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Lesson \(currentNumber) of 3")
-                    .scaledFont(size: 13, weight: .medium, design: .rounded)
+                Text(stageSubtitle)
+                    .lvFont(13, weight: .medium)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            // Subtle 3-step concentric progress rail
-            HStack(spacing: 4) {
+            // Luminous 3-step segmented progress rail
+            HStack(spacing: 5) {
                 ForEach(1...3, id: \.self) { step in
-                    Capsule()
-                        .fill(step <= completedCount ? accent : Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10))
-                        .frame(height: 3.5)
+                    let isDone = step <= completedCount
+                    let isNext = !isGoldMastered && step == currentNumber
+                    Capsule(style: .continuous)
+                        .fill(
+                            isDone
+                                ? accent
+                                : (isNext ? accent.opacity(0.32) : LVPalette.hairline(for: colorScheme))
+                        )
+                        .frame(height: 4.5)
+                        .shadow(color: isDone ? accent.opacity(0.45) : .clear, radius: 4)
                 }
             }
 
@@ -1746,20 +2618,23 @@ public struct PlayfulPathNativeView: View {
                     initialSubStep: isGoldMastered ? 1 : nextStep
                 )
             } label: {
-                HStack(spacing: 6) {
-                    Text(isGoldMastered ? "Practice Again" : "Start Lesson")
-                    Spacer(minLength: 4)
+                HStack(spacing: 8) {
+                    Text(ctaLabel)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 6)
                     Text("+\(xp) XP")
-                        .scaledFont(size: 12, weight: .bold, design: .monospaced)
-                        .monospacedDigit()
+                        .lvFont(12.5, weight: .bold, monospacedDigits: true)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .opacity(0.92)
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(GoldenGatePrimaryButtonStyle(accent: accent))
+            .buttonStyle(LVPrimaryPillButtonStyle(isGold: isGold))
         }
-        .padding(16)
-        .frame(width: 256)
+        .padding(18)
+        .frame(width: 316)
         .presentationCompactAdaptation(.popover)
     }
 

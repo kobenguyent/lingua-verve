@@ -32,16 +32,28 @@ public enum PlaySessionKeyboardPolicy {
         }
 
         if key == .space {
-            switch card {
-            case .listenPickMeaning(_, let ex):
-                let spoken = ex.spokenTarget.trimmingCharacters(in: .whitespacesAndNewlines)
-                return spoken.isEmpty ? .ignored : .replayAudio(spoken)
-            case .audioCloze(_, let ex):
-                let spoken = ex.spokenGerman.trimmingCharacters(in: .whitespacesAndNewlines)
-                return spoken.isEmpty ? .ignored : .replayAudio(spoken)
-            default:
-                return .ignored
+            let spoken: String? = {
+                switch card {
+                case .newWordIntro(_, let ex):
+                    return ex.spokenTarget
+                case .completeChat(_, let ex):
+                    return ex.incomingLine
+                case .tapWhatYouHear(_, let ex):
+                    return ex.spokenTarget
+                case .storyContinuation(_, let ex):
+                    return ex.openingTurns.last?.targetText
+                case .listenPickMeaning(_, let ex):
+                    return ex.spokenTarget
+                case .audioCloze(_, let ex):
+                    return ex.spokenGerman
+                default:
+                    return nil
+                }
+            }()
+            if let s = spoken?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                return .replayAudio(s)
             }
+            return .ignored
         }
 
         if key == .return, cardSolvedCorrectly != nil {
@@ -52,21 +64,29 @@ public enum PlaySessionKeyboardPolicy {
     }
 }
 
-/// 5-Card Multi-Activity Lesson Session Runner (SLA Interleaving + Scaffolding + Mistake Review Queue).
-/// Powers `.audioCloze`, `.sentenceBuilder`, and `.vocabBlitz` nodes across 1/3 Learn -> 2/3 Practice -> 3/3 Master.
+/// Hero Spotlight (Layout 4) Multi-Activity Lesson Session Runner.
+/// Powers 6/6/8-card deterministic template decks across all 9 activity templates + legacy fallback cards,
+/// with 0ms grammar tips, zero heart penalties, Mistakes Bank capture, and interactive Flip Scorecard.
 public struct PlayLessonSessionView: View {
     @Bindable var store: CurriculumStore
     public let topic: PlayTopicUnit
     public let lesson: PlayLessonNode
     public let deck: PlayLessonSessionDeck
     public let accentColor: Color
+    public let isPracticeMode: Bool
     public var onProgressChanged: (Double) -> Void
     public var onSessionCompleted: (Int) -> Void
     public var onAdvanceSubStep: (Int) -> Void
     public var onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let audio = NativeAudioEngine.shared
+
+    private struct IndexedWordTile: Identifiable, Hashable {
+        let id: String
+        let text: String
+    }
 
     // Session flow state
     @State private var activeQueue: [PlayActivityCard] = []
@@ -74,6 +94,7 @@ public struct PlayLessonSessionView: View {
     @State private var mistakeQueue: [PlayActivityCard] = []
     @State private var isReviewingMistakes: Bool = false
     @State private var sessionFinished: Bool = false
+    @State private var scorecardItems: [LVScorecardTileItem] = []
 
     // Stats & Combo
     @State private var firstTryCorrectCount: Int = 0
@@ -84,22 +105,28 @@ public struct PlayLessonSessionView: View {
 
     // Per-card feedback state
     @State private var cardSolvedCorrectly: Bool? = nil
-    @State private var cardFeedbackText: String? = nil
+    @State private var cardFeedbackTitle: String = ""
+    @State private var cardFeedbackDetail: String = ""
 
-    // Card 1: Listen & Pick Meaning
-    @State private var pickedMeaningOption: String? = nil
+    // Choice & Tap-to-Peek state
+    @State private var selectedChoiceIndex: Int? = nil
+    @State private var peekedTokenIndex: Int? = nil
 
-    // Card 2: Audio Cloze
+    // Tile Assembly state (TapWhatYouHear, TranslateToTarget, SentenceBuilder)
+    @State private var bankTiles: [IndexedWordTile] = []
+    @State private var selectedTiles: [IndexedWordTile] = []
+    @State private var lastAppendedTileID: String? = nil
+
+    // TranslateToTarget keyboard toggle & ActiveTypeIt state
+    @State private var useKeyboardForTranslate: Bool = false
+    @State private var typedAnswer: String = ""
+    @State private var showTypeHint: Bool = false
+    @FocusState private var isTypeFieldFocused: Bool
+
+    // Audio Cloze legacy state
     @State private var clozeSlots: [String?] = []
 
-    // Card 3: Spot the Trap
-    @State private var selectedTrapSentence: String? = nil
-
-    // Card 4: Sentence Builder
-    @State private var builderSelected: [String] = []
-    @State private var builderBank: [String] = []
-
-    // Card 5: Vocab Match (Text & Audio-Only)
+    // Vocab Match state
     @State private var matchLeft: [MatchBlitzPair] = []
     @State private var matchRight: [MatchBlitzPair] = []
     @State private var matchedIds: Set<String> = []
@@ -108,10 +135,8 @@ public struct PlayLessonSessionView: View {
     @State private var matchWrongPair: Bool = false
     @State private var matchHadError: Bool = false
 
-    // Card 6: Active Type-It
-    @State private var typedAnswer: String = ""
-    @State private var showTypeHint: Bool = false
-    @FocusState private var isTypeFieldFocused: Bool
+    // Listening mute notice
+    @State private var listeningMutedNotice: Bool = false
 
     public init(
         store: CurriculumStore,
@@ -119,6 +144,7 @@ public struct PlayLessonSessionView: View {
         lesson: PlayLessonNode,
         deck: PlayLessonSessionDeck,
         accentColor: Color,
+        isPracticeMode: Bool = false,
         onProgressChanged: @escaping (Double) -> Void,
         onSessionCompleted: @escaping (Int) -> Void,
         onAdvanceSubStep: @escaping (Int) -> Void,
@@ -129,6 +155,7 @@ public struct PlayLessonSessionView: View {
         self.lesson = lesson
         self.deck = deck
         self.accentColor = accentColor
+        self.isPracticeMode = isPracticeMode
         self.onProgressChanged = onProgressChanged
         self.onSessionCompleted = onSessionCompleted
         self.onAdvanceSubStep = onAdvanceSubStep
@@ -136,904 +163,1086 @@ public struct PlayLessonSessionView: View {
     }
 
     private var currentCard: PlayActivityCard? {
-        guard activeQueue.indices.contains(currentIndex) else { return nil }
+        guard currentIndex >= 0, currentIndex < activeQueue.count else { return nil }
         return activeQueue[currentIndex]
     }
 
-    private var isTypingCardOpen: Bool {
-        if case .activeTypeIt = currentCard, cardSolvedCorrectly == nil {
-            return true
-        }
-        return false
+    private var isGoldSession: Bool {
+        deck.subStep >= 3
     }
 
-    private var isAnyTextInputActive: Bool {
-        if isTypeFieldFocused { return true }
-        #if os(macOS)
-        if let responder = NSApp?.keyWindow?.firstResponder, responder is NSTextView {
-            return true
-        }
-        #endif
-        return false
+    private var sessionProgress: Double {
+        if sessionFinished { return 1.0 }
+        let total = max(1, activeQueue.count)
+        let base = Double(currentIndex) / Double(total)
+        let boost = cardSolvedCorrectly != nil ? (0.5 / Double(total)) : 0
+        return max(0.06, min(0.98, base + boost))
     }
 
-    private var emerald: Color { PlayPalette.readableEmerald(for: colorScheme) }
-    private var rose: Color { PlayPalette.readableRose(for: colorScheme) }
-    private var amber: Color { PlayPalette.readableAmber(for: colorScheme) }
-    private var sky: Color { PlayPalette.readableSky(for: colorScheme) }
+    private var targetLanguageName: String {
+        LearningLanguage.from(topic.languageId).name
+    }
+
+    private var isJapanese: Bool {
+        LearningLanguage.normalize(topic.languageId) == "japanese"
+    }
+
+    private var liquidSpring: Animation {
+        reduceMotion ? .default : LVMotion.liquidMorph
+    }
 
     public var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 0) {
+            LVEdgeProgressBeam(progress: sessionProgress, isGold: isGoldSession)
+
             if sessionFinished {
-                sessionSummaryView
+                completionScorecardStage
+                    .transition(LVMotion.cardTransition(reduceMotion: reduceMotion))
             } else if let card = currentCard {
-                sessionStatusHeader(for: card)
-                cardStageView(for: card)
+                activeCardStage(for: card)
+                    .id(card.id)
+                    .transition(LVMotion.cardTransition(reduceMotion: reduceMotion))
+            } else {
+                ProgressView()
+                    .padding(48)
             }
-        }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 22)
-        .focusable(!isTypingCardOpen && !sessionFinished)
-        .focusEffectDisabled()
-        .onKeyPress(phases: .down) { press in
-            store.recordLearningInteraction()
-            return handleKeyboardShortcut(press)
         }
         .onAppear {
-            resetSession()
+            startSession(with: deck)
         }
         .onChange(of: deck.id) { _, _ in
-            resetSession()
+            startSession(with: deck)
+        }
+        .onChange(of: sessionProgress) { _, val in
+            onProgressChanged(val)
+        }
+        .onKeyPress { press in
+            handleKeyPress(press)
         }
     }
 
-    private func handleKeyboardShortcut(_ press: KeyPress) -> KeyPress.Result {
-        let action = PlaySessionKeyboardPolicy.resolve(
-            key: press.key,
-            modifiers: press.modifiers,
-            card: currentCard,
-            sessionFinished: sessionFinished,
-            cardSolvedCorrectly: cardSolvedCorrectly,
-            isTextInputFocused: isAnyTextInputActive
-        )
-        switch action {
-        case .ignored:
-            return .ignored
-        case .replayAudio(let text):
-            audio.speak(text, languageId: topic.languageId, slow: false)
-            return .handled
-        case .advanceToNextCard:
-            advanceToNextCard()
-            return .handled
-        }
-    }
-
-    // MARK: - Top Session Status Bar (Segmented Progress + Combo + Activity Pill)
-
-    private func sessionStatusHeader(for card: PlayActivityCard) -> some View {
-        let isDark = colorScheme == .dark
-        let total = max(1, activeQueue.count)
-
-        return VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                if isReviewingMistakes {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 10.5, weight: .bold))
-                        Text("MISTAKE REVIEW · \(currentIndex + 1)/\(total)")
-                            .scaledFont(size: 11, weight: .bold, design: .monospaced)
-                    }
-                    .foregroundStyle(amber)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(amber.opacity(isDark ? 0.16 : 0.12)))
-                } else {
-                    HStack(spacing: 5) {
-                        Image(systemName: card.iconName)
-                            .font(.system(size: 10.5, weight: .bold))
-                        Text("\(card.badgeLabel.uppercased()) · \(currentIndex + 1)/\(total)")
-                            .scaledFont(size: 11, weight: .bold, design: .monospaced)
-                    }
-                    .foregroundStyle(accentColor)
-                }
-
-                Spacer()
-
-                if currentCombo >= 2 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "flame.fill")
-                            .font(.system(size: 10.5, weight: .bold))
-                        Text("\(currentCombo) in a row")
-                            .scaledFont(size: 11.5, weight: .bold, design: .rounded)
-                    }
-                    .foregroundStyle(amber)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3.5)
-                    .background(Capsule().fill(amber.opacity(isDark ? 0.16 : 0.12)))
-                    .transition(.scale.combined(with: .opacity))
-                }
-
-                Text("\(deck.cefrLevel.rawValue) · \(deck.sourceLabel)")
-                    .scaledFont(size: 11, weight: .medium, design: .rounded)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 6) {
-                ForEach(0..<total, id: \.self) { idx in
-                    Capsule()
-                        .fill(
-                            idx < currentIndex
-                                ? emerald
-                                : (idx == currentIndex ? (isReviewingMistakes ? amber : accentColor) : Color.primary.opacity(isDark ? 0.12 : 0.10))
-                        )
-                        .frame(height: 5)
-                }
-            }
-        }
-    }
-
-    // MARK: - Card Dispatcher
+    // MARK: - Active Card Stage (Hero Spotlight Layout 4)
 
     @ViewBuilder
-    private func cardStageView(for card: PlayActivityCard) -> some View {
-        switch card {
-        case .listenPickMeaning(_, let exercise):
-            listenPickMeaningView(exercise)
-        case .audioCloze(_, let exercise):
-            audioClozeView(exercise)
-        case .spotTheTrap(_, let exercise):
-            spotTheTrapView(exercise)
-        case .sentenceBuilder(_, let exercise, let showGlosses):
-            sentenceBuilderView(exercise, showGlosses: showGlosses)
-        case .vocabMatch(_, let pairs, let audioOnlyLeft):
-            vocabMatchView(pairs: pairs, audioOnlyLeft: audioOnlyLeft)
-        case .activeTypeIt(_, let exercise):
-            activeTypeItView(exercise)
-        }
-    }
+    private func activeCardStage(for card: PlayActivityCard) -> some View {
+        let meta = cardMeta(for: card)
 
-    // MARK: - 1. Listen & Pick Meaning (Pure Ear Comprehension)
-
-    private func listenPickMeaningView(_ ex: ListenPickMeaningExercise) -> some View {
-        let isDark = colorScheme == .dark
-        let langName = LearningLanguage.from(topic.languageId).name
-
-        return VStack(spacing: 16) {
-            Text("Listen carefully and pick the accurate English meaning")
-                .scaledFont(size: 14, weight: .semibold, design: .rounded)
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 12) {
-                audioTriggerButton(text: ex.spokenTarget, slow: false, label: "Play \(langName) Audio")
-                audioTriggerButton(text: ex.spokenTarget, slow: true, label: "0.75× Slow")
+        VStack(spacing: 0) {
+            LVHeroSpotlightDome(isGold: isGoldSession) {
+                HStack(alignment: .center, spacing: 12) {
+                    LVEyebrowPill(
+                        systemImage: meta.icon,
+                        title: meta.title,
+                        subtitle: meta.subtitle,
+                        isGold: isGoldSession
+                    )
+                    Spacer(minLength: 8)
+                    if isReviewingMistakes {
+                        LVEyebrowPill(
+                            systemImage: "arrow.triangle.2.circlepath",
+                            title: "Review",
+                            subtitle: "\(currentIndex + 1)/\(activeQueue.count)",
+                            isGold: true
+                        )
+                    } else if currentCombo >= 2 {
+                        LVJewelFlamePill(primaryValue: "\(currentCombo)", primaryLabel: "in a row")
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    }
+                }
+            } hero: {
+                cardHeroHeader(for: card, accent: meta.accent)
             }
 
-            if cardSolvedCorrectly != nil {
-                VStack(spacing: 4) {
-                    Text(ex.spokenTarget)
-                        .scaledFont(size: 17, weight: .bold, design: .rounded)
-                        .foregroundStyle(.primary)
-                    if !ex.grammarNote.isEmpty {
-                        Text(ex.grammarNote)
-                            .scaledFont(size: 12.5, weight: .medium, design: .rounded)
+            VStack(spacing: 16) {
+                if listeningMutedNotice {
+                    HStack(spacing: 8) {
+                        Image(systemName: "speaker.slash.fill")
+                            .foregroundStyle(LVPalette.flameAmber(for: colorScheme))
+                        Text("Listening exercises paused for 15 min. Switched to reading & writing.")
+                            .lvFont(13.5, weight: .medium)
                             .foregroundStyle(.secondary)
+                        Spacer()
                     }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.primary.opacity(isDark ? 0.05 : 0.04))
-                )
-            }
-
-            VStack(spacing: 10) {
-                ForEach(ex.options, id: \.self) { option in
-                    let isSelected = pickedMeaningOption == option
-                    let isCorrectOption = option == ex.correctMeaning
-                    let borderColor: Color = {
-                        guard cardSolvedCorrectly != nil else {
-                            return isSelected ? accentColor : Color.primary.opacity(0.12)
-                        }
-                        if isCorrectOption { return emerald }
-                        if isSelected { return rose }
-                        return Color.primary.opacity(0.08)
-                    }()
-
-                    Button {
-                        guard cardSolvedCorrectly == nil else { return }
-                        pickedMeaningOption = option
-                        let correct = (option == ex.correctMeaning)
-                        recordCardOutcome(
-                            isCorrect: correct,
-                            feedback: correct ? "Sharp ear! You caught the full meaning." : "Correct meaning: \"\(ex.correctMeaning)\""
-                        )
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(option)
-                                .scaledFont(size: 15, weight: .semibold, design: .rounded)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                            Spacer()
-                            if cardSolvedCorrectly != nil && isCorrectOption {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(emerald)
-                            } else if cardSolvedCorrectly != nil && isSelected && !isCorrectOption {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(rose)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 13)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.primary.opacity(isDark ? 0.045 : 0.035))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(borderColor, lineWidth: isSelected || (cardSolvedCorrectly != nil && isCorrectOption) ? 1.8 : 1)
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            cardActionFooter(canCheck: false, onCheck: {})
-        }
-    }
-
-    // MARK: - 2. Audio Cloze (Listen & Catch Key Words)
-
-    private func audioClozeView(_ ex: AudioClozeExercise) -> some View {
-        let isDark = colorScheme == .dark
-        let allFilled = !clozeSlots.isEmpty && clozeSlots.allSatisfy { $0 != nil }
-
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                audioTriggerButton(text: ex.spokenGerman, slow: false, label: "Listen")
-                audioTriggerButton(text: ex.spokenGerman, slow: true, label: "0.75×")
-                Spacer()
-                Text("Tap the missing word(s)")
-                    .scaledFont(size: 12.5, weight: .medium, design: .rounded)
-                    .foregroundStyle(.secondary)
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                FlowLayout(spacing: 8, lineSpacing: 8) {
-                    ForEach(Array(ex.tokens.enumerated()), id: \.offset) { idx, tok in
-                        if let word = tok {
-                            Text(word)
-                                .scaledFont(size: 18, weight: .semibold, design: .rounded)
-                                .foregroundStyle(.primary)
-                                .padding(.vertical, 4)
-                        } else {
-                            let blankPos = ex.tokens.prefix(idx).filter { $0 == nil }.count
-                            let filled = clozeSlots.indices.contains(blankPos) ? clozeSlots[blankPos] : nil
-                            Button {
-                                guard cardSolvedCorrectly == nil, clozeSlots.indices.contains(blankPos) else { return }
-                                clozeSlots[blankPos] = nil
-                            } label: {
-                                Text(filled ?? "______")
-                                    .scaledFont(size: 17, weight: .bold, design: .rounded)
-                                    .foregroundStyle(filled == nil ? accentColor : .white)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .fill(filled == nil ? accentColor.opacity(0.14) : accentColor)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                Text(ex.translation)
-                    .scaledFont(size: 13.5, weight: .medium, design: .rounded)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.primary.opacity(isDark ? 0.04 : 0.03))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                            .fill(LVPalette.flameAmber(for: colorScheme).opacity(0.10))
                     )
-            )
-
-            FlowLayout(spacing: 10, lineSpacing: 8) {
-                ForEach(ex.options, id: \.self) { opt in
-                    let used = clozeSlots.contains(opt)
-                    Button {
-                        guard cardSolvedCorrectly == nil, !used else { return }
-                        if let openIdx = clozeSlots.firstIndex(where: { $0 == nil }) {
-                            clozeSlots[openIdx] = opt
-                        }
-                    } label: {
-                        Text(opt)
-                            .scaledFont(size: 15, weight: .semibold, design: .rounded)
-                            .foregroundStyle(used ? .secondary : .primary)
-                            .padding(.horizontal, 15)
-                            .padding(.vertical, 9)
-                            .background(
-                                Capsule()
-                                    .fill(Color.primary.opacity(used ? 0.03 : (isDark ? 0.09 : 0.06)))
-                                    .overlay(Capsule().strokeBorder(Color.primary.opacity(used ? 0.05 : 0.14), lineWidth: 1))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(used ? 0.42 : 1.0)
                 }
-            }
 
-            cardActionFooter(canCheck: allFilled) {
-                let picked = clozeSlots.compactMap { $0 }
-                let expected = ex.answers.map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) }
-                let actual = picked.map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) }
-                let correct = (actual == expected)
-                audio.speak(ex.spokenGerman, languageId: topic.languageId, slow: false)
-                recordCardOutcome(
-                    isCorrect: correct,
-                    feedback: correct ? "Exact match!" : "Expected: \(ex.spokenGerman)"
-                )
+                cardInteractiveBody(for: card, accent: meta.accent)
             }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 22)
+
+            sessionFeedbackDock(for: card)
         }
     }
 
-    // MARK: - 3. Spot the Trap (Contrastive Grammar + Diff)
-
-    private func spotTheTrapView(_ ex: SpotTheTrapExercise) -> some View {
-        let isDark = colorScheme == .dark
-        let swapOrder = (ex.naturalSentence.count % 2 == 1)
-        let choices = swapOrder ? [ex.trapSentence, ex.naturalSentence] : [ex.naturalSentence, ex.trapSentence]
-
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(ex.prompt)
-                .scaledFont(size: 15.5, weight: .bold, design: .rounded)
-                .foregroundStyle(.primary)
-
-            VStack(spacing: 10) {
-                ForEach(choices, id: \.self) { sentence in
-                    let isSelected = selectedTrapSentence == sentence
-                    let isNatural = sentence == ex.naturalSentence
-                    let borderColor: Color = {
-                        guard cardSolvedCorrectly != nil else {
-                            return isSelected ? accentColor : Color.primary.opacity(0.12)
-                        }
-                        if isNatural { return emerald }
-                        if isSelected { return rose }
-                        return Color.primary.opacity(0.08)
-                    }()
-
-                    Button {
-                        guard cardSolvedCorrectly == nil else { return }
-                        selectedTrapSentence = sentence
-                        let correct = isNatural
-                        audio.speak(ex.naturalSentence, languageId: topic.languageId, slow: false)
-                        recordCardOutcome(isCorrect: correct, feedback: ex.explanation)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(sentence)
-                                .scaledFont(size: 15.5, weight: .semibold, design: .rounded)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.leading)
-                            Spacer()
-                            if cardSolvedCorrectly != nil && isNatural {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(emerald)
-                            } else if cardSolvedCorrectly != nil && isSelected && !isNatural {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(rose)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.primary.opacity(isDark ? 0.045 : 0.035))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(borderColor, lineWidth: isSelected || (cardSolvedCorrectly != nil && isNatural) ? 1.8 : 1)
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
+    private func sessionFeedbackDock(for card: PlayActivityCard) -> some View {
+        let dockState: LVFeedbackDockState = {
+            guard let solved = cardSolvedCorrectly else { return .neutral }
+            return solved ? .correct : .wrong
+        }()
+        let isDisabled = cardSolvedCorrectly == nil && !canCheckCurrentCard(card)
+        let ctaTitle: String = {
+            if cardSolvedCorrectly == nil { return "Check" }
+            if isLastCardInPhase {
+                return (mistakeQueue.isEmpty || isReviewingMistakes) ? "See Scorecard" : "Review Mistakes"
             }
+            return "Continue"
+        }()
 
-            if cardSolvedCorrectly != nil {
-                CorrectionDiffView(original: ex.trapSentence, corrected: ex.naturalSentence)
-            }
-
-            cardActionFooter(canCheck: false, onCheck: {})
-        }
-    }
-
-    // MARK: - 4. Sentence Builder (Word-Bank Assembly + Optional Glosses)
-
-    private func sentenceBuilderView(_ ex: SentenceBuilderExercise, showGlosses: Bool) -> some View {
-        let isDark = colorScheme == .dark
-        let langName = LearningLanguage.from(topic.languageId).name
-
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Translate into \(langName)")
-                    .scaledFont(size: 12, weight: .bold, design: .monospaced)
-                    .foregroundStyle(accentColor)
-                Text("“\(ex.promptEnglish)”")
-                    .scaledFont(size: 18, weight: .bold, design: .rounded)
-                    .foregroundStyle(.primary)
-                if showGlosses && !ex.grammarTip.isEmpty {
-                    Text("Tip: \(ex.grammarTip)")
-                        .scaledFont(size: 12.5, weight: .medium, design: .rounded)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            // Answer assembly zone
-            VStack(alignment: .leading, spacing: 8) {
-                if builderSelected.isEmpty {
-                    Text("Tap tiles below to assemble the \(langName) sentence...")
-                        .scaledFont(size: 13.5, weight: .medium, design: .rounded)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                } else {
-                    FlowLayout(spacing: 8, lineSpacing: 8) {
-                        ForEach(Array(builderSelected.enumerated()), id: \.offset) { idx, tok in
-                            Button {
-                                guard cardSolvedCorrectly == nil else { return }
-                                builderSelected.remove(at: idx)
-                            } label: {
-                                Text(tok)
-                                    .scaledFont(size: 15, weight: .semibold, design: .rounded)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 13)
-                                    .padding(.vertical, 8)
-                                    .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(accentColor))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-            }
-            .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.primary.opacity(isDark ? 0.04 : 0.03))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                    )
-            )
-
-            // Word Bank
-            FlowLayout(spacing: 8, lineSpacing: 8) {
-                ForEach(Array(builderBank.enumerated()), id: \.offset) { _, tok in
-                    let usedCount = builderSelected.filter { $0 == tok }.count
-                    let totalCount = builderBank.filter { $0 == tok }.count
-                    let isDepleted = usedCount >= totalCount
-                    let gloss = showGlosses ? ex.wordGlosses[tok] : nil
-
-                    Button {
-                        guard cardSolvedCorrectly == nil, !isDepleted else { return }
-                        builderSelected.append(tok)
-                        audio.speak(tok, languageId: topic.languageId, slow: false)
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(tok)
-                                .scaledFont(size: 14.5, weight: .semibold, design: .rounded)
-                                .foregroundStyle(isDepleted ? .secondary : .primary)
-                            if let gloss, !gloss.isEmpty {
-                                Text(gloss)
-                                    .scaledFont(size: 10.5, weight: .regular, design: .rounded)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(Color.primary.opacity(isDepleted ? 0.025 : (isDark ? 0.085 : 0.06)))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .strokeBorder(Color.primary.opacity(isDepleted ? 0.04 : 0.14), lineWidth: 1)
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(isDepleted ? 0.35 : 1.0)
-                }
-            }
-
-            if cardSolvedCorrectly == false {
-                CorrectionDiffView(
-                    original: PlayTextTokenizer.join(builderSelected, languageId: topic.languageId),
-                    corrected: ex.spokenGerman
-                )
-            }
-
-            cardActionFooter(canCheck: !builderSelected.isEmpty) {
-                let userJoined = PlayTextTokenizer.join(builderSelected, languageId: topic.languageId)
-                let normUser = ActiveTypeItExercise.normalize(userJoined, languageId: topic.languageId)
-                let normTarget = ActiveTypeItExercise.normalize(ex.spokenGerman, languageId: topic.languageId)
-                let correct = (normUser == normTarget)
-                audio.speak(ex.spokenGerman, languageId: topic.languageId, slow: false)
-                recordCardOutcome(
-                    isCorrect: correct,
-                    feedback: correct ? "Clean word order! \(ex.grammarTip)" : "Target: \(ex.spokenGerman)"
-                )
-            }
-        }
-    }
-
-    // MARK: - 5. Vocab Match (Text or Audio-Only Ear Match)
-
-    private func vocabMatchView(pairs: [MatchBlitzPair], audioOnlyLeft: Bool) -> some View {
-        let isDark = colorScheme == .dark
-        let langName = LearningLanguage.from(topic.languageId).name
-
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(audioOnlyLeft ? "Tap a speaker clip on the left, then its English meaning" : "Match each \(langName) phrase with its English meaning")
-                    .scaledFont(size: 14, weight: .semibold, design: .rounded)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("\(matchedIds.count)/\(pairs.count) matched")
-                    .scaledFont(size: 12, weight: .bold, design: .monospaced)
-                    .foregroundStyle(emerald)
-            }
-
-            HStack(alignment: .top, spacing: 14) {
-                VStack(spacing: 9) {
-                    ForEach(matchLeft) { pair in
-                        let isMatched = matchedIds.contains(pair.id)
-                        let isSelected = selectedLeftId == pair.id
-                        Button {
-                            guard !isMatched else { return }
-                            selectedLeftId = pair.id
-                            audio.speak(pair.german, languageId: topic.languageId, slow: false)
-                            evaluateMatchSelection(totalCount: pairs.count)
-                        } label: {
-                            HStack(spacing: 8) {
-                                if audioOnlyLeft && !isMatched {
-                                    Image(systemName: "speaker.wave.2.fill")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(isSelected ? .white : sky)
-                                    Text("Listen")
-                                        .scaledFont(size: 14, weight: .semibold, design: .rounded)
-                                        .foregroundStyle(isSelected ? .white : .primary)
-                                } else {
-                                    Text(pair.german)
-                                        .scaledFont(size: 14.5, weight: .semibold, design: .rounded)
-                                        .foregroundStyle(isMatched ? emerald : (isSelected ? .white : .primary))
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .padding(.horizontal, 12)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(
-                                        isMatched
-                                            ? emerald.opacity(0.12)
-                                            : (isSelected ? accentColor : Color.primary.opacity(isDark ? 0.06 : 0.04))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .strokeBorder(
-                                                isMatched ? emerald.opacity(0.45) : (isSelected ? accentColor : Color.primary.opacity(0.12)),
-                                                lineWidth: 1
-                                            )
-                                    )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .opacity(isMatched ? 0.65 : 1.0)
-                    }
-                }
-
-                VStack(spacing: 9) {
-                    ForEach(matchRight) { pair in
-                        let isMatched = matchedIds.contains(pair.id)
-                        let isSelected = selectedRightId == pair.id
-                        Button {
-                            guard !isMatched else { return }
-                            selectedRightId = pair.id
-                            evaluateMatchSelection(totalCount: pairs.count)
-                        } label: {
-                            Text(pair.english)
-                                .scaledFont(size: 14.5, weight: .medium, design: .rounded)
-                                .foregroundStyle(isMatched ? emerald : (isSelected ? .white : .primary))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .padding(.horizontal, 12)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(
-                                            isMatched
-                                                ? emerald.opacity(0.12)
-                                                : (isSelected ? accentColor : Color.primary.opacity(isDark ? 0.06 : 0.04))
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .strokeBorder(
-                                                    isMatched ? emerald.opacity(0.45) : (isSelected ? accentColor : Color.primary.opacity(0.12)),
-                                                    lineWidth: 1
-                                                )
-                                        )
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .opacity(isMatched ? 0.65 : 1.0)
-                    }
-                }
-            }
-
-            if matchWrongPair {
-                Text("Not a match — listen closely and try again.")
-                    .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
-                    .foregroundStyle(rose)
-            }
-
-            cardActionFooter(canCheck: false, onCheck: {})
-        }
-    }
-
-    // MARK: - 6. Active Type-It (Production from Memory)
-
-    private func activeTypeItView(_ ex: ActiveTypeItExercise) -> some View {
-        let isDark = colorScheme == .dark
-        let langName = LearningLanguage.from(topic.languageId).name
-
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("TYPE IN \(langName.uppercased()) FROM MEMORY")
-                    .scaledFont(size: 11.5, weight: .bold, design: .monospaced)
-                    .foregroundStyle(accentColor)
-                Text("“\(ex.promptEnglish)”")
-                    .scaledFont(size: 18, weight: .bold, design: .rounded)
-                    .foregroundStyle(.primary)
-            }
-
-            if let hint = ex.hintPrefix, !hint.isEmpty, cardSolvedCorrectly == nil {
-                Button {
-                    showTypeHint = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "lightbulb.fill").font(.system(size: 11))
-                        Text(showTypeHint ? "Starts with: \"\(hint)...\"" : "Show first-word hint")
-                            .scaledFont(size: 12, weight: .semibold, design: .rounded)
-                    }
-                    .foregroundStyle(amber)
-                }
-                .buttonStyle(.plain)
-            }
-
-            TextField("Type the \(langName) sentence here...", text: $typedAnswer)
-                .textFieldStyle(.plain)
-                .scaledFont(size: 16, weight: .medium, design: .rounded)
-                .focused($isTypeFieldFocused)
-                .disabled(cardSolvedCorrectly != nil)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.primary.opacity(isDark ? 0.06 : 0.04))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(
-                                    cardSolvedCorrectly == true ? emerald : (cardSolvedCorrectly == false ? rose : accentColor.opacity(0.45)),
-                                    lineWidth: 1.5
-                                )
-                        )
-                )
-                .onSubmit {
-                    guard cardSolvedCorrectly == nil, !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                    checkTypedAnswer(ex)
-                }
-
-            if cardSolvedCorrectly == false {
-                CorrectionDiffView(original: typedAnswer, corrected: ex.expectedTarget)
-            }
-
-            cardActionFooter(canCheck: !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-                checkTypedAnswer(ex)
-            }
-        }
-    }
-
-    private func checkTypedAnswer(_ ex: ActiveTypeItExercise) {
-        isTypeFieldFocused = false
-        let correct = ex.matches(userInput: typedAnswer, languageId: topic.languageId)
-        audio.speak(ex.expectedTarget, languageId: topic.languageId, slow: false)
-        recordCardOutcome(
-            isCorrect: correct,
-            feedback: correct ? "Outstanding active recall! \(ex.grammarTip)" : "Target sentence: \(ex.expectedTarget)"
-        )
-    }
-
-    // MARK: - Shared Audio Button & Card Action Footer
-
-    private func audioTriggerButton(text: String, slow: Bool, label: String) -> some View {
-        let isDark = colorScheme == .dark
-        return Button {
-            audio.speak(text, languageId: topic.languageId, slow: slow)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: slow ? "tortoise.fill" : "waveform")
-                    .font(.system(size: 12.5, weight: .bold))
-                Text(label)
-                    .scaledFont(size: 13, weight: .semibold, design: .rounded)
-            }
-            .foregroundStyle(slow ? .secondary : sky)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(
-                Capsule()
-                    .fill(slow ? Color.primary.opacity(isDark ? 0.07 : 0.05) : sky.opacity(isDark ? 0.16 : 0.12))
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func cardActionFooter(canCheck: Bool, onCheck: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            if let solved = cardSolvedCorrectly, let fb = cardFeedbackText {
-                HStack(spacing: 8) {
+        return LVFeedbackDock(state: dockState) {
+            if let solved = cardSolvedCorrectly {
+                HStack(alignment: .top, spacing: 10) {
                     Image(systemName: solved ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(solved ? emerald : rose)
-                    Text(fb)
-                        .scaledFont(size: 13, weight: .semibold, design: .rounded)
-                        .foregroundStyle(solved ? emerald : rose)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            if cardSolvedCorrectly != nil {
-                Button {
-                    advanceToNextCard()
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(currentIndex + 1 < activeQueue.count ? "Next Card" : (mistakeQueue.isEmpty ? "Finish Session" : "Review Mistakes"))
-                        Image(systemName: "arrow.right")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(solved ? LVPalette.emerald(for: colorScheme) : LVPalette.danger(for: colorScheme))
+                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(cardFeedbackTitle)
+                            .lvFont(LVTypography.bodyAndDock, weight: .bold)
+                            .foregroundStyle(.primary)
+                        if !cardFeedbackDetail.isEmpty {
+                            Text(cardFeedbackDetail)
+                                .lvFont(13.5, weight: .regular)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    .scaledFont(size: 14, weight: .bold, design: .rounded)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(Capsule().fill(cardSolvedCorrectly == true ? emerald : accentColor))
                 }
-                .buttonStyle(.plain)
-            } else if canCheck {
-                Button {
-                    onCheck()
-                } label: {
-                    Text("Check")
-                        .scaledFont(size: 14, weight: .bold, design: .rounded)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 10)
-                        .background(Capsule().fill(accentColor))
+            } else {
+                HStack(spacing: 14) {
+                    Text("Card \(currentIndex + 1) of \(max(1, activeQueue.count)) · \(topic.title)")
+                        .lvFont(13.5, weight: .medium, monospacedDigits: true)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    if card.requiresListeningAudio {
+                        Button("Can't listen now") {
+                            muteListeningAndSwapRemaining()
+                        }
+                        .buttonStyle(.plain)
+                        .lvFont(13, weight: .semibold)
+                        .foregroundStyle(LVPalette.sapphire(for: colorScheme))
+                    }
                 }
-                .buttonStyle(.plain)
             }
+        } trailing: {
+            Button(ctaTitle) {
+                if cardSolvedCorrectly == nil {
+                    checkCurrentCard(card)
+                } else {
+                    advanceCard()
+                }
+            }
+            .buttonStyle(LVPrimaryPillButtonStyle(isGold: isGoldSession && cardSolvedCorrectly != nil))
+            .disabled(isDisabled)
+            .opacity(isDisabled ? 0.45 : 1.0)
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(.top, 4)
     }
 
-    // MARK: - Session Summary Card
+    private var isLastCardInPhase: Bool {
+        currentIndex + 1 >= activeQueue.count
+    }
 
-    private var sessionSummaryView: some View {
-        let totalInitial = max(1, deck.cards.count)
-        let accuracy = Int((Double(firstTryCorrectCount) / Double(totalInitial)) * 100.0)
-        let tier = PlaySubLessonTier(rawValue: deck.subStep) ?? .core
+    // MARK: - Card Metadata
 
-        return VStack(spacing: 18) {
-            Image(systemName: deck.subStep >= 3 ? "crown.fill" : "checkmark.seal.fill")
-                .font(.system(size: 38, weight: .bold))
-                .foregroundStyle(deck.subStep >= 3 ? amber : emerald)
+    private struct CardMeta {
+        let icon: String
+        let title: String
+        let subtitle: String
+        let accent: Color
+    }
 
-            VStack(spacing: 4) {
-                Text("\(tier.shortLabel) Complete!")
-                    .scaledFont(size: 22, weight: .bold, design: .rounded)
-                Text("You practiced \(deck.cards.count) interleaved activities for \(topic.title).")
-                    .scaledFont(size: 13.5, weight: .medium, design: .rounded)
+    private func cardMeta(for card: PlayActivityCard) -> CardMeta {
+        let sky = LVPalette.sapphire(for: colorScheme)
+        let emerald = LVPalette.emerald(for: colorScheme)
+        let amber = LVPalette.flameAmber(for: colorScheme)
+
+        switch card {
+        case .newWordIntro:
+            return CardMeta(icon: "sparkles", title: "New Phrase", subtitle: "Tap words to peek", accent: sky)
+        case .completeChat:
+            return CardMeta(icon: "bubble.left.and.bubble.right.fill", title: "Complete Chat", subtitle: "Natural reply", accent: emerald)
+        case .tapWhatYouHear:
+            return CardMeta(icon: "waveform", title: "Tap What You Hear", subtitle: "Audio assembly", accent: sky)
+        case .fillInTheBlank:
+            return CardMeta(icon: "text.insert", title: "Fill the Blank", subtitle: "Grammar slot", accent: sky)
+        case .spotTheTrap:
+            return CardMeta(icon: "exclamationmark.shield.fill", title: "Spot the Trap", subtitle: "Word order", accent: amber)
+        case .vocabMatch(_, _, let audioOnly):
+            return CardMeta(icon: audioOnly ? "headphones" : "square.grid.2x2.fill", title: audioOnly ? "Audio Match" : "Match Pairs", subtitle: "Tap pairs", accent: amber)
+        case .translateToTarget:
+            return CardMeta(icon: "character.bubble.fill", title: "Write in \(targetLanguageName)", subtitle: useKeyboardForTranslate ? "Keyboard" : "Word bank", accent: sky)
+        case .activeTypeIt:
+            return CardMeta(icon: "keyboard.fill", title: "Active Recall", subtitle: "Type from memory", accent: emerald)
+        case .storyContinuation(_, let ex):
+            return CardMeta(icon: "book.pages.fill", title: "Story Episode", subtitle: ex.cityLabel, accent: amber)
+        case .listenPickMeaning:
+            return CardMeta(icon: "ear.fill", title: "Listen & Pick", subtitle: "Comprehension", accent: sky)
+        case .audioCloze:
+            return CardMeta(icon: "waveform.badge.magnifyingglass", title: "Listen & Complete", subtitle: "Audio cloze", accent: sky)
+        case .sentenceBuilder:
+            return CardMeta(icon: "text.word.spacing", title: "Build Sentence", subtitle: "Word order", accent: sky)
+        }
+    }
+
+    // MARK: - Audio Helpers
+
+    private func speakerControls(text: String) -> some View {
+        let isSpeaking = audio.currentlySpeakingText == text
+        return HStack(spacing: 12) {
+            LVSpeakerButton(style: .heroOrb, isSpeaking: isSpeaking) {
+                audio.speak(text, languageId: topic.languageId)
+            }
+            Button {
+                audio.speak(text, languageId: topic.languageId, slow: true)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "tortoise.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("Slow")
+                        .lvFont(13, weight: .semibold)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(LVPalette.surfaceSubtle(for: colorScheme))
+                        .overlay(Capsule(style: .continuous).strokeBorder(LVPalette.hairline(for: colorScheme), lineWidth: 1))
+                )
+            }
+            .buttonStyle(.plain)
+            .help("Play slowly")
+        }
+    }
+
+    // MARK: - Hero Header per Template
+
+    @ViewBuilder
+    private func cardHeroHeader(for card: PlayActivityCard, accent: Color) -> some View {
+        switch card {
+        case .newWordIntro(_, let ex):
+            VStack(spacing: 14) {
+                speakerControls(text: ex.spokenTarget)
+
+                FlowLayout(spacing: 6) {
+                    ForEach(Array(ex.tokens.enumerated()), id: \.offset) { idx, token in
+                        let isPunct = token.attachesToPrevious
+                        let hasGloss = !isPunct && !(token.gloss ?? "").isEmpty
+                        if isPunct {
+                            Text(token.text)
+                                .lvFont(LVTypography.storyHeading, weight: .bold)
+                                .foregroundStyle(.primary)
+                                .padding(.leading, -4)
+                        } else {
+                            Button {
+                                withAnimation(liquidSpring) {
+                                    peekedTokenIndex = (peekedTokenIndex == idx) ? nil : idx
+                                }
+                                audio.speak(token.text, languageId: topic.languageId)
+                            } label: {
+                                Text(token.text)
+                                    .lvFont(LVTypography.storyHeading, weight: .bold)
+                                    .foregroundStyle(hasGloss ? accent : .primary)
+                                    .underline(true, pattern: .dot, color: hasGloss ? accent.opacity(0.75) : Color.primary.opacity(0.28))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(peekedTokenIndex == idx ? accent.opacity(0.16) : Color.clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+
+                if let pIdx = peekedTokenIndex, ex.tokens.indices.contains(pIdx), let gloss = ex.tokens[pIdx].gloss, !gloss.isEmpty {
+                    let peek = ex.tokens[pIdx]
+                    Text("\(peek.text) → \(gloss)")
+                        .lvFont(14.5, weight: .semibold)
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(accent.opacity(0.12)))
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                } else {
+                    Text("Tap any word to peek · Assemble the English meaning below")
+                        .lvFont(LVTypography.directive, weight: .medium)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+        case .completeChat(_, let ex):
+            VStack(spacing: 14) {
+                Text("Complete the conversation")
+                    .lvFont(LVTypography.sectionTitle, weight: .bold)
+                    .multilineTextAlignment(.center)
+
+                VStack(spacing: 10) {
+                    HStack(alignment: .center, spacing: 12) {
+                        LVSpeakerButton(style: .inline, isSpeaking: audio.currentlySpeakingText == ex.incomingLine) {
+                            audio.speak(ex.incomingLine, languageId: topic.languageId)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(ex.speakerName)
+                                .lvFont(12, weight: .bold)
+                                .foregroundStyle(.secondary)
+                            Text(ex.incomingLine)
+                                .lvFont(18, weight: .semibold)
+                                .foregroundStyle(.primary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .background(
+                        RoundedRectangle(cornerRadius: LVRadius.domeInner, style: .continuous)
+                            .fill(LVPalette.surfaceSubtle(for: colorScheme))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: LVRadius.domeInner, style: .continuous)
+                                    .strokeBorder(LVPalette.hairline(for: colorScheme), lineWidth: 1)
+                            )
+                    )
+
+                    HStack {
+                        Spacer(minLength: 44)
+                        let previewText: String = {
+                            if let idx = selectedChoiceIndex, ex.choices.indices.contains(idx) {
+                                return ex.choices[idx]
+                            }
+                            return "Your reply..."
+                        }()
+                        Text(previewText)
+                            .lvFont(16.5, weight: selectedChoiceIndex == nil ? .medium : .semibold)
+                            .foregroundStyle(selectedChoiceIndex == nil ? Color.secondary : accent)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
+                            .background(
+                                RoundedRectangle(cornerRadius: LVRadius.domeInner, style: .continuous)
+                                    .fill(accent.opacity(selectedChoiceIndex == nil ? 0.06 : 0.14))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: LVRadius.domeInner, style: .continuous)
+                                            .strokeBorder(accent.opacity(selectedChoiceIndex == nil ? 0.25 : 0.50), style: StrokeStyle(lineWidth: 1.2, dash: selectedChoiceIndex == nil ? [5, 4] : []))
+                                    )
+                            )
+                    }
+                }
+                .frame(maxWidth: 640)
+            }
+
+        case .tapWhatYouHear(_, let ex):
+            VStack(spacing: 14) {
+                Text("Tap what you hear")
+                    .lvFont(LVTypography.heroPhrase, weight: .bold)
+                    .multilineTextAlignment(.center)
+                speakerControls(text: ex.spokenTarget)
+                Text("Press Space to replay · Tap words in exact order")
+                    .lvFont(14, weight: .medium)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .fillInTheBlank(_, let ex):
+            VStack(spacing: 14) {
+                Text("Fill in the missing word")
+                    .lvFont(LVTypography.directive, weight: .semibold)
+                    .foregroundStyle(.secondary)
+
+                let selectedWord: String = {
+                    if let idx = selectedChoiceIndex, ex.choices.indices.contains(idx) {
+                        return ex.choices[idx]
+                    }
+                    return "______"
+                }()
+
+                HStack(spacing: isJapanese ? 4 : 8) {
+                    if !ex.beforeBlank.isEmpty {
+                        Text(ex.beforeBlank)
+                            .lvFont(LVTypography.storyHeading, weight: .bold)
+                    }
+                    Text(selectedWord)
+                        .lvFont(24, weight: .bold)
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(accent.opacity(0.14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(accent.opacity(0.45), lineWidth: 1.2)
+                                )
+                        )
+                    if !ex.afterBlank.isEmpty {
+                        Text(ex.afterBlank)
+                            .lvFont(LVTypography.storyHeading, weight: .bold)
+                    }
+                }
+                .multilineTextAlignment(.center)
+
+                Text(ex.meaning)
+                    .lvFont(LVTypography.directive, weight: .medium)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
 
-            HStack(spacing: 12) {
-                summaryMetricPill(title: "ACCURACY", value: "\(accuracy)%", tint: accuracy >= 80 ? emerald : amber)
-                summaryMetricPill(title: "BEST STREAK", value: "\(bestCombo)", tint: sky)
-                summaryMetricPill(title: "XP EARNED", value: "+\(earnedXP)", tint: amber)
+        case .spotTheTrap(_, let ex):
+            VStack(spacing: 10) {
+                Text("Spot the natural \(targetLanguageName) sentence")
+                    .lvFont(LVTypography.heroPhrase, weight: .bold)
+                    .multilineTextAlignment(.center)
+                Text(ex.prompt.isEmpty ? "Watch out for direct-translation traps" : ex.prompt)
+                    .lvFont(LVTypography.directive, weight: .medium)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
 
-            HStack(spacing: 12) {
-                if deck.subStep < 3 {
-                    let nextStep = deck.subStep + 1
-                    let nextTitle = nextStep == 2 ? "Continue to 2/3 Practice" : "Continue to 3/3 Master"
+        case .vocabMatch(_, _, let audioOnly):
+            VStack(spacing: 8) {
+                Text(audioOnly ? "Listen and match each pair" : "Match the \(targetLanguageName) pairs")
+                    .lvFont(LVTypography.heroPhrase, weight: .bold)
+                    .multilineTextAlignment(.center)
+                Text("\(matchedIds.count) of \(matchLeft.count) matched")
+                    .lvFont(LVTypography.directive, weight: .semibold, monospacedDigits: true)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .translateToTarget(_, let ex, _):
+            VStack(spacing: 12) {
+                Text(ex.promptEnglish)
+                    .lvFont(LVTypography.heroPhrase, weight: .bold)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 10) {
+                    Text("Translate into \(targetLanguageName)")
+                        .lvFont(LVTypography.directive, weight: .medium)
+                        .foregroundStyle(.secondary)
                     Button {
-                        onAdvanceSubStep(nextStep)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(nextTitle)
-                            Image(systemName: "arrow.right")
+                        withAnimation(liquidSpring) {
+                            useKeyboardForTranslate.toggle()
                         }
-                        .scaledFont(size: 14, weight: .bold, design: .rounded)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 11)
-                        .background(Capsule().fill(emerald))
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Button {
-                        onClose()
+                        if useKeyboardForTranslate {
+                            isTypeFieldFocused = true
+                        }
                     } label: {
-                        Text("Done · Back to Play Path")
-                            .scaledFont(size: 14, weight: .bold, design: .rounded)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 11)
-                            .background(Capsule().fill(amber))
+                        Label(useKeyboardForTranslate ? "Use Word Bank" : "Use Keyboard", systemImage: useKeyboardForTranslate ? "square.grid.2x2" : "keyboard")
+                            .lvFont(13, weight: .semibold)
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(accent.opacity(0.12)))
                     }
                     .buttonStyle(.plain)
+                    .disabled(cardSolvedCorrectly != nil)
+                }
+            }
+
+        case .activeTypeIt(_, let ex):
+            VStack(spacing: 12) {
+                Text(ex.promptEnglish)
+                    .lvFont(LVTypography.heroPhrase, weight: .bold)
+                    .multilineTextAlignment(.center)
+                Text("Type the exact \(targetLanguageName) sentence from memory")
+                    .lvFont(LVTypography.directive, weight: .medium)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .storyContinuation(_, let ex):
+            VStack(spacing: 14) {
+                Text(ex.episodeTitle)
+                    .lvFont(LVTypography.sectionTitle, weight: .bold)
+                    .multilineTextAlignment(.center)
+
+                VStack(spacing: 8) {
+                    ForEach(ex.openingTurns) { line in
+                        storyMiniBubble(line, accent: accent)
+                    }
+                    if cardSolvedCorrectly != nil, let closing = ex.closingTurn {
+                        storyMiniBubble(closing, accent: LVPalette.emerald(for: colorScheme))
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
+                }
+                .frame(maxWidth: 640)
+
+                Text(ex.question)
+                    .lvFont(LVTypography.directive, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+        case .listenPickMeaning(_, let ex):
+            VStack(spacing: 14) {
+                Text("Listen and choose the meaning")
+                    .lvFont(LVTypography.heroPhrase, weight: .bold)
+                speakerControls(text: ex.spokenTarget)
+            }
+
+        case .audioCloze(_, let ex):
+            VStack(spacing: 14) {
+                speakerControls(text: ex.spokenGerman)
+                Text(ex.translation)
+                    .lvFont(LVTypography.directive, weight: .medium)
+                    .foregroundStyle(.secondary)
+            }
+
+        case .sentenceBuilder(_, let ex, _):
+            VStack(spacing: 10) {
+                Text(ex.promptEnglish)
+                    .lvFont(LVTypography.heroPhrase, weight: .bold)
+                    .multilineTextAlignment(.center)
+                Text("Arrange the words in natural \(targetLanguageName) order")
+                    .lvFont(LVTypography.directive, weight: .medium)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func storyMiniBubble(_ line: StoryDialogueLine, accent: Color) -> some View {
+        HStack(spacing: 10) {
+            if line.isRightSide { Spacer(minLength: 40) }
+            if !line.isRightSide {
+                LVSpeakerButton(style: .inline, isSpeaking: audio.currentlySpeakingText == line.targetText) {
+                    audio.speak(line.targetText, languageId: topic.languageId)
+                }
+            }
+            VStack(alignment: line.isRightSide ? .trailing : .leading, spacing: 2) {
+                Text(line.speaker)
+                    .lvFont(11.5, weight: .bold)
+                    .foregroundStyle(.secondary)
+                Text(line.targetText)
+                    .lvFont(16.5, weight: .semibold)
+                if !line.englishGloss.isEmpty {
+                    Text(line.englishGloss)
+                        .lvFont(13, weight: .regular)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(line.isRightSide ? accent.opacity(0.14) : LVPalette.surfaceSubtle(for: colorScheme))
+            )
+            if !line.isRightSide { Spacer(minLength: 40) }
+        }
+    }
+
+    // MARK: - Interactive Body per Template
+
+    @ViewBuilder
+    private func cardInteractiveBody(for card: PlayActivityCard, accent: Color) -> some View {
+        switch card {
+        case .newWordIntro:
+            tileAssemblyBody()
+
+        case .completeChat(_, let ex):
+            indexedChoiceList(choices: ex.choices, correctIndex: ex.correctIndex, speakOnTap: true)
+
+        case .tapWhatYouHear:
+            tileAssemblyBody()
+
+        case .fillInTheBlank(_, let ex):
+            indexedChoiceList(choices: ex.choices, correctIndex: ex.correctIndex, speakOnTap: true)
+
+        case .spotTheTrap(_, let ex):
+            let options = orderedTrapOptions(for: ex)
+            let correctIdx = options.firstIndex(of: ex.naturalSentence) ?? 0
+            indexedChoiceList(choices: options, correctIndex: correctIdx, speakOnTap: true)
+
+        case .vocabMatch(_, _, let audioOnly):
+            vocabMatchGrid(audioOnlyLeft: audioOnly, accent: accent)
+
+        case .translateToTarget(_, let ex, _):
+            if useKeyboardForTranslate {
+                typingInputBody(
+                    placeholder: "Type in \(targetLanguageName)...",
+                    expectedTarget: ex.expectedTarget,
+                    hintPrefix: ex.expectedTargetTokens.first,
+                    accent: accent
+                )
+            } else {
+                tileAssemblyBody()
+            }
+
+        case .activeTypeIt(_, let ex):
+            typingInputBody(
+                placeholder: "Type in \(targetLanguageName)...",
+                expectedTarget: ex.expectedTarget,
+                hintPrefix: ex.hintPrefix,
+                accent: accent
+            )
+
+        case .storyContinuation(_, let ex):
+            indexedChoiceList(choices: ex.choices, correctIndex: ex.correctIndex, speakOnTap: true)
+
+        case .listenPickMeaning(_, let ex):
+            let correctIdx = ex.options.firstIndex(of: ex.correctMeaning) ?? 0
+            indexedChoiceList(choices: ex.options, correctIndex: correctIdx)
+
+        case .audioCloze(_, let ex):
+            audioClozeBody(ex: ex, accent: accent)
+
+        case .sentenceBuilder:
+            tileAssemblyBody()
+        }
+    }
+
+    // MARK: - Reusable Choice List (1-4 Keyboard Shortcuts)
+
+    private func indexedChoiceList(
+        choices: [String],
+        correctIndex: Int,
+        speakOnTap: Bool = false
+    ) -> some View {
+        VStack(spacing: 10) {
+            ForEach(Array(choices.enumerated()), id: \.offset) { idx, option in
+                let state: LVChoiceState = {
+                    if cardSolvedCorrectly != nil {
+                        if idx == correctIndex { return .correct }
+                        if selectedChoiceIndex == idx { return .wrong }
+                        return .idle
+                    }
+                    return selectedChoiceIndex == idx ? .selected : .idle
+                }()
+
+                let row = LVChoiceRow(
+                    indexLabel: "\(idx + 1)",
+                    title: option,
+                    state: state
+                ) {
+                    guard cardSolvedCorrectly == nil else { return }
+                    withAnimation(liquidSpring) {
+                        selectedChoiceIndex = idx
+                    }
+                    if speakOnTap {
+                        audio.speak(option, languageId: topic.languageId)
+                    }
+                }
+                .disabled(cardSolvedCorrectly != nil)
+
+                if !isTypeFieldFocused && cardSolvedCorrectly == nil && idx < 9 {
+                    row.keyboardShortcut(KeyEquivalent(Character("\(idx + 1)")), modifiers: [])
+                } else {
+                    row
                 }
             }
         }
+        .frame(maxWidth: 660)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
     }
 
-    private func summaryMetricPill(title: String, value: String, tint: Color) -> some View {
-        let isDark = colorScheme == .dark
-        return VStack(spacing: 4) {
-            Text(title)
-                .scaledFont(size: 10, weight: .bold, design: .monospaced)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .scaledFont(size: 18, weight: .bold, design: .rounded)
-                .foregroundStyle(tint)
+    // MARK: - Tile Assembly Body (Single-Tile Pop Animation)
+
+    private func tileAssemblyBody() -> some View {
+        VStack(spacing: 18) {
+            LVAnswerShelf(hasSelection: !selectedTiles.isEmpty) {
+                if selectedTiles.isEmpty {
+                    Text("Tap words below to build your answer")
+                        .lvFont(LVTypography.bodyAndDock, weight: .medium)
+                        .foregroundStyle(.tertiary)
+                } else {
+                    FlowLayout(spacing: 8) {
+                        ForEach(selectedTiles) { tile in
+                            LVWordTile(text: tile.text, isSelected: true) {
+                                guard cardSolvedCorrectly == nil else { return }
+                                withAnimation(reduceMotion ? .default : LVMotion.tilePop) {
+                                    selectedTiles.removeAll { $0.id == tile.id }
+                                    bankTiles.append(tile)
+                                    lastAppendedTileID = nil
+                                }
+                            }
+                            .scaleEffect(tile.id == lastAppendedTileID ? 1.0 : 1.0)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.90).combined(with: .opacity))
+                            .disabled(cardSolvedCorrectly != nil)
+                        }
+                    }
+                }
+            }
+
+            FlowLayout(spacing: 10) {
+                ForEach(bankTiles) { tile in
+                    LVWordTile(text: tile.text, isSelected: false) {
+                        guard cardSolvedCorrectly == nil else { return }
+                        audio.speak(tile.text, languageId: topic.languageId)
+                        withAnimation(reduceMotion ? .default : LVMotion.tilePop) {
+                            bankTiles.removeAll { $0.id == tile.id }
+                            selectedTiles.append(tile)
+                            lastAppendedTileID = tile.id
+                        }
+                    }
+                    .disabled(cardSolvedCorrectly != nil)
+                }
+            }
+            .frame(maxWidth: .infinity)
         }
-        .frame(minWidth: 100)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(isDark ? 0.05 : 0.035))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.28), lineWidth: 1))
-        )
+        .frame(maxWidth: 680)
+        .frame(maxWidth: .infinity)
     }
 
-    // MARK: - State Machine Helpers
+    // MARK: - Typing Input Body
 
-    private func resetSession() {
-        activeQueue = deck.cards
+    private func typingInputBody(
+        placeholder: String,
+        expectedTarget: String,
+        hintPrefix: String?,
+        accent: Color
+    ) -> some View {
+        let isDark = colorScheme == .dark
+        return VStack(spacing: 14) {
+            TextField(placeholder, text: $typedAnswer)
+                .textFieldStyle(.plain)
+                .lvFont(19, weight: .semibold)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
+                .background(
+                    RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                        .fill(isDark ? Color.black.opacity(0.24) : Color.black.opacity(0.035))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                                .strokeBorder(
+                                    isTypeFieldFocused ? accent.opacity(0.65) : LVPalette.hairline(for: colorScheme),
+                                    lineWidth: isTypeFieldFocused ? 1.5 : 1
+                                )
+                        )
+                )
+                .focused($isTypeFieldFocused)
+                .disabled(cardSolvedCorrectly != nil)
+                .onSubmit {
+                    if cardSolvedCorrectly == nil, let card = currentCard, canCheckCurrentCard(card) {
+                        checkCurrentCard(card)
+                    }
+                }
+
+            if cardSolvedCorrectly == nil, let prefix = hintPrefix, !prefix.isEmpty {
+                HStack {
+                    Button {
+                        withAnimation(liquidSpring) {
+                            showTypeHint = true
+                            if typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                typedAnswer = prefix + (isJapanese ? "" : " ")
+                            }
+                        }
+                    } label: {
+                        Label(showTypeHint ? "Starts with: \"\(prefix)\"" : "Show first word hint", systemImage: "lightbulb.fill")
+                            .lvFont(13.5, weight: .semibold)
+                            .foregroundStyle(LVPalette.flameAmber(for: colorScheme))
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                }
+            }
+
+            if cardSolvedCorrectly == false {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Expected \(targetLanguageName):")
+                        .lvFont(12.5, weight: .bold)
+                        .foregroundStyle(.secondary)
+                    Text(expectedTarget)
+                        .lvFont(17, weight: .bold)
+                        .foregroundStyle(LVPalette.emerald(for: colorScheme))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(
+                    RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                        .fill(LVPalette.emerald(for: colorScheme).opacity(isDark ? 0.10 : 0.08))
+                )
+            }
+        }
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Vocab Match Grid
+
+    private func vocabMatchGrid(audioOnlyLeft: Bool, accent: Color) -> some View {
+        let emerald = LVPalette.emerald(for: colorScheme)
+        let danger = LVPalette.danger(for: colorScheme)
+
+        return HStack(alignment: .top, spacing: 18) {
+            VStack(spacing: 10) {
+                ForEach(matchLeft) { pair in
+                    let isMatched = matchedIds.contains(pair.id)
+                    let isSelected = selectedLeftId == pair.id
+                    let isWrong = matchWrongPair && isSelected
+                    Button {
+                        guard !isMatched else { return }
+                        audio.speak(pair.german, languageId: topic.languageId)
+                        selectedLeftId = pair.id
+                        evaluateMatchPair()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if audioOnlyLeft {
+                                Image(systemName: isMatched ? "checkmark.circle.fill" : "speaker.wave.2.fill")
+                                    .foregroundStyle(isMatched ? emerald : accent)
+                                Text(isMatched ? pair.german : "Tap to listen")
+                                    .lvFont(LVTypography.tileAndChoice, weight: .semibold)
+                            } else {
+                                Text(pair.german)
+                                    .lvFont(LVTypography.tileAndChoice, weight: .semibold)
+                                Spacer(minLength: 4)
+                                Image(systemName: isMatched ? "checkmark.circle.fill" : "speaker.wave.2")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(isMatched ? emerald : .secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(
+                            RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                                .fill(isMatched ? emerald.opacity(0.10) : (isWrong ? danger.opacity(0.14) : (isSelected ? accent.opacity(0.14) : LVPalette.surfaceSubtle(for: colorScheme))))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                                        .strokeBorder(isMatched ? emerald.opacity(0.40) : (isWrong ? danger : (isSelected ? accent : LVPalette.hairline(for: colorScheme))), lineWidth: isSelected ? 1.5 : 1)
+                                )
+                        )
+                        .opacity(isMatched ? 0.55 : 1.0)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isMatched)
+                }
+            }
+
+            VStack(spacing: 10) {
+                ForEach(matchRight) { pair in
+                    let isMatched = matchedIds.contains(pair.id)
+                    let isSelected = selectedRightId == pair.id
+                    let isWrong = matchWrongPair && isSelected
+                    Button {
+                        guard !isMatched else { return }
+                        selectedRightId = pair.id
+                        evaluateMatchPair()
+                    } label: {
+                        HStack {
+                            Text(pair.english)
+                                .lvFont(LVTypography.tileAndChoice, weight: .semibold)
+                            Spacer(minLength: 4)
+                            if isMatched {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(emerald)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(
+                            RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                                .fill(isMatched ? emerald.opacity(0.10) : (isWrong ? danger.opacity(0.14) : (isSelected ? accent.opacity(0.14) : LVPalette.surfaceSubtle(for: colorScheme))))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                                        .strokeBorder(isMatched ? emerald.opacity(0.40) : (isWrong ? danger : (isSelected ? accent : LVPalette.hairline(for: colorScheme))), lineWidth: isSelected ? 1.5 : 1)
+                                )
+                        )
+                        .opacity(isMatched ? 0.55 : 1.0)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isMatched)
+                }
+            }
+        }
+        .frame(maxWidth: 680)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Legacy Audio Cloze Body
+
+    private func audioClozeBody(ex: AudioClozeExercise, accent: Color) -> some View {
+        let blankSlotMap: [Int: Int] = {
+            var map: [Int: Int] = [:]
+            var slot = 0
+            for (i, tok) in ex.tokens.enumerated() where tok == nil {
+                map[i] = slot
+                slot += 1
+            }
+            return map
+        }()
+
+        return VStack(spacing: 16) {
+            FlowLayout(spacing: 8) {
+                ForEach(Array(ex.tokens.enumerated()), id: \.offset) { idx, tok in
+                    if let word = tok {
+                        Text(word)
+                            .lvFont(20, weight: .semibold)
+                    } else if let slotIdx = blankSlotMap[idx] {
+                        let filled = slotIdx < clozeSlots.count ? clozeSlots[slotIdx] : nil
+                        Button {
+                            guard cardSolvedCorrectly == nil, slotIdx < clozeSlots.count else { return }
+                            withAnimation(liquidSpring) {
+                                clozeSlots[slotIdx] = nil
+                            }
+                        } label: {
+                            Text(filled ?? "____")
+                                .lvFont(19, weight: .bold)
+                                .foregroundStyle(filled == nil ? Color.secondary : accent)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(accent.opacity(filled == nil ? 0.08 : 0.16))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            FlowLayout(spacing: 10) {
+                ForEach(ex.options, id: \.self) { word in
+                    let used = clozeSlots.contains(word)
+                    LVWordTile(text: word, isSelected: false, isUsed: used) {
+                        guard cardSolvedCorrectly == nil, !used else { return }
+                        audio.speak(word, languageId: topic.languageId)
+                        if let emptyIdx = clozeSlots.firstIndex(where: { $0 == nil }) {
+                            withAnimation(liquidSpring) {
+                                clozeSlots[emptyIdx] = word
+                            }
+                        }
+                    }
+                    .disabled(used || cardSolvedCorrectly != nil)
+                }
+            }
+        }
+        .frame(maxWidth: 680)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Interactive Flip-to-Reveal Scorecard
+
+    private var completionScorecardStage: some View {
+        let emerald = LVPalette.emerald(for: colorScheme)
+        let total = max(1, deck.cards.count)
+        let accuracy = Int((Double(firstTryCorrectCount) / Double(total)) * 100.0)
+        let nextStep = deck.subStep < 3 ? deck.subStep + 1 : nil
+
+        return VStack(spacing: 22) {
+            LVHeroSpotlightDome(isGold: isGoldSession) {
+                HStack {
+                    LVEyebrowPill(
+                        systemImage: isGoldSession ? "crown.fill" : "checkmark.seal.fill",
+                        title: isPracticeMode ? "Practice Complete" : "Step \(deck.subStep)/3 Complete",
+                        subtitle: topic.title,
+                        isGold: isGoldSession
+                    )
+                    Spacer()
+                }
+            } hero: {
+                VStack(spacing: 12) {
+                    Image(systemName: isGoldSession ? "crown.fill" : "checkmark.seal.fill")
+                        .font(.system(size: 38, weight: .bold))
+                        .foregroundStyle(isGoldSession ? LVPalette.gold(for: colorScheme) : emerald)
+
+                    Text(isPracticeMode ? "Workout Complete!" : (isGoldSession ? "Gold Mastery Unlocked!" : "Great Momentum!"))
+                        .lvFont(LVTypography.heroPhrase, weight: .bold)
+
+                    HStack(spacing: 12) {
+                        LVJewelFlamePill(primaryValue: "+\(earnedXP)", primaryLabel: "XP")
+                        LVEyebrowPill(systemImage: "target", title: "\(accuracy)%", subtitle: "Accuracy")
+                        if bestCombo >= 2 {
+                            LVEyebrowPill(systemImage: "bolt.fill", title: "\(bestCombo)x", subtitle: "Best Streak", isGold: true)
+                        }
+                    }
+                }
+            }
+
+            if !scorecardItems.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("TAP ANY CARD TO REVEAL SOLUTION")
+                        .lvFont(12, weight: .bold)
+                        .tracking(1.1)
+                        .foregroundStyle(.secondary)
+
+                    LVScorecardGrid(items: scorecardItems)
+                }
+                .padding(.horizontal, 28)
+            }
+
+            HStack(spacing: 14) {
+                Button("Back to Path") {
+                    onClose()
+                }
+                .buttonStyle(.plain)
+                .lvFont(LVTypography.bodyAndDock, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 11)
+                .background(Capsule().fill(LVPalette.surfaceSubtle(for: colorScheme)))
+
+                if !isPracticeMode, let next = nextStep {
+                    Button("Continue to \(next)/3") {
+                        onAdvanceSubStep(next)
+                    }
+                    .buttonStyle(LVPrimaryPillButtonStyle(isGold: next >= 3))
+                    .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Done") {
+                        onClose()
+                    }
+                    .buttonStyle(LVPrimaryPillButtonStyle(isGold: isGoldSession))
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(.bottom, 26)
+        }
+    }
+
+    // MARK: - Listening Mute Swap
+
+    private func muteListeningAndSwapRemaining() {
+        store.mutePlayListeningFor15Minutes()
+        withAnimation(liquidSpring) {
+            listeningMutedNotice = true
+            for idx in currentIndex..<activeQueue.count where activeQueue[idx].requiresListeningAudio {
+                let replacement = PlayTemplateEngine.buildFillInTheBlank(
+                    topic: topic,
+                    builder: topic.builder,
+                    seedOffset: idx + 31
+                )
+                activeQueue[idx] = .fillInTheBlank(id: "\(activeQueue[idx].id)-muted", exercise: replacement)
+            }
+            prepareCurrentCardState()
+        }
+    }
+
+    // MARK: - Session Engine
+
+    private func startSession(with newDeck: PlayLessonSessionDeck) {
+        activeQueue = newDeck.cards
         currentIndex = 0
         mistakeQueue = []
         isReviewingMistakes = false
         sessionFinished = false
+        scorecardItems = []
         firstTryCorrectCount = 0
         firstTryAttemptedIds = []
         currentCombo = 0
         bestCombo = 0
         earnedXP = 0
-        prepareCurrentCard()
-        updateTopProgress()
+        listeningMutedNotice = false
+        prepareCurrentCardState()
+        onProgressChanged(sessionProgress)
     }
 
-    private func prepareCurrentCard() {
+    private func prepareCurrentCardState() {
         cardSolvedCorrectly = nil
-        cardFeedbackText = nil
-        pickedMeaningOption = nil
-        selectedTrapSentence = nil
-        builderSelected = []
+        cardFeedbackTitle = ""
+        cardFeedbackDetail = ""
+        selectedChoiceIndex = nil
+        peekedTokenIndex = nil
+        bankTiles = []
+        selectedTiles = []
+        lastAppendedTileID = nil
+        useKeyboardForTranslate = false
         typedAnswer = ""
         showTypeHint = false
+        clozeSlots = []
+        matchLeft = []
+        matchRight = []
         matchedIds = []
         selectedLeftId = nil
         selectedRightId = nil
@@ -1041,121 +1250,427 @@ public struct PlayLessonSessionView: View {
         matchHadError = false
 
         guard let card = currentCard else { return }
+
         switch card {
-        case .listenPickMeaning(_, let ex):
-            audio.speak(ex.spokenTarget, languageId: topic.languageId, slow: false)
-        case .audioCloze(_, let ex):
-            clozeSlots = Array(repeating: nil, count: max(1, ex.answers.count))
-            audio.speak(ex.spokenGerman, languageId: topic.languageId, slow: false)
+        case .newWordIntro(_, let ex):
+            bankTiles = ex.wordBank.enumerated().map { IndexedWordTile(id: "nw\($0.offset)-\($0.element)", text: $0.element) }
+            audio.speak(ex.spokenTarget, languageId: topic.languageId)
+        case .completeChat(_, let ex):
+            audio.speak(ex.incomingLine, languageId: topic.languageId)
+        case .tapWhatYouHear(_, let ex):
+            bankTiles = ex.wordBank.enumerated().map { IndexedWordTile(id: "t\($0.offset)-\($0.element)", text: $0.element) }
+            audio.speak(ex.spokenTarget, languageId: topic.languageId)
+        case .translateToTarget(_, let ex, let preferKeyboard):
+            bankTiles = ex.wordBank.enumerated().map { IndexedWordTile(id: "tr\($0.offset)-\($0.element)", text: $0.element) }
+            useKeyboardForTranslate = preferKeyboard
+            if preferKeyboard {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    isTypeFieldFocused = true
+                }
+            }
         case .sentenceBuilder(_, let ex, _):
-            builderBank = (ex.targetTokens + ex.distractors).shuffled()
+            let raw = (ex.targetTokens + ex.distractors)
+            let shuffled = PlayTemplateEngine.deterministicShuffle(raw, seed: card.id)
+            bankTiles = shuffled.enumerated().map { IndexedWordTile(id: "sb\($0.offset)-\($0.element)", text: $0.element) }
         case .vocabMatch(_, let pairs, _):
-            matchLeft = pairs.shuffled()
-            matchRight = pairs.shuffled()
+            matchLeft = pairs
+            matchRight = PlayTemplateEngine.deterministicShuffle(pairs.map(\.id), seed: "\(card.id)-r").compactMap { id in
+                pairs.first(where: { $0.id == id })
+            }
+        case .audioCloze(_, let ex):
+            clozeSlots = Array(repeating: nil, count: ex.answers.count)
+            audio.speak(ex.spokenGerman, languageId: topic.languageId)
+        case .listenPickMeaning(_, let ex):
+            audio.speak(ex.spokenTarget, languageId: topic.languageId)
+        case .storyContinuation(_, let ex):
+            if let last = ex.openingTurns.last {
+                audio.speak(last.targetText, languageId: topic.languageId)
+            }
         case .activeTypeIt:
-            isTypeFieldFocused = true
-        case .spotTheTrap:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                isTypeFieldFocused = true
+            }
+        case .fillInTheBlank, .spotTheTrap:
             break
         }
     }
 
-    private func evaluateMatchSelection(totalCount: Int) {
-        guard let leftId = selectedLeftId, let rightId = selectedRightId else { return }
-        if leftId == rightId {
-            matchedIds.insert(leftId)
-            selectedLeftId = nil
-            selectedRightId = nil
-            matchWrongPair = false
-            PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
-            if matchedIds.count >= totalCount {
-                recordCardOutcome(
-                    isCorrect: !matchHadError,
-                    feedback: matchHadError ? "All matched! We'll give this set a quick review." : "Flawless rapid match!"
-                )
-            }
-        } else {
-            matchWrongPair = true
-            matchHadError = true
-            selectedLeftId = nil
-            selectedRightId = nil
-            PlaySoundFXEngine.shared.play(.wrong, enabled: store.playProfile.soundEffectsEnabled)
+    private func canCheckCurrentCard(_ card: PlayActivityCard) -> Bool {
+        switch card {
+        case .completeChat, .fillInTheBlank, .spotTheTrap, .storyContinuation, .listenPickMeaning:
+            return selectedChoiceIndex != nil
+        case .newWordIntro, .tapWhatYouHear, .sentenceBuilder:
+            return !selectedTiles.isEmpty
+        case .translateToTarget:
+            return useKeyboardForTranslate
+                ? !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                : !selectedTiles.isEmpty
+        case .activeTypeIt:
+            return !typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .audioCloze:
+            return !clozeSlots.contains(where: { $0 == nil })
+        case .vocabMatch:
+            return matchedIds.count == matchLeft.count && !matchLeft.isEmpty
         }
     }
 
-    private func recordCardOutcome(isCorrect: Bool, feedback: String) {
-        store.recordLearningInteraction()
-        cardSolvedCorrectly = isCorrect
-        cardFeedbackText = feedback
-
-        guard let card = currentCard else { return }
-        if !isReviewingMistakes && firstTryAttemptedIds.insert(card.id).inserted {
-            if isCorrect {
-                firstTryCorrectCount += 1
+    private func evaluateMatchPair() {
+        guard let leftId = selectedLeftId, let rightId = selectedRightId else { return }
+        if leftId == rightId {
+            withAnimation(liquidSpring) {
+                matchedIds.insert(leftId)
+                selectedLeftId = nil
+                selectedRightId = nil
+                matchWrongPair = false
             }
+            if matchedIds.count == matchLeft.count, let card = currentCard {
+                recordCardOutcome(
+                    card: card,
+                    isCorrect: !matchHadError,
+                    title: matchHadError ? "All pairs matched!" : "Clean sweep!",
+                    detail: "Every \(targetLanguageName) pair locked in.",
+                    scorecardTarget: matchLeft.first?.german ?? "",
+                    scorecardEnglish: matchLeft.first?.english ?? ""
+                )
+            }
+        } else {
+            matchHadError = true
+            withAnimation(liquidSpring) {
+                matchWrongPair = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                withAnimation(liquidSpring) {
+                    selectedLeftId = nil
+                    selectedRightId = nil
+                    matchWrongPair = false
+                }
+            }
+        }
+    }
+
+    private func checkCurrentCard(_ card: PlayActivityCard) {
+        isTypeFieldFocused = false
+        switch card {
+        case .newWordIntro(_, let ex):
+            let built = selectedTiles.map(\.text).joined(separator: " ")
+            let expected = ex.expectedEnglishTokens.joined(separator: " ")
+            let ok = normalizeCompare(built) == normalizeCompare(expected) || normalizeCompare(built) == normalizeCompare(ex.meaning)
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Spot on!" : "Meaning: \(ex.meaning)",
+                detail: ex.grammarTip,
+                scorecardTarget: ex.spokenTarget,
+                scorecardEnglish: ex.meaning
+            )
+
+        case .completeChat(_, let ex):
+            let ok = selectedChoiceIndex == ex.correctIndex
+            let best = ex.choices[safe: ex.correctIndex] ?? ""
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Natural reply!" : "Best reply: \(best)",
+                detail: "\(ex.meaning) · \(ex.grammarTip)",
+                scorecardTarget: best,
+                scorecardEnglish: ex.meaning
+            )
+
+        case .tapWhatYouHear(_, let ex):
+            let built = selectedTiles.map(\.text)
+            let ok = normalizeCompare(built.joined(separator: isJapanese ? "" : " ")) == normalizeCompare(ex.expectedTargetTokens.joined(separator: isJapanese ? "" : " "))
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Sharp listening!" : "Answer: \(ex.spokenTarget)",
+                detail: "\(ex.meaning) · \(ex.grammarTip)",
+                scorecardTarget: ex.spokenTarget,
+                scorecardEnglish: ex.meaning
+            )
+
+        case .fillInTheBlank(_, let ex):
+            let ok = selectedChoiceIndex == ex.correctIndex
+            let answer = ex.choices[safe: ex.correctIndex] ?? ""
+            let sep = isJapanese ? "" : " "
+            let full = [ex.beforeBlank, answer, ex.afterBlank].filter { !$0.isEmpty }.joined(separator: sep)
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Grammar locked in!" : "Correct word: \(answer)",
+                detail: ex.grammarTip,
+                scorecardTarget: full,
+                scorecardEnglish: ex.meaning
+            )
+
+        case .spotTheTrap(_, let ex):
+            let options = orderedTrapOptions(for: ex)
+            let ok = selectedChoiceIndex.flatMap { options[safe: $0] } == ex.naturalSentence
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Trap avoided!" : "Natural form: \(ex.naturalSentence)",
+                detail: ex.explanation,
+                scorecardTarget: ex.naturalSentence,
+                scorecardEnglish: topic.title
+            )
+
+        case .translateToTarget(_, let ex, _):
+            let ok: Bool
+            if useKeyboardForTranslate {
+                ok = normalizeCompare(typedAnswer) == normalizeCompare(ex.expectedTarget)
+            } else {
+                let built = selectedTiles.map(\.text).joined(separator: isJapanese ? "" : " ")
+                let expected = ex.expectedTargetTokens.joined(separator: isJapanese ? "" : " ")
+                ok = normalizeCompare(built) == normalizeCompare(expected) || normalizeCompare(built) == normalizeCompare(ex.expectedTarget)
+            }
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Clean translation!" : "Model answer: \(ex.expectedTarget)",
+                detail: ex.grammarTip,
+                scorecardTarget: ex.expectedTarget,
+                scorecardEnglish: ex.promptEnglish
+            )
+
+        case .activeTypeIt(_, let ex):
+            let ok = normalizeCompare(typedAnswer) == normalizeCompare(ex.expectedTarget)
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Mastered from memory!" : "Almost there!",
+                detail: ex.grammarTip,
+                scorecardTarget: ex.expectedTarget,
+                scorecardEnglish: ex.promptEnglish
+            )
+
+        case .storyContinuation(_, let ex):
+            let ok = selectedChoiceIndex == ex.correctIndex
+            let best = ex.choices[safe: ex.correctIndex] ?? ""
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Story flows naturally!" : "Best continuation: \(best)",
+                detail: ex.meaning,
+                scorecardTarget: best,
+                scorecardEnglish: ex.episodeTitle
+            )
+
+        case .listenPickMeaning(_, let ex):
+            let ok = selectedChoiceIndex.flatMap { ex.options[safe: $0] } == ex.correctMeaning
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Got it!" : "Meaning: \(ex.correctMeaning)",
+                detail: ex.grammarNote,
+                scorecardTarget: ex.spokenTarget,
+                scorecardEnglish: ex.correctMeaning
+            )
+
+        case .audioCloze(_, let ex):
+            let ok = zip(clozeSlots, ex.answers).allSatisfy { slot, blank in
+                normalizeCompare(slot ?? "") == normalizeCompare(blank)
+            }
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Exact match!" : "Full sentence: \(ex.spokenGerman)",
+                detail: ex.translation,
+                scorecardTarget: ex.spokenGerman,
+                scorecardEnglish: ex.translation
+            )
+
+        case .sentenceBuilder(_, let ex, _):
+            let built = selectedTiles.map(\.text).joined(separator: isJapanese ? "" : " ")
+            let expected = ex.targetTokens.joined(separator: isJapanese ? "" : " ")
+            let ok = normalizeCompare(built) == normalizeCompare(expected) || normalizeCompare(built) == normalizeCompare(ex.spokenGerman)
+            recordCardOutcome(
+                card: card,
+                isCorrect: ok,
+                title: ok ? "Perfect word order!" : "Natural order: \(ex.spokenGerman)",
+                detail: ex.grammarTip,
+                scorecardTarget: ex.spokenGerman,
+                scorecardEnglish: ex.promptEnglish
+            )
+
+        case .vocabMatch:
+            break
+        }
+    }
+
+    private func recordCardOutcome(
+        card: PlayActivityCard,
+        isCorrect: Bool,
+        title: String,
+        detail: String,
+        scorecardTarget: String,
+        scorecardEnglish: String
+    ) {
+        let isFirstTry = firstTryAttemptedIds.insert(card.id).inserted
+        if isFirstTry && isCorrect {
+            firstTryCorrectCount += 1
         }
 
         if isCorrect {
             currentCombo += 1
             bestCombo = max(bestCombo, currentCombo)
-            PlaySoundFXEngine.shared.play(.correct, enabled: store.playProfile.soundEffectsEnabled)
+            if !scorecardTarget.isEmpty {
+                for existing in store.playMistakes(for: topic.languageId)
+                where existing.solution.caseInsensitiveCompare(scorecardTarget) == .orderedSame {
+                    store.resolvePlayMistake(id: existing.id)
+                }
+            }
         } else {
             currentCombo = 0
-            PlaySoundFXEngine.shared.play(.wrong, enabled: store.playProfile.soundEffectsEnabled)
-            if !mistakeQueue.contains(where: { $0.id == card.id }) {
+            if !isReviewingMistakes, !mistakeQueue.contains(where: { $0.id == card.id }) {
                 mistakeQueue.append(card)
             }
+            if !scorecardTarget.isEmpty {
+                store.recordPlayMistake(
+                    PlayMistakeRecord(
+                        languageId: topic.languageId,
+                        topicId: topic.id,
+                        cefrLevel: topic.level,
+                        templateKind: card.templateKindKey,
+                        prompt: scorecardEnglish.isEmpty ? topic.title : scorecardEnglish,
+                        solution: scorecardTarget,
+                        meaning: scorecardEnglish.isEmpty ? topic.title : scorecardEnglish,
+                        grammarTip: detail
+                    )
+                )
+            }
         }
-        updateTopProgress()
+
+        if !scorecardTarget.isEmpty,
+           !scorecardItems.contains(where: { $0.solution.caseInsensitiveCompare(scorecardTarget) == .orderedSame }) {
+            let meta = cardMeta(for: card)
+            scorecardItems.append(
+                LVScorecardTileItem(
+                    id: card.id,
+                    templateTitle: meta.title,
+                    promptSummary: scorecardEnglish.isEmpty ? topic.title : scorecardEnglish,
+                    solution: scorecardTarget,
+                    meaning: scorecardEnglish,
+                    wasFirstTryCorrect: isFirstTry && isCorrect
+                )
+            )
+        }
+
+        withAnimation(liquidSpring) {
+            cardSolvedCorrectly = isCorrect
+            cardFeedbackTitle = title
+            cardFeedbackDetail = detail
+        }
     }
 
-    private func advanceToNextCard() {
+    private func advanceCard() {
         if currentIndex + 1 < activeQueue.count {
-            currentIndex += 1
-            prepareCurrentCard()
-            updateTopProgress()
+            withAnimation(liquidSpring) {
+                currentIndex += 1
+                prepareCurrentCardState()
+            }
             return
         }
 
-        if !mistakeQueue.isEmpty {
-            activeQueue = mistakeQueue
-            mistakeQueue = []
-            currentIndex = 0
-            isReviewingMistakes = true
-            prepareCurrentCard()
-            updateTopProgress()
+        if !isReviewingMistakes && !mistakeQueue.isEmpty {
+            withAnimation(liquidSpring) {
+                isReviewingMistakes = true
+                activeQueue = mistakeQueue
+                mistakeQueue = []
+                currentIndex = 0
+                prepareCurrentCardState()
+            }
             return
         }
 
-        // Session finished! Award XP & record sub-lesson completion
         let baseXP: Int = {
-            switch lesson.kind {
-            case .audioCloze: return 25
-            case .sentenceBuilder: return 30
-            case .vocabBlitz: return 35
-            default: return 25
+            switch deck.lessonKind {
+            case .audioCloze: return 20
+            case .sentenceBuilder: return 25
+            case .vocabBlitz: return 30
+            default: return 20
             }
         }()
-        let perfectBonus = (firstTryCorrectCount == deck.cards.count) ? 10 : 0
-        let gained = store.completePlaySubLesson(
-            lessonId: lesson.id,
-            kind: lesson.kind,
-            subStep: deck.subStep,
-            baseXP: baseXP + perfectBonus
-        )
-        earnedXP = gained
-        sessionFinished = true
+        let comboBonus = min(15, bestCombo * 2)
+        let totalGained = baseXP + comboBonus
+        earnedXP = totalGained
+
+        withAnimation(liquidSpring) {
+            sessionFinished = true
+        }
         onProgressChanged(1.0)
-        onSessionCompleted(gained)
-        PlaySoundFXEngine.shared.play(.celebrate, enabled: store.playProfile.soundEffectsEnabled)
+        onSessionCompleted(totalGained)
     }
 
-    private func updateTopProgress() {
-        if sessionFinished {
-            onProgressChanged(1.0)
-            return
+    // MARK: - Keyboard Policy Routing
+
+    private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
+        let action = PlaySessionKeyboardPolicy.resolve(
+            key: press.key,
+            modifiers: press.modifiers,
+            card: currentCard,
+            sessionFinished: sessionFinished,
+            cardSolvedCorrectly: cardSolvedCorrectly,
+            isTextInputFocused: isTypeFieldFocused
+        )
+        switch action {
+        case .ignored:
+            return .ignored
+        case .replayAudio(let spoken):
+            audio.speak(spoken, languageId: topic.languageId)
+            return .handled
+        case .advanceToNextCard:
+            advanceCard()
+            return .handled
         }
-        let total = max(1, activeQueue.count)
-        let fraction = (Double(currentIndex) + (cardSolvedCorrectly != nil ? 1.0 : 0.2)) / Double(total)
-        onProgressChanged(min(0.95, max(0.08, isReviewingMistakes ? 0.85 + fraction * 0.12 : fraction * 0.88)))
+    }
+
+    // MARK: - Helpers
+
+    private func orderedTrapOptions(for ex: SpotTheTrapExercise) -> [String] {
+        let pair = [ex.naturalSentence, ex.trapSentence]
+        return PlayTemplateEngine.deterministicShuffle(pair, seed: "\(ex.naturalSentence)-\(currentIndex)")
+    }
+
+    private func normalizeCompare(_ text: String) -> String {
+        let lowered = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "。", with: "")
+            .replacingOccurrences(of: "、", with: "")
+            .replacingOccurrences(of: ".", with: "")
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "!", with: "")
+            .replacingOccurrences(of: "?", with: "")
+            .replacingOccurrences(of: "？", with: "")
+            .replacingOccurrences(of: "！", with: "")
+        return lowered
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: isJapanese ? "" : " ")
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}
+
+private extension PlayActivityCard {
+    var templateKindKey: String {
+        switch self {
+        case .newWordIntro: return "newWordIntro"
+        case .completeChat: return "completeChat"
+        case .tapWhatYouHear: return "tapWhatYouHear"
+        case .fillInTheBlank: return "fillInTheBlank"
+        case .spotTheTrap: return "spotTheTrap"
+        case .vocabMatch: return "vocabMatch"
+        case .translateToTarget: return "translateToTarget"
+        case .activeTypeIt: return "activeTypeIt"
+        case .storyContinuation: return "storyContinuation"
+        case .listenPickMeaning: return "listenPickMeaning"
+        case .audioCloze: return "audioCloze"
+        case .sentenceBuilder: return "sentenceBuilder"
+        }
     }
 }

@@ -585,6 +585,8 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     public var cloudWriteToken: String
     public var cloudRoomCode: String
     public var cloudSyncEnabled: Bool
+    public var mistakesBank: [PlayMistakeRecord]
+    public var listeningMutedUntil: Date?
 
     public static func generateWriteToken() -> String {
         "\(UUID().uuidString)\(UUID().uuidString)"
@@ -614,7 +616,9 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         cloudLearnerId: String = UUID().uuidString.lowercased(),
         cloudWriteToken: String = PlayProfileState.generateWriteToken(),
         cloudRoomCode: String = "global",
-        cloudSyncEnabled: Bool = true
+        cloudSyncEnabled: Bool = true,
+        mistakesBank: [PlayMistakeRecord] = [],
+        listeningMutedUntil: Date? = nil
     ) {
         self.avatarId = avatarId
         self.dailyXPGoal = dailyXPGoal
@@ -638,6 +642,8 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.cloudWriteToken = cloudWriteToken
         self.cloudRoomCode = cloudRoomCode
         self.cloudSyncEnabled = cloudSyncEnabled
+        self.mistakesBank = mistakesBank
+        self.listeningMutedUntil = listeningMutedUntil
     }
 
     enum CodingKeys: String, CodingKey {
@@ -647,6 +653,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         case unlockedLevelRawValues, unlockedTopicIds
         case dailyQuests, leagueTier, leagueRivals, soundEffectsEnabled
         case cloudLearnerId, cloudWriteToken, cloudRoomCode, cloudSyncEnabled
+        case mistakesBank, listeningMutedUntil
     }
 
     public init(from decoder: Decoder) throws {
@@ -673,6 +680,8 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.cloudWriteToken = try c.decodeIfPresent(String.self, forKey: .cloudWriteToken) ?? PlayProfileState.generateWriteToken()
         self.cloudRoomCode = try c.decodeIfPresent(String.self, forKey: .cloudRoomCode) ?? "global"
         self.cloudSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .cloudSyncEnabled) ?? true
+        self.mistakesBank = try c.decodeIfPresent([PlayMistakeRecord].self, forKey: .mistakesBank) ?? []
+        self.listeningMutedUntil = try c.decodeIfPresent(Date.self, forKey: .listeningMutedUntil)
     }
 }
 
@@ -1294,44 +1303,350 @@ public struct ActiveTypeItExercise: Codable, Equatable, Sendable, Hashable {
     }
 }
 
+// MARK: - 9-Template Engine & Practice Hub Models (PR #11)
+
+public enum CourseWorkspaceMode: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
+    case playPath
+    case practice
+    case classic
+
+    public var id: String { rawValue }
+}
+
+public struct NewWordToken: Codable, Equatable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let text: String
+    public let gloss: String?
+    public let attachesToPrevious: Bool
+
+    public init(id: String = UUID().uuidString, text: String, gloss: String? = nil, attachesToPrevious: Bool = false) {
+        self.id = id
+        self.text = text
+        self.gloss = gloss
+        self.attachesToPrevious = attachesToPrevious
+    }
+}
+
+public struct NewWordIntroExercise: Codable, Equatable, Sendable, Hashable {
+    public let tokens: [NewWordToken]
+    public let spokenTarget: String
+    public let expectedEnglishTokens: [String]
+    public let wordBank: [String]
+    public let meaning: String
+    public let grammarTip: String
+
+    public init(
+        tokens: [NewWordToken],
+        spokenTarget: String,
+        expectedEnglishTokens: [String],
+        wordBank: [String],
+        meaning: String,
+        grammarTip: String = ""
+    ) {
+        self.tokens = tokens
+        self.spokenTarget = spokenTarget
+        self.expectedEnglishTokens = expectedEnglishTokens
+        self.wordBank = wordBank
+        self.meaning = meaning
+        self.grammarTip = grammarTip
+    }
+}
+
+public struct CompleteChatExercise: Codable, Equatable, Sendable, Hashable {
+    public let speakerName: String
+    public let incomingLine: String
+    public let choices: [String]
+    public let correctIndex: Int
+    public let meaning: String
+    public let grammarTip: String
+
+    public init(
+        speakerName: String,
+        incomingLine: String,
+        choices: [String],
+        correctIndex: Int,
+        meaning: String,
+        grammarTip: String = ""
+    ) {
+        self.speakerName = speakerName
+        self.incomingLine = incomingLine
+        self.choices = choices
+        self.correctIndex = correctIndex
+        self.meaning = meaning
+        self.grammarTip = grammarTip
+    }
+}
+
+public struct TapWhatYouHearExercise: Codable, Equatable, Sendable, Hashable {
+    public let spokenTarget: String
+    public let expectedTargetTokens: [String]
+    public let wordBank: [String]
+    public let meaning: String
+    public let grammarTip: String
+
+    public init(
+        spokenTarget: String,
+        expectedTargetTokens: [String],
+        wordBank: [String],
+        meaning: String,
+        grammarTip: String = ""
+    ) {
+        self.spokenTarget = spokenTarget
+        self.expectedTargetTokens = expectedTargetTokens
+        self.wordBank = wordBank
+        self.meaning = meaning
+        self.grammarTip = grammarTip
+    }
+}
+
+public struct FillInTheBlankExercise: Codable, Equatable, Sendable, Hashable {
+    public let beforeBlank: String
+    public let afterBlank: String
+    public let choices: [String]
+    public let correctIndex: Int
+    public let meaning: String
+    public let grammarTip: String
+
+    public init(
+        beforeBlank: String,
+        afterBlank: String,
+        choices: [String],
+        correctIndex: Int,
+        meaning: String,
+        grammarTip: String = ""
+    ) {
+        self.beforeBlank = beforeBlank
+        self.afterBlank = afterBlank
+        self.choices = choices
+        self.correctIndex = correctIndex
+        self.meaning = meaning
+        self.grammarTip = grammarTip
+    }
+}
+
+public struct TranslateToTargetExercise: Codable, Equatable, Sendable, Hashable {
+    public let promptEnglish: String
+    public let expectedTarget: String
+    public let expectedTargetTokens: [String]
+    public let wordBank: [String]
+    public let grammarTip: String
+
+    public init(
+        promptEnglish: String,
+        expectedTarget: String,
+        expectedTargetTokens: [String],
+        wordBank: [String],
+        grammarTip: String = ""
+    ) {
+        self.promptEnglish = promptEnglish
+        self.expectedTarget = expectedTarget
+        self.expectedTargetTokens = expectedTargetTokens
+        self.wordBank = wordBank
+        self.grammarTip = grammarTip
+    }
+
+    public func matchesKeyboardInput(_ input: String, languageId: String) -> Bool {
+        ActiveTypeItExercise(promptEnglish: promptEnglish, expectedTarget: expectedTarget)
+            .matches(userInput: input, languageId: languageId)
+    }
+}
+
+public struct StoryDialogueLine: Codable, Equatable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let speaker: String
+    public let isRightSide: Bool
+    public let targetText: String
+    public let englishGloss: String
+
+    public init(
+        id: String = UUID().uuidString,
+        speaker: String,
+        isRightSide: Bool = false,
+        targetText: String,
+        englishGloss: String
+    ) {
+        self.id = id
+        self.speaker = speaker
+        self.isRightSide = isRightSide
+        self.targetText = targetText
+        self.englishGloss = englishGloss
+    }
+}
+
+public struct StoryContinuationExercise: Codable, Equatable, Sendable, Hashable {
+    public let episodeTitle: String
+    public let cityLabel: String
+    public let openingTurns: [StoryDialogueLine]
+    public let question: String
+    public let choices: [String]
+    public let correctIndex: Int
+    public let closingTurn: StoryDialogueLine?
+    public let meaning: String
+    public let grammarTip: String
+
+    public init(
+        episodeTitle: String,
+        cityLabel: String,
+        openingTurns: [StoryDialogueLine],
+        question: String,
+        choices: [String],
+        correctIndex: Int,
+        closingTurn: StoryDialogueLine? = nil,
+        meaning: String,
+        grammarTip: String = ""
+    ) {
+        self.episodeTitle = episodeTitle
+        self.cityLabel = cityLabel
+        self.openingTurns = openingTurns
+        self.question = question
+        self.choices = choices
+        self.correctIndex = correctIndex
+        self.closingTurn = closingTurn
+        self.meaning = meaning
+        self.grammarTip = grammarTip
+    }
+}
+
+public struct PlayScorecardEntry: Codable, Equatable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let templateTitle: String
+    public let promptSummary: String
+    public let solution: String
+    public let meaning: String
+    public let grammarTip: String
+    public let wasFirstTryCorrect: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        templateTitle: String,
+        promptSummary: String,
+        solution: String,
+        meaning: String,
+        grammarTip: String = "",
+        wasFirstTryCorrect: Bool
+    ) {
+        self.id = id
+        self.templateTitle = templateTitle
+        self.promptSummary = promptSummary
+        self.solution = solution
+        self.meaning = meaning
+        self.grammarTip = grammarTip
+        self.wasFirstTryCorrect = wasFirstTryCorrect
+    }
+}
+
+public struct PlayMistakeRecord: Codable, Equatable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let languageId: String
+    public let topicId: String
+    public let cefrLevel: CEFRLevel
+    public let templateKind: String
+    public let prompt: String
+    public let solution: String
+    public let meaning: String
+    public let grammarTip: String
+    public let recordedAt: Date
+
+    public init(
+        id: String? = nil,
+        languageId: String,
+        topicId: String,
+        cefrLevel: CEFRLevel,
+        templateKind: String,
+        prompt: String,
+        solution: String,
+        meaning: String,
+        grammarTip: String = "",
+        recordedAt: Date = Date()
+    ) {
+        let normLang = LearningLanguage.normalize(languageId)
+        self.id = id ?? "\(normLang)::\(topicId)::\(templateKind)::\(solution.lowercased())"
+        self.languageId = normLang
+        self.topicId = topicId
+        self.cefrLevel = cefrLevel
+        self.templateKind = templateKind
+        self.prompt = prompt
+        self.solution = solution
+        self.meaning = meaning
+        self.grammarTip = grammarTip
+        self.recordedAt = recordedAt
+    }
+}
+
 public enum PlayActivityCard: Equatable, Sendable, Identifiable, Hashable {
+    case newWordIntro(id: String, exercise: NewWordIntroExercise)
+    case completeChat(id: String, exercise: CompleteChatExercise)
+    case tapWhatYouHear(id: String, exercise: TapWhatYouHearExercise)
+    case fillInTheBlank(id: String, exercise: FillInTheBlankExercise)
+    case spotTheTrap(id: String, exercise: SpotTheTrapExercise)
+    case vocabMatch(id: String, pairs: [MatchBlitzPair], audioOnlyLeft: Bool)
+    case translateToTarget(id: String, exercise: TranslateToTargetExercise, preferKeyboard: Bool)
+    case activeTypeIt(id: String, exercise: ActiveTypeItExercise)
+    case storyContinuation(id: String, exercise: StoryContinuationExercise)
+    // Legacy compatibility cases
     case listenPickMeaning(id: String, exercise: ListenPickMeaningExercise)
     case audioCloze(id: String, exercise: AudioClozeExercise)
-    case spotTheTrap(id: String, exercise: SpotTheTrapExercise)
     case sentenceBuilder(id: String, exercise: SentenceBuilderExercise, showGlosses: Bool)
-    case vocabMatch(id: String, pairs: [MatchBlitzPair], audioOnlyLeft: Bool)
-    case activeTypeIt(id: String, exercise: ActiveTypeItExercise)
 
     public var id: String {
         switch self {
+        case .newWordIntro(let id, _): return id
+        case .completeChat(let id, _): return id
+        case .tapWhatYouHear(let id, _): return id
+        case .fillInTheBlank(let id, _): return id
+        case .spotTheTrap(let id, _): return id
+        case .vocabMatch(let id, _, _): return id
+        case .translateToTarget(let id, _, _): return id
+        case .activeTypeIt(let id, _): return id
+        case .storyContinuation(let id, _): return id
         case .listenPickMeaning(let id, _): return id
         case .audioCloze(let id, _): return id
-        case .spotTheTrap(let id, _): return id
         case .sentenceBuilder(let id, _, _): return id
-        case .vocabMatch(let id, _, _): return id
-        case .activeTypeIt(let id, _): return id
         }
     }
 
     public var badgeLabel: String {
         switch self {
+        case .newWordIntro: return "New Word"
+        case .completeChat: return "Complete Chat"
+        case .tapWhatYouHear: return "Tap What You Hear"
+        case .fillInTheBlank: return "Fill Blank"
+        case .spotTheTrap: return "Spot the Trap"
+        case .vocabMatch(_, _, let audioOnly): return audioOnly ? "Audio Match" : "Match Pairs"
+        case .translateToTarget: return "Write in Target"
+        case .activeTypeIt: return "Active Recall"
+        case .storyContinuation: return "Story Episode"
         case .listenPickMeaning: return "Listen & Pick"
         case .audioCloze: return "Listen & Catch"
-        case .spotTheTrap: return "Spot the Trap"
         case .sentenceBuilder: return "Build Sentence"
-        case .vocabMatch(_, _, let audioOnly): return audioOnly ? "Audio Match" : "Vocab Match"
-        case .activeTypeIt: return "Type from Memory"
         }
     }
 
     public var iconName: String {
         switch self {
+        case .newWordIntro: return "sparkle"
+        case .completeChat: return "bubble.left.and.bubble.right.fill"
+        case .tapWhatYouHear: return "headphones"
+        case .fillInTheBlank: return "pencil.line"
+        case .spotTheTrap: return "exclamationmark.circle.fill"
+        case .vocabMatch(_, _, let audioOnly): return audioOnly ? "speaker.wave.2.fill" : "square.grid.2x2.fill"
+        case .translateToTarget: return "character.book.closed.fill"
+        case .activeTypeIt: return "crown.fill"
+        case .storyContinuation: return "book.pages.fill"
         case .listenPickMeaning: return "ear.and.waveform"
         case .audioCloze: return "waveform"
-        case .spotTheTrap: return "bolt.shield.fill"
         case .sentenceBuilder: return "square.grid.2x2.fill"
-        case .vocabMatch(_, _, let audioOnly): return audioOnly ? "speaker.wave.2.fill" : "rectangle.2.swap"
-        case .activeTypeIt: return "keyboard.fill"
+        }
+    }
+
+    public var requiresListeningAudio: Bool {
+        switch self {
+        case .tapWhatYouHear, .listenPickMeaning, .audioCloze:
+            return true
+        case .vocabMatch(_, _, let audioOnly):
+            return audioOnly
+        default:
+            return false
         }
     }
 }

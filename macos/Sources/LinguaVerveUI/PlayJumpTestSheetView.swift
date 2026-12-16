@@ -183,7 +183,7 @@ public struct PlayJumpTestSheetView: View {
                     icon: "checkmark.seal.fill",
                     color: PlayPalette.readableEmerald(for: colorScheme),
                     title: "Pass Mark: \(Int(target.passingScoreRatio * 100))% · \(maxLives) Test Shields",
-                    detail: "Main path hearts are safe — you can retry anytime without penalty."
+                    detail: "No hearts or penalties — you can retry anytime."
                 )
                 ruleRow(
                     icon: "bolt.fill",
