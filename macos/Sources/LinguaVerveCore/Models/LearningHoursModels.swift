@@ -9,6 +9,7 @@ public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Send
     case examSimulator
     case preTest
     case aiCoach
+    case resources
     case fieldManual
 
     public var id: String { rawValue }
@@ -20,6 +21,7 @@ public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Send
         case .examSimulator: return "Exams"
         case .preTest: return "Pre-Test"
         case .aiCoach: return "AI Coach"
+        case .resources: return "Resources"
         case .fieldManual: return "Manual"
         }
     }
@@ -31,6 +33,7 @@ public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Send
         case .examSimulator: return "doc.text.magnifyingglass"
         case .preTest: return "checklist"
         case .aiCoach: return "bubble.left.and.waveform.fill"
+        case .resources: return "play.square.stack.fill"
         case .fieldManual: return "book.closed.fill"
         }
     }
@@ -220,6 +223,7 @@ public enum SuggestionActionTarget: String, Equatable, Sendable {
     case aiCoach
     case examSimulator
     case preTest
+    case resources
     case fieldManual
 
     public var buttonLabel: String {
@@ -229,6 +233,7 @@ public enum SuggestionActionTarget: String, Equatable, Sendable {
         case .aiCoach: return "Launch AI Coach →"
         case .examSimulator: return "Open Exam Arena →"
         case .preTest: return "Take Pre-Test →"
+        case .resources: return "Open Resources →"
         case .fieldManual: return "Open Manual →"
         }
     }

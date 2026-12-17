@@ -125,6 +125,7 @@ public final class CurriculumStore {
     private let terminationDelayMs: UInt64
     private let defaults: UserDefaults
     public let backupManager: LocalBackupManager
+    public let materialStorage: LocalMaterialStorage
     public let playAICache: LocalPlayAICache
     public let aiPlayService: AIPlayContentService
     @ObservationIgnored private var playTopicsCache: [String: [PlayTopicUnit]] = [:]
@@ -168,6 +169,10 @@ public final class CurriculumStore {
                     .appendingPathComponent("linguaverve-test-backups-\(UUID().uuidString)", isDirectory: true)
         )
         self.backupManager = LocalBackupManager(backupDirectory: resolvedBackupDir)
+        let resolvedMaterialsDir = isStandardDefaults
+            ? LocalMaterialStorage.defaultMaterialsDirectory()
+            : resolvedBackupDir.appendingPathComponent("materials", isDirectory: true)
+        self.materialStorage = LocalMaterialStorage(materialsDirectory: resolvedMaterialsDir)
         let resolvedPlayCacheDir = isStandardDefaults
             ? LocalPlayAICache.defaultCacheDirectory()
             : resolvedBackupDir.appendingPathComponent("play-ai-cache", isDirectory: true)
@@ -2333,8 +2338,214 @@ public final class CurriculumStore {
             activeWorkspace = .simulator
         case .preTest:
             activeWorkspace = .pretest
+        case .resources:
+            activeWorkspace = .resources
         case .fieldManual:
             activeWorkspace = .manual
         }
+    }
+
+    // MARK: - Learning Resources Library (Issue #2 — Local-First + JSON Backup)
+
+    public enum ResourceValidationError: LocalizedError, Equatable {
+        case emptyTitle
+        case invalidHTTPSURL
+
+        public var errorDescription: String? {
+            switch self {
+            case .emptyTitle:
+                return "Please enter a title for your study material."
+            case .invalidHTTPSURL:
+                return "Please enter a valid https:// link (for example, a YouTube or web article URL)."
+            }
+        }
+    }
+
+    /// Returns all custom + curated learning resources for the requested language (German first).
+    public func allLearningResources(languageId: String = "german") -> [LearningResourceItem] {
+        let custom = learnerState.customResources.filter { $0.languageId.lowercased() == languageId.lowercased() }
+        let curated = GermanLearningResourcesCatalog.curatedResources(for: languageId)
+        return custom + curated
+    }
+
+    /// Contextually recommends matching videos/materials for a Play Path Topic Guidebook.
+    public func recommendedResources(for topic: PlayTopicUnit, limit: Int = 2) -> [LearningResourceItem] {
+        GermanLearningResourcesCatalog.recommendedResources(
+            for: topic,
+            customResources: learnerState.customResources,
+            limit: limit
+        )
+    }
+
+    /// Returns the persisted bookmark/completed/notes record for a resource.
+    public func resourceRecord(for resourceId: String) -> ResourceUserRecord {
+        learnerState.resourceRecords[resourceId] ?? ResourceUserRecord()
+    }
+
+    public func toggleResourceBookmark(_ resourceId: String) {
+        var record = resourceRecord(for: resourceId)
+        record.isBookmarked.toggle()
+        learnerState.resourceRecords[resourceId] = record
+        persistLearnerState()
+    }
+
+    public func toggleResourceCompleted(_ resourceId: String) {
+        var record = resourceRecord(for: resourceId)
+        record.isCompleted.toggle()
+        learnerState.resourceRecords[resourceId] = record
+        if record.isCompleted {
+            touchStudyDay()
+        }
+        persistLearnerState()
+    }
+
+    public func setResourceNotes(_ notes: String, for resourceId: String) {
+        var record = resourceRecord(for: resourceId)
+        record.personalNotes = notes
+        learnerState.resourceRecords[resourceId] = record
+        persistLearnerState()
+    }
+
+    public func markResourceOpened(_ resourceId: String) {
+        var record = resourceRecord(for: resourceId)
+        record.lastOpenedAt = Date()
+        learnerState.resourceRecords[resourceId] = record
+        persistLearnerState()
+    }
+
+    public func setLastPlayedEpisode(_ videoId: String, for resourceId: String) {
+        var record = resourceRecord(for: resourceId)
+        guard record.lastEpisodeVideoId != videoId else { return }
+        record.lastEpisodeVideoId = videoId
+        record.lastOpenedAt = Date()
+        learnerState.resourceRecords[resourceId] = record
+        persistLearnerState()
+    }
+
+    public func toggleEpisodeWatched(_ videoId: String, for resourceId: String, totalEpisodes: Int = 0) {
+        var record = resourceRecord(for: resourceId)
+        if let idx = record.watchedEpisodeIds.firstIndex(of: videoId) {
+            record.watchedEpisodeIds.remove(at: idx)
+        } else {
+            record.watchedEpisodeIds.append(videoId)
+            touchStudyDay()
+        }
+        if totalEpisodes > 0 && record.watchedEpisodeIds.count >= totalEpisodes {
+            record.isCompleted = true
+        }
+        learnerState.resourceRecords[resourceId] = record
+        persistLearnerState()
+    }
+
+    /// Validates and saves a custom HTTPS YouTube video, podcast, or web material locally.
+    @discardableResult
+    public func addCustomLinkResource(
+        title: String,
+        provider: String = "My Library",
+        summary: String = "",
+        cefrLevel: CEFRLevel,
+        format: LearningResourceFormat,
+        urlString: String,
+        languageId: String = "german"
+    ) -> Result<LearningResourceItem, ResourceValidationError> {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty else { return .failure(.emptyTitle) }
+        guard let validURL = LearningResourceURLValidator.sanitizedHTTPSURL(from: urlString) else {
+            return .failure(.invalidHTTPSURL)
+        }
+
+        let cleanProvider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ytId = LearningResourceURLValidator.extractYouTubeVideoID(from: validURL.absoluteString)
+        let ytPlaylistId = LearningResourceURLValidator.extractYouTubePlaylistID(from: validURL.absoluteString)
+        let isYouTube = ytId != nil || ytPlaylistId != nil
+        let effectiveFormat: LearningResourceFormat = isYouTube ? .video : format
+        let host = validURL.host ?? "Web"
+
+        let item = LearningResourceItem(
+            languageId: languageId,
+            title: cleanTitle,
+            provider: cleanProvider.isEmpty ? (isYouTube ? "YouTube · My Library" : host) : cleanProvider,
+            summary: cleanSummary.isEmpty ? "Saved to your personal \(LearningLanguage.from(languageId).name) library and backed up in local JSON snapshots." : cleanSummary,
+            cefrLevel: cefrLevel,
+            cefrRangeLabel: cefrLevel.rawValue,
+            format: effectiveFormat,
+            skills: effectiveFormat == .video ? [.listening, .vocabulary] : [.reading, .grammar],
+            durationLabel: ytPlaylistId != nil && ytId == nil ? "YouTube · Playlist" : (isYouTube ? "YouTube · Custom" : "Web Link"),
+            urlString: validURL.absoluteString,
+            youtubeVideoId: ytId,
+            youtubePlaylistId: ytPlaylistId,
+            isCurated: false,
+            isOfficial: false
+        )
+
+        learnerState.customResources.insert(item, at: 0)
+        var rec = resourceRecord(for: item.id)
+        rec.isBookmarked = true
+        learnerState.resourceRecords[item.id] = rec
+        persistLearnerState()
+        return .success(item)
+    }
+
+    /// Imports a local `.pdf` textbook or study sheet into `Application Support/LinguaVerve/materials/`.
+    @discardableResult
+    public func addCustomPDFResource(
+        title: String,
+        summary: String = "",
+        cefrLevel: CEFRLevel,
+        sourceURL: URL,
+        languageId: String = "german"
+    ) -> Result<LearningResourceItem, Error> {
+        let fallbackTitle = sourceURL.deletingPathExtension().lastPathComponent
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalTitle = cleanTitle.isEmpty ? fallbackTitle : cleanTitle
+        guard !finalTitle.isEmpty else {
+            return .failure(ResourceValidationError.emptyTitle)
+        }
+
+        do {
+            let storedName = try materialStorage.importPDF(from: sourceURL)
+            let cleanSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+            let item = LearningResourceItem(
+                languageId: languageId,
+                title: finalTitle,
+                provider: "Local PDF · PDFKit",
+                summary: cleanSummary.isEmpty ? "Personal German PDF stored locally in Application Support with offline native PDFKit search & study notes." : cleanSummary,
+                cefrLevel: cefrLevel,
+                cefrRangeLabel: cefrLevel.rawValue,
+                format: .personalMaterial,
+                skills: [.reading, .grammar],
+                durationLabel: "Local PDF · Offline",
+                urlString: "",
+                localPDFFileName: storedName,
+                isCurated: false,
+                isOfficial: false
+            )
+            learnerState.customResources.insert(item, at: 0)
+            var rec = resourceRecord(for: item.id)
+            rec.isBookmarked = true
+            learnerState.resourceRecords[item.id] = rec
+            persistLearnerState()
+            return .success(item)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// Removes a user-added custom resource (and deletes any stored local PDF file).
+    public func deleteCustomResource(_ resourceId: String) {
+        if let existing = learnerState.customResources.first(where: { $0.id == resourceId }),
+           let fileName = existing.localPDFFileName {
+            materialStorage.removePDF(named: fileName)
+        }
+        learnerState.customResources.removeAll { $0.id == resourceId }
+        learnerState.resourceRecords.removeValue(forKey: resourceId)
+        persistLearnerState()
+    }
+
+    /// Resolves the local file URL for a user-imported PDF resource.
+    public func localPDFURL(for resource: LearningResourceItem) -> URL? {
+        guard let name = resource.localPDFFileName else { return nil }
+        return materialStorage.fileURL(for: name)
     }
 }

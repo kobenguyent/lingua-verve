@@ -17,6 +17,7 @@ public struct TopicGuidebookSheetView: View {
     @State private var isGeneratingPhrases: Bool = false
     @State private var generationError: String? = nil
     @State private var showAISettingsSheet: Bool = false
+    @State private var activeStudioResource: LearningResourceItem? = nil
 
     public init(topic: PlayTopicUnit, store: CurriculumStore? = nil, totalTopicsInLevel: Int = 12) {
         self.topic = topic
@@ -49,6 +50,10 @@ public struct TopicGuidebookSheetView: View {
                     if store != nil {
                         Divider().opacity(0.5)
                         aiPhraseLabSection
+                        if !recommendedTopicResources.isEmpty {
+                            Divider().opacity(0.5)
+                            watchAndStudyMoreSection
+                        }
                     }
                 }
                 .padding(.horizontal, 24)
@@ -64,6 +69,12 @@ public struct TopicGuidebookSheetView: View {
             .sheet(isPresented: $showAISettingsSheet) {
                 if let store {
                     AIProviderSheetView(store: store)
+                        .applyAppFontScale(store)
+                }
+            }
+            .sheet(item: $activeStudioResource) { resource in
+                if let store {
+                    ResourceStudyStudioSheetView(store: store, resource: resource)
                         .applyAppFontScale(store)
                 }
             }
@@ -445,6 +456,114 @@ public struct TopicGuidebookSheetView: View {
                         }
                         .padding(.vertical, 12)
                     }
+                }
+            }
+        }
+    }
+
+    // MARK: - Contextual "Watch & Study More" Shelf (Issue #2)
+
+    private var recommendedTopicResources: [LearningResourceItem] {
+        guard let store else { return [] }
+        return store.recommendedResources(for: topic, limit: 2)
+    }
+
+    private var watchAndStudyMoreSection: some View {
+        let isDark = colorScheme == .dark
+        let picks = recommendedTopicResources
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(skyTint)
+                        .frame(width: 5.5, height: 5.5)
+                    Text("WATCH & STUDY MORE FOR \(topic.subStage)")
+                        .scaledFont(size: 11, weight: .bold, design: .monospaced)
+                        .tracking(1.0)
+                        .foregroundStyle(skyTint)
+                }
+                Spacer()
+                Text("Curated German Immersion")
+                    .scaledFont(size: 11.5, weight: .medium, design: .rounded)
+                    .foregroundStyle(.secondary)
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
+                ForEach(picks) { item in
+                    let accent = resourceAccentColor(for: item.format, scheme: colorScheme)
+                    Button {
+                        activeStudioResource = item
+                    } label: {
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack(spacing: 6) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: item.format.systemImage)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                    Text(item.format.badgeLabel)
+                                        .scaledFont(size: 10, weight: .bold, design: .monospaced)
+                                }
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(accent.opacity(0.13))
+                                )
+
+                                Text(item.cefrRangeLabel)
+                                    .scaledFont(size: 10, weight: .bold, design: .monospaced)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6.5)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(Color.primary.opacity(isDark ? 0.07 : 0.05))
+                                    )
+
+                                Spacer()
+                            }
+
+                            Text(item.title)
+                                .scaledFont(size: 14, weight: .bold, design: .rounded)
+                                .foregroundStyle(.primary)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+
+                            HStack {
+                                Text(item.provider)
+                                    .scaledFont(size: 11.5, weight: .medium, design: .rounded)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text("Open →")
+                                    .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                                    .foregroundStyle(skyTint)
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color.primary.opacity(isDark ? 0.04 : 0.03))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(LVPalette.hairline(for: colorScheme), lineWidth: 1)
+                                )
+                        )
+                        .overlay(alignment: .top) {
+                            LinearGradient(
+                                colors: [.clear, accent.opacity(0.70), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(height: 1.5)
+                            .padding(.horizontal, 14)
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .silkyHover(cornerRadius: 14, glowColor: accent, hoverScale: 1.015)
+                    }
+                    .silkyTactile(pressedScale: 0.98)
                 }
             }
         }
