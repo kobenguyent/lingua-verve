@@ -769,10 +769,16 @@ public struct PlayStoryAndQuestView: View {
         }
         if storyCursor >= steps.count && !storyDone {
             storyDone = true
-            let base = activeSubStep == 1 ? 25 : (activeSubStep == 2 ? 25 : 40)
-            let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .storyEpisode, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
-            earnedXP = gained
-            onEarnedXP(gained)
+            let breakdown = store.completePlaySubLessonWithEconomy(
+                lessonId: lesson.id,
+                kind: .storyEpisode,
+                subStep: activeSubStep,
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                accuracyPercent: 100
+            )
+            earnedXP = breakdown.totalXP
+            onEarnedXP(breakdown.totalXP)
         }
     }
 
@@ -1316,10 +1322,16 @@ public struct PlayStoryAndQuestView: View {
 
                         if metObjectiveIds.count >= currentQuest.objectives.count && !questRewarded {
                             questRewarded = true
-                            let base = activeSubStep == 1 ? 35 : (activeSubStep == 2 ? 35 : 45)
-                            let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .bossQuest, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
-                            earnedXP = gained
-                            onEarnedXP(gained)
+                            let breakdown = store.completePlaySubLessonWithEconomy(
+                                lessonId: lesson.id,
+                                kind: .bossQuest,
+                                subStep: activeSubStep,
+                                languageId: topic.languageId,
+                                cefrLevel: topic.level,
+                                accuracyPercent: 100
+                            )
+                            earnedXP = breakdown.totalXP
+                            onEarnedXP(breakdown.totalXP)
                         }
                     }
                 }
@@ -1348,10 +1360,16 @@ public struct PlayStoryAndQuestView: View {
 
             if metObjectiveIds.count >= currentQuest.objectives.count && !questRewarded {
                 questRewarded = true
-                let base = activeSubStep == 1 ? 35 : (activeSubStep == 2 ? 35 : 45)
-                let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .bossQuest, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
-                earnedXP = gained
-                onEarnedXP(gained)
+                let breakdown = store.completePlaySubLessonWithEconomy(
+                    lessonId: lesson.id,
+                    kind: .bossQuest,
+                    subStep: activeSubStep,
+                    languageId: topic.languageId,
+                    cefrLevel: topic.level,
+                    accuracyPercent: 100
+                )
+                earnedXP = breakdown.totalXP
+                onEarnedXP(breakdown.totalXP)
             }
         }
     }

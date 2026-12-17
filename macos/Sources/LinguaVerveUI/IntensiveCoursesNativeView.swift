@@ -170,6 +170,7 @@ public struct IntensiveCoursesNativeView: View {
                             leagueRank: store.currentLeagueRank,
                             rankProgress: store.currentRankProgress,
                             avatarId: store.playProfile.avatarId,
+                            avatarFrameId: store.playProfile.avatarFrameId,
                             learnerName: store.displayLearnerName,
                             onOpenLeague: { showLeagueSheet = true },
                             onOpenProfile: { showProfileSheet = true }
@@ -218,6 +219,7 @@ public struct IntensiveCoursesNativeView: View {
                         leagueRank: store.currentLeagueRank,
                         rankProgress: store.currentRankProgress,
                         avatarId: store.playProfile.avatarId,
+                        avatarFrameId: store.playProfile.avatarFrameId,
                         learnerName: store.displayLearnerName,
                         onOpenLeague: { showLeagueSheet = true },
                         onOpenProfile: { showProfileSheet = true }
@@ -274,6 +276,15 @@ public struct IntensiveCoursesNativeView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if let unlock = store.pendingCollectorUnlock {
+                collectorUnlockToast(unlock)
+                    .padding(.bottom, 22)
+                    .padding(.horizontal, 24)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.36, dampingFraction: 0.84), value: store.pendingCollectorUnlock?.id)
         .sheet(isPresented: $showProfileSheet) {
             LearnerProfileSheetView(store: store)
                 .applyAppFontScale(store)
@@ -282,6 +293,59 @@ public struct IntensiveCoursesNativeView: View {
             LeagueLeaderboardNativeView(store: store)
                 .applyAppFontScale(store)
         }
+    }
+
+    private func collectorUnlockToast(_ unlock: CollectorUnlockEvent) -> some View {
+        let gold = LVPalette.gold(for: colorScheme)
+        return HStack(spacing: 14) {
+            PlayAvatarCrestView(
+                avatarId: unlock.avatarId ?? store.playProfile.avatarId,
+                frameId: unlock.frameId ?? store.playProfile.avatarFrameId,
+                size: 46
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(unlock.title)
+                    .lvFont(14.5, weight: .bold)
+                    .foregroundStyle(gold)
+                Text(unlock.subtitle)
+                    .lvFont(12.5, weight: .medium)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 8)
+            Button("Equip Now") {
+                store.equipCollectorIdentity(avatarId: unlock.avatarId, frameId: unlock.frameId)
+                store.dismissPendingCollectorUnlock()
+            }
+            .buttonStyle(LVPrimaryPillButtonStyle(isGold: true))
+
+            Button {
+                store.dismissPendingCollectorUnlock()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(LVPalette.surfaceSubtle(for: colorScheme)))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 560)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(LVPalette.surfaceElevated(for: colorScheme).opacity(0.86))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(gold.opacity(0.55), lineWidth: 1.2)
+                )
+                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.48 : 0.16), radius: 22, y: 10)
+        )
     }
 
     // MARK: - Top Mastery Rail (Unboxed)

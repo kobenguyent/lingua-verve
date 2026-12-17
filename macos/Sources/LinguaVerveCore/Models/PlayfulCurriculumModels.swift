@@ -22,7 +22,120 @@ public enum PlayLessonKind: String, Codable, Sendable, CaseIterable, Hashable {
     }
 }
 
+public enum PlayAvatarRarity: String, Codable, Sendable, CaseIterable, Hashable {
+    case starter
+    case rare
+    case epic
+    case legendary
+    case mythic
+
+    public var displayName: String {
+        switch self {
+        case .starter: return "Starter"
+        case .rare: return "Rare"
+        case .epic: return "Epic"
+        case .legendary: return "Legendary"
+        case .mythic: return "Mythic"
+        }
+    }
+}
+
+public enum PlayCompanionPerk: String, Codable, Sendable, CaseIterable, Hashable {
+    case streakShield
+    case treasureHunter
+    case scholarsEye
+    case comboGuardian
+    case masteryCrown
+    case polyglotSpark
+    case mistakeSlayer
+    case grandmasterAura
+
+    public var title: String {
+        switch self {
+        case .streakShield: return "Streak Shield"
+        case .treasureHunter: return "Treasure Hunter"
+        case .scholarsEye: return "Scholar's Eye"
+        case .comboGuardian: return "Combo Guardian"
+        case .masteryCrown: return "Mastery Crown"
+        case .polyglotSpark: return "Polyglot Spark"
+        case .mistakeSlayer: return "Mistake Slayer"
+        case .grandmasterAura: return "Grandmaster Aura"
+        }
+    }
+
+    public var shortBadge: String {
+        switch self {
+        case .streakShield: return "1× Streak Freeze / wk"
+        case .treasureHunter: return "+15 XP Chests & Finales"
+        case .scholarsEye: return "Free 1st-Word Hint"
+        case .comboGuardian: return "1st Slip Keeps Combo"
+        case .masteryCrown: return "+15% XP on 3/3 Gold"
+        case .polyglotSpark: return "+20 XP 2nd Language/day"
+        case .mistakeSlayer: return "+50% XP Mistakes Bank"
+        case .grandmasterAura: return "+15% B2–C2 XP + Aurora"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .streakShield:
+            return "Automatically protects your daily study streak once per week if you miss a day."
+        case .treasureHunter:
+            return "Grants +15 bonus XP every time you open a Topic Milestone Chest or Level Finale shrine."
+        case .scholarsEye:
+            return "Auto-reveals the first-word grammar hint in Active Recall & Write cards with zero penalty."
+        case .comboGuardian:
+            return "Absorbs your first wrong slip in each lesson so your combo streak stays intact."
+        case .masteryCrown:
+            return "Awards +15% skill XP on 3/3 Gold Master lessons and Boss Quests."
+        case .polyglotSpark:
+            return "Awards +20 bonus XP on your first completed lesson in a second language each day."
+        case .mistakeSlayer:
+            return "Boosts XP by +50% when clearing cards in the Practice Hub Mistakes Bank."
+        case .grandmasterAura:
+            return "Grants +15% XP on B2–C2 advanced lessons plus an exclusive Aurora glow on the Global Leaderboard."
+        }
+    }
+}
+
+public enum PlayAvatarFrameID: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
+    case classic
+    case flame
+    case gold
+    case diamond
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .classic: return "Classic Glass"
+        case .flame: return "Solar Flame Ring"
+        case .gold: return "Gold Mastery Halo"
+        case .diamond: return "Diamond Prism Orbit"
+        }
+    }
+
+    public var unlockSummary: String {
+        switch self {
+        case .classic: return "Included from day 1"
+        case .flame: return "14-day study streak"
+        case .gold: return "Gold League (5,000 XP) + 36 Gold 3/3 lessons"
+        case .diamond: return "Diamond League (35,000 XP)"
+        }
+    }
+
+    public var rarity: PlayAvatarRarity {
+        switch self {
+        case .classic: return .starter
+        case .flame: return .rare
+        case .gold: return .epic
+        case .diamond: return .mythic
+        }
+    }
+}
+
 public enum PlayAvatarID: String, Codable, Sendable, CaseIterable, Identifiable, Hashable {
+    // 6 Free Starter Crests
     case owl
     case bridge
     case crown
@@ -30,7 +143,44 @@ public enum PlayAvatarID: String, Codable, Sendable, CaseIterable, Identifiable,
     case compass
     case feather
 
+    // 8 Exclusive Studio Collector Medallions
+    case flamePhoenix = "flame_phoenix"
+    case vaultKeymaster = "vault_keymaster"
+    case berlinOwl = "berlin_owl"
+    case silverSentinel = "silver_sentinel"
+    case goldLaureate = "gold_laureate"
+    case kyotoKitsune = "kyoto_kitsune"
+    case sapphireDragon = "sapphire_dragon"
+    case diamondAstrolabe = "diamond_astrolabe"
+
     public var id: String { rawValue }
+
+    public static var starterCases: [PlayAvatarID] {
+        [.owl, .bridge, .crown, .fox, .compass, .feather]
+    }
+
+    public static var exclusiveCases: [PlayAvatarID] {
+        [.flamePhoenix, .vaultKeymaster, .berlinOwl, .silverSentinel, .goldLaureate, .kyotoKitsune, .sapphireDragon, .diamondAstrolabe]
+    }
+
+    public var isExclusive: Bool {
+        rarity != .starter
+    }
+
+    public var rarity: PlayAvatarRarity {
+        switch self {
+        case .owl, .bridge, .crown, .fox, .compass, .feather:
+            return .starter
+        case .flamePhoenix, .vaultKeymaster:
+            return .rare
+        case .berlinOwl, .silverSentinel, .goldLaureate, .kyotoKitsune:
+            return .epic
+        case .sapphireDragon:
+            return .legendary
+        case .diamondAstrolabe:
+            return .mythic
+        }
+    }
 
     public var displayName: String {
         switch self {
@@ -40,7 +190,109 @@ public enum PlayAvatarID: String, Codable, Sendable, CaseIterable, Identifiable,
         case .fox: return "Alpine Fox"
         case .compass: return "Polyglot Star"
         case .feather: return "Poet Quill"
+        case .flamePhoenix: return "Flame Phoenix"
+        case .vaultKeymaster: return "Vault Keymaster"
+        case .berlinOwl: return "Berlin Owl"
+        case .silverSentinel: return "Silver Sentinel"
+        case .goldLaureate: return "Gold Laureate"
+        case .kyotoKitsune: return "Kyoto Kitsune"
+        case .sapphireDragon: return "Sapphire Dragon"
+        case .diamondAstrolabe: return "Diamond Astrolabe"
         }
+    }
+
+    public var assetResourceName: String? {
+        switch self {
+        case .owl, .bridge, .crown, .fox, .compass, .feather:
+            return nil
+        case .flamePhoenix: return "avatar_flame_phoenix"
+        case .vaultKeymaster: return "avatar_vault_keymaster"
+        case .berlinOwl: return "avatar_berlin_owl"
+        case .silverSentinel: return "avatar_silver_sentinel"
+        case .goldLaureate: return "avatar_gold_laureate"
+        case .kyotoKitsune: return "avatar_kyoto_kitsune"
+        case .sapphireDragon: return "avatar_sapphire_dragon"
+        case .diamondAstrolabe: return "avatar_diamond_astrolabe"
+        }
+    }
+
+    public var perk: PlayCompanionPerk? {
+        switch self {
+        case .owl, .bridge, .crown, .fox, .compass, .feather:
+            return nil
+        case .flamePhoenix: return .streakShield
+        case .vaultKeymaster: return .treasureHunter
+        case .berlinOwl: return .scholarsEye
+        case .silverSentinel: return .comboGuardian
+        case .goldLaureate: return .masteryCrown
+        case .kyotoKitsune: return .polyglotSpark
+        case .sapphireDragon: return .mistakeSlayer
+        case .diamondAstrolabe: return .grandmasterAura
+        }
+    }
+
+    public var unlockSummary: String {
+        switch self {
+        case .owl, .bridge, .crown, .fox, .compass, .feather:
+            return "Starter crest"
+        case .flamePhoenix:
+            return "14-day study streak + 2,000 Total XP"
+        case .vaultKeymaster:
+            return "Open 12 Topic Milestone Chests"
+        case .berlinOwl:
+            return "Clear A1 Finale + 30 Active Days + 5,000 XP"
+        case .silverSentinel:
+            return "Gold League (5,000 XP) + 25 Perfect 100% Lessons"
+        case .goldLaureate:
+            return "36 Gold 3/3 Lessons + Pass 1 Exam Arena Mock (≥70%)"
+        case .kyotoKitsune:
+            return "Earn 3,000+ XP in 2 different languages"
+        case .sapphireDragon:
+            return "Sapphire League (15,000 XP) + 60 Mistakes Cleared + 60 Active Days"
+        case .diamondAstrolabe:
+            return "Diamond League (35,000 XP) + B2+ Finale & Exam Pass + 120 Active Days"
+        }
+    }
+}
+
+public struct CollectorProgressSnapshot: Equatable, Sendable {
+    public let isUnlocked: Bool
+    public let progressFraction: Double
+    public let progressLabel: String
+    public let requirementSummary: String
+
+    public init(
+        isUnlocked: Bool,
+        progressFraction: Double,
+        progressLabel: String,
+        requirementSummary: String
+    ) {
+        self.isUnlocked = isUnlocked
+        self.progressFraction = max(0, min(1, progressFraction))
+        self.progressLabel = progressLabel
+        self.requirementSummary = requirementSummary
+    }
+}
+
+public struct CollectorUnlockEvent: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let avatarId: PlayAvatarID?
+    public let frameId: PlayAvatarFrameID?
+    public let title: String
+    public let subtitle: String
+
+    public init(
+        id: String = UUID().uuidString,
+        avatarId: PlayAvatarID? = nil,
+        frameId: PlayAvatarFrameID? = nil,
+        title: String,
+        subtitle: String
+    ) {
+        self.id = id
+        self.avatarId = avatarId
+        self.frameId = frameId
+        self.title = title
+        self.subtitle = subtitle
     }
 }
 
@@ -73,24 +325,24 @@ public enum LeagueTier: String, Codable, Sendable, CaseIterable, Identifiable, H
         }
     }
 
-    /// Minimum cumulative Lifetime XP required to attain this rank.
+    /// Minimum cumulative Lifetime XP required to attain this rank (science-backed multi-month CEFR curve).
     public var minTotalXP: Int {
         switch self {
         case .bronze:   return 0
-        case .silver:   return 500
-        case .gold:     return 1_500
-        case .sapphire: return 3_500
-        case .diamond:  return 7_000
+        case .silver:   return 1_500
+        case .gold:     return 5_000
+        case .sapphire: return 15_000
+        case .diamond:  return 35_000
         }
     }
 
     public var thresholdBadgeLabel: String {
         switch self {
         case .bronze:   return "0+ XP"
-        case .silver:   return "500+ XP"
-        case .gold:     return "1.5k+ XP"
-        case .sapphire: return "3.5k+ XP"
-        case .diamond:  return "7k+ XP"
+        case .silver:   return "1.5k+ XP"
+        case .gold:     return "5k+ XP"
+        case .sapphire: return "15k+ XP"
+        case .diamond:  return "35k+ XP"
         }
     }
 
@@ -111,17 +363,18 @@ public enum LeagueTier: String, Codable, Sendable, CaseIterable, Identifiable, H
         let floorXP = current.minTotalXP
 
         guard let next = current.nextTier else {
-            let apexLevel = 1 + max(0, xp - floorXP) / 1_000
-            let withinApex = (xp - floorXP) % 1_000
+            let apexStep = 5_000
+            let apexLevel = 1 + max(0, xp - floorXP) / apexStep
+            let withinApex = (xp - floorXP) % apexStep
             return RankProgressSnapshot(
                 tier: .diamond,
                 divisionTitle: "Diamond · Apex Lv.\(apexLevel)",
                 totalXP: xp,
                 tierFloorXP: floorXP,
                 nextTier: nil,
-                nextTierXP: floorXP + apexLevel * 1_000,
-                xpToNextTier: 1_000 - withinApex,
-                progressFraction: Double(withinApex) / 1_000.0
+                nextTierXP: floorXP + apexLevel * apexStep,
+                xpToNextTier: apexStep - withinApex,
+                progressFraction: Double(withinApex) / Double(apexStep)
             )
         }
 
@@ -539,6 +792,7 @@ public struct LeagueStandingRow: Equatable, Sendable, Identifiable, Hashable {
     public let rank: Int
     public let name: String
     public let avatarId: PlayAvatarID
+    public let avatarFrameId: PlayAvatarFrameID
     public let weeklyXP: Int
     public let tag: String
     public let isCurrentUser: Bool
@@ -548,6 +802,7 @@ public struct LeagueStandingRow: Equatable, Sendable, Identifiable, Hashable {
         rank: Int,
         name: String,
         avatarId: PlayAvatarID,
+        avatarFrameId: PlayAvatarFrameID = .classic,
         weeklyXP: Int,
         tag: String,
         isCurrentUser: Bool
@@ -556,6 +811,7 @@ public struct LeagueStandingRow: Equatable, Sendable, Identifiable, Hashable {
         self.rank = rank
         self.name = name
         self.avatarId = avatarId
+        self.avatarFrameId = avatarFrameId
         self.weeklyXP = weeklyXP
         self.tag = tag
         self.isCurrentUser = isCurrentUser
@@ -564,12 +820,21 @@ public struct LeagueStandingRow: Equatable, Sendable, Identifiable, Hashable {
 
 public struct PlayProfileState: Codable, Equatable, Sendable {
     public var avatarId: PlayAvatarID
+    public var avatarFrameId: PlayAvatarFrameID
+    public var unlockedAvatarIds: [String]
+    public var unlockedFrameIds: [String]
     public var dailyXPGoal: Int
     public var dailyXPEarned: Int
     public var lastPlayDateISO: String?
     public var weeklyXP: Int
     public var totalXP: Int
+    public var xpByLanguage: [String: Int]
     public var currentStreak: Int
+    public var perfectLessonCount: Int
+    public var resolvedMistakesCount: Int
+    public var lastStreakShieldWeekISO: String?
+    public var firstLanguageStudiedToday: String?
+    public var lastPolyglotBonusDateISO: String?
     public var hearts: Int
     public var completedLessonIds: [String]
     public var lessonSubStepProgress: [String: Int]
@@ -596,12 +861,21 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
 
     public init(
         avatarId: PlayAvatarID = .owl,
+        avatarFrameId: PlayAvatarFrameID = .classic,
+        unlockedAvatarIds: [String] = [],
+        unlockedFrameIds: [String] = [],
         dailyXPGoal: Int = 50,
         dailyXPEarned: Int = 0,
         lastPlayDateISO: String? = nil,
         weeklyXP: Int = 0,
         totalXP: Int = 0,
+        xpByLanguage: [String: Int] = [:],
         currentStreak: Int = 0,
+        perfectLessonCount: Int = 0,
+        resolvedMistakesCount: Int = 0,
+        lastStreakShieldWeekISO: String? = nil,
+        firstLanguageStudiedToday: String? = nil,
+        lastPolyglotBonusDateISO: String? = nil,
         hearts: Int = 5,
         completedLessonIds: [String] = [],
         lessonSubStepProgress: [String: Int] = [:],
@@ -621,12 +895,21 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         listeningMutedUntil: Date? = nil
     ) {
         self.avatarId = avatarId
+        self.avatarFrameId = avatarFrameId
+        self.unlockedAvatarIds = unlockedAvatarIds
+        self.unlockedFrameIds = unlockedFrameIds
         self.dailyXPGoal = dailyXPGoal
         self.dailyXPEarned = dailyXPEarned
         self.lastPlayDateISO = lastPlayDateISO
         self.weeklyXP = weeklyXP
         self.totalXP = totalXP
+        self.xpByLanguage = xpByLanguage
         self.currentStreak = currentStreak
+        self.perfectLessonCount = perfectLessonCount
+        self.resolvedMistakesCount = resolvedMistakesCount
+        self.lastStreakShieldWeekISO = lastStreakShieldWeekISO
+        self.firstLanguageStudiedToday = firstLanguageStudiedToday
+        self.lastPolyglotBonusDateISO = lastPolyglotBonusDateISO
         self.hearts = hearts
         self.completedLessonIds = completedLessonIds
         self.lessonSubStepProgress = lessonSubStepProgress
@@ -647,8 +930,12 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case avatarId, dailyXPGoal, dailyXPEarned, lastPlayDateISO
-        case weeklyXP, totalXP, currentStreak, hearts
+        case avatarId, avatarFrameId, unlockedAvatarIds, unlockedFrameIds
+        case dailyXPGoal, dailyXPEarned, lastPlayDateISO
+        case weeklyXP, totalXP, xpByLanguage, currentStreak
+        case perfectLessonCount, resolvedMistakesCount
+        case lastStreakShieldWeekISO, firstLanguageStudiedToday, lastPolyglotBonusDateISO
+        case hearts
         case completedLessonIds, lessonSubStepProgress, claimedChestTopicIds, claimedLevelFinaleRawValues
         case unlockedLevelRawValues, unlockedTopicIds
         case dailyQuests, leagueTier, leagueRivals, soundEffectsEnabled
@@ -659,12 +946,21 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.avatarId = try c.decodeIfPresent(PlayAvatarID.self, forKey: .avatarId) ?? .owl
+        self.avatarFrameId = try c.decodeIfPresent(PlayAvatarFrameID.self, forKey: .avatarFrameId) ?? .classic
+        self.unlockedAvatarIds = try c.decodeIfPresent([String].self, forKey: .unlockedAvatarIds) ?? []
+        self.unlockedFrameIds = try c.decodeIfPresent([String].self, forKey: .unlockedFrameIds) ?? []
         self.dailyXPGoal = try c.decodeIfPresent(Int.self, forKey: .dailyXPGoal) ?? 50
         self.dailyXPEarned = try c.decodeIfPresent(Int.self, forKey: .dailyXPEarned) ?? 0
         self.lastPlayDateISO = try c.decodeIfPresent(String.self, forKey: .lastPlayDateISO)
         self.weeklyXP = try c.decodeIfPresent(Int.self, forKey: .weeklyXP) ?? 0
         self.totalXP = try c.decodeIfPresent(Int.self, forKey: .totalXP) ?? 0
+        self.xpByLanguage = try c.decodeIfPresent([String: Int].self, forKey: .xpByLanguage) ?? [:]
         self.currentStreak = try c.decodeIfPresent(Int.self, forKey: .currentStreak) ?? 0
+        self.perfectLessonCount = try c.decodeIfPresent(Int.self, forKey: .perfectLessonCount) ?? 0
+        self.resolvedMistakesCount = try c.decodeIfPresent(Int.self, forKey: .resolvedMistakesCount) ?? 0
+        self.lastStreakShieldWeekISO = try c.decodeIfPresent(String.self, forKey: .lastStreakShieldWeekISO)
+        self.firstLanguageStudiedToday = try c.decodeIfPresent(String.self, forKey: .firstLanguageStudiedToday)
+        self.lastPolyglotBonusDateISO = try c.decodeIfPresent(String.self, forKey: .lastPolyglotBonusDateISO)
         self.hearts = try c.decodeIfPresent(Int.self, forKey: .hearts) ?? 5
         self.completedLessonIds = try c.decodeIfPresent([String].self, forKey: .completedLessonIds) ?? []
         self.lessonSubStepProgress = try c.decodeIfPresent([String: Int].self, forKey: .lessonSubStepProgress) ?? [:]
