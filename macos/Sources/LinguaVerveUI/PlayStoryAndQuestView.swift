@@ -9,6 +9,7 @@ public struct PlayStoryAndQuestView: View {
     public let lesson: PlayLessonNode
     public let initialSubStep: Int
     public var onEarnedXP: (Int) -> Void
+    public var onDismiss: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -79,13 +80,23 @@ public struct PlayStoryAndQuestView: View {
         topic: PlayTopicUnit,
         lesson: PlayLessonNode,
         initialSubStep: Int = 1,
-        onEarnedXP: @escaping (Int) -> Void
+        onEarnedXP: @escaping (Int) -> Void,
+        onDismiss: (() -> Void)? = nil
     ) {
         self.store = store
         self.topic = topic
         self.lesson = lesson
         self.initialSubStep = min(3, max(1, initialSubStep))
         self.onEarnedXP = onEarnedXP
+        self.onDismiss = onDismiss
+    }
+
+    private func closeLesson() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
+        }
     }
 
     private var isStory: Bool {
@@ -136,29 +147,26 @@ public struct PlayStoryAndQuestView: View {
     }
 
     public var body: some View {
-        ZStack {
-            celestialStageBackdrop
+        let stageContent = VStack(spacing: 0) {
+            minimalTopBar
 
-            VStack(spacing: 0) {
-                minimalTopBar
-
-                GeometryReader { geo in
-                    ScrollView(showsIndicators: false) {
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 10)
-
-                            monolithCard
-                                .frame(maxWidth: 920)
-                                .padding(.horizontal, 36)
-
-                            Spacer(minLength: 18)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
-                    }
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(spacing: 0) {
+                    monolithCard
+                        .frame(maxWidth: 1080)
+                        .padding(.horizontal, 40)
+                        .padding(.vertical, 16)
                 }
-
-                minimalBottomFooter
+                .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+
+            minimalBottomFooter
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            celestialStageBackdrop
         }
         .onAppear {
             selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: initialSubStep)
@@ -171,31 +179,42 @@ public struct PlayStoryAndQuestView: View {
                 .applyAppFontScale(store)
         }
         .focusable()
+        .focusEffectDisabled()
         .onKeyPress { press in
             store.recordLearningInteraction()
             return handleKeyboardShortcut(press)
         }
+        #if os(macOS)
+        .onExitCommand {
+            closeLesson()
+        }
+        #endif
         .trackLearningSession(store: store, activity: .playPath, languageId: topic.languageId, cefrLevel: topic.level)
-        .playAdaptiveLessonSheetFrame()
+
+        if onDismiss != nil {
+            stageContent
+        } else {
+            stageContent.playAdaptiveLessonSheetFrame()
+        }
     }
 
     // MARK: - Keyboard Shortcuts
 
     private func handleKeyboardShortcut(_ press: KeyPress) -> KeyPress.Result {
         if press.key == .escape {
-            dismiss()
+            closeLesson()
             return .handled
         }
         guard isStory else {
             if press.key == .return && questRewarded && !isComposerFocused {
-                dismiss()
+                closeLesson()
                 return .handled
             }
             return .ignored
         }
 
         if storyDone && press.key == .return {
-            dismiss()
+            closeLesson()
             return .handled
         }
 
@@ -218,11 +237,11 @@ public struct PlayStoryAndQuestView: View {
     private var celestialStageBackdrop: some View {
         let isDark = colorScheme == .dark
         return ZStack {
-            (isDark ? Color(red: 0.08, green: 0.09, blue: 0.115) : platformBackgroundColor)
+            (isDark ? Color(red: 0.11, green: 0.115, blue: 0.125) : platformBackgroundColor)
 
             RadialGradient(
                 colors: [
-                    stageAccentColor.opacity(isDark ? 0.11 : 0.07),
+                    stageAccentColor.opacity(isDark ? 0.09 : 0.06),
                     Color.clear
                 ],
                 center: UnitPoint(x: 0.5, y: 0.16),
@@ -232,7 +251,7 @@ public struct PlayStoryAndQuestView: View {
 
             RadialGradient(
                 colors: [
-                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.055 : 0.03),
+                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.045 : 0.03),
                     Color.clear
                 ],
                 center: UnitPoint(x: 0.5, y: 0.88),
@@ -242,16 +261,18 @@ public struct PlayStoryAndQuestView: View {
 
             Canvas { ctx, size in
                 let step: CGFloat = 28
-                let dotColor = Color.primary.opacity(isDark ? 0.055 : 0.045)
+                let dotColor = Color.primary.opacity(isDark ? 0.045 : 0.04)
+                var dots = Path()
                 var y: CGFloat = 14
                 while y < size.height {
                     var x: CGFloat = 14
                     while x < size.width {
-                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(dotColor))
+                        dots.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
                         x += step
                     }
                     y += step
                 }
+                ctx.fill(dots, with: .color(dotColor))
             }
         }
         .ignoresSafeArea()
@@ -275,7 +296,7 @@ public struct PlayStoryAndQuestView: View {
 
         return HStack(spacing: 16) {
             Button {
-                dismiss()
+                closeLesson()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -352,9 +373,9 @@ public struct PlayStoryAndQuestView: View {
                     .overlay(Capsule().strokeBorder((isCompleted ? emerald : Color.primary).opacity(isCompleted ? 0.30 : 0.10), lineWidth: 1))
             )
         }
-        .frame(maxWidth: 920)
+        .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 36)
+        .padding(.horizontal, 40)
         .padding(.top, 22)
         .padding(.bottom, 12)
     }
@@ -484,6 +505,7 @@ public struct PlayStoryAndQuestView: View {
                     .padding(.bottom, 12)
                 }
                 .frame(minHeight: 200, maxHeight: 380)
+                .clipped()
                 .onChange(of: storyBubbles.count) { _, _ in
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
                         proxy.scrollTo("story-bottom-anchor", anchor: .bottom)
@@ -1124,7 +1146,7 @@ public struct PlayStoryAndQuestView: View {
             Spacer(minLength: 12)
 
             Button {
-                dismiss()
+                closeLesson()
             } label: {
                 HStack(spacing: 6) {
                     Text(ctaLabel)

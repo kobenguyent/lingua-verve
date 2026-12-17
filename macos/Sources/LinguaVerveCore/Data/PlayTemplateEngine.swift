@@ -584,7 +584,7 @@ public enum PlayTemplateEngine {
     }
 
     private static func buildTopicGlossMap(for topic: PlayTopicUnit) -> [String: String] {
-        var map: [String: String] = [:]
+        var map = coreFunctionWordGlosses(for: topic.languageId)
         for pair in topic.matchPairs {
             let key = pair.german.trimmingCharacters(in: .punctuationCharacters).lowercased()
             if !key.isEmpty { map[key] = pair.english }
@@ -600,6 +600,101 @@ public enum PlayTemplateEngine {
             if !key.isEmpty, map[key] == nil { map[key] = phrase.english }
         }
         return map
+    }
+
+    private static func coreFunctionWordGlosses(for languageId: String) -> [String: String] {
+        switch LearningLanguage.normalize(languageId) {
+        case "german":
+            return [
+                // Pronouns & polite forms
+                "ich": "I", "du": "you (informal)", "er": "he", "sie": "she / they / you (formal)",
+                "es": "it", "wir": "we", "ihr": "you (plural)", "man": "one / people",
+                "mich": "me", "dich": "you", "mir": "to me", "dir": "to you", "ihnen": "to you (formal)",
+                "mein": "my", "meine": "my", "meinen": "my", "dein": "your", "deine": "your",
+                "sein": "his / to be", "seine": "his", "unser": "our", "unsere": "our",
+                // Core verbs
+                "bin": "am", "bist": "are", "ist": "is", "sind": "are", "seid": "are",
+                "habe": "have", "hast": "have", "hat": "has", "haben": "have",
+                "heiße": "am called", "heißt": "is called", "heißen": "are called",
+                "komme": "come", "kommst": "come", "kommt": "comes", "kommen": "come",
+                "wohne": "live", "wohnst": "live", "wohnt": "lives", "wohnen": "live",
+                "arbeite": "work", "arbeitest": "work", "arbeitet": "works", "arbeiten": "work",
+                "lerne": "learn", "lernst": "learn", "lernt": "learns", "lernen": "learn",
+                "spreche": "speak", "sprichst": "speak", "spricht": "speaks", "sprechen": "speak",
+                "möchte": "would like", "möchten": "would like", "kann": "can", "kannst": "can",
+                "können": "can", "könnten": "could", "muss": "must", "müssen": "must",
+                "will": "want", "wollen": "want", "gehe": "go", "gehst": "go", "geht": "goes", "gehen": "go",
+                "fahre": "travel / drive", "fährt": "travels / drives", "fahren": "travel / drive",
+                "nehme": "take", "nimmt": "takes", "brauche": "need", "brauchen": "need",
+                "suche": "look for", "finde": "find", "kaufe": "buy", "bezahle": "pay",
+                "bestelle": "order", "trinke": "drink", "esse": "eat", "schlafe": "sleep",
+                "mache": "do / make", "macht": "does / makes", "machen": "do / make",
+                "gibt": "gives / there is", "weiß": "know", "verstehe": "understand",
+                // Articles, prepositions & conjunctions
+                "der": "the (masc.)", "die": "the (fem./pl.)", "das": "the (neut.)",
+                "den": "the (acc.)", "dem": "the (dat.)", "des": "of the",
+                "ein": "a / an", "eine": "a / an", "einen": "a / an", "einem": "a / an", "einer": "a / an",
+                "kein": "no / not a", "keine": "no / not a", "keinen": "no / not a",
+                "und": "and", "oder": "or", "aber": "but", "denn": "because", "weil": "because",
+                "dass": "that", "wenn": "if / when", "ob": "whether / if", "obwohl": "although",
+                "aus": "from / out of", "in": "in / into", "im": "in the", "ins": "into the",
+                "auf": "on / onto", "an": "at / on", "am": "at / on the", "mit": "with",
+                "nach": "to / after", "von": "from / of", "vom": "from the", "zu": "to / too",
+                "zum": "to the", "zur": "to the", "für": "for", "bei": "at / near", "beim": "at the",
+                "über": "about / over", "unter": "under", "vor": "before / in front of", "seit": "since",
+                "bis": "until", "um": "at / around", "durch": "through", "ohne": "without",
+                // Question words, adverbs & essentials
+                "wie": "how", "was": "what", "wer": "who", "wo": "where", "woher": "where from",
+                "wohin": "where to", "wann": "when", "warum": "why", "welche": "which", "welcher": "which",
+                "nicht": "not", "ja": "yes", "nein": "no", "doch": "yes (contrary)",
+                "auch": "also / too", "noch": "still / yet", "schon": "already", "nur": "only",
+                "sehr": "very", "gut": "good / well", "gern": "gladly", "gerne": "gladly",
+                "hier": "here", "dort": "there", "heute": "today", "morgen": "tomorrow / morning",
+                "gestern": "yesterday", "jetzt": "now", "immer": "always", "oft": "often",
+                "manchmal": "sometimes", "nie": "never", "bitte": "please / you're welcome",
+                "danke": "thank you", "hallo": "hello", "guten": "good", "tag": "day",
+                "abend": "evening", "nacht": "night", "tschüss": "bye", "entschuldigung": "excuse me",
+                "viel": "much", "viele": "many", "alles": "everything", "etwas": "something",
+                // Frequent cities, countries & names
+                "münchen": "Munich", "wien": "Vienna", "zürich": "Zurich", "berlin": "Berlin",
+                "hamburg": "Hamburg", "köln": "Cologne", "frankfurt": "Frankfurt",
+                "deutschland": "Germany", "österreich": "Austria", "schweiz": "Switzerland",
+                "deutsch": "German", "englisch": "English", "uhr": "o'clock", "euro": "euro",
+                "lina": "Lina (name)", "lukas": "Lukas (name)", "anna": "Anna (name)", "max": "Max (name)"
+            ]
+        case "french":
+            return [
+                "je": "I", "j'": "I", "tu": "you", "il": "he", "elle": "she", "on": "we / one",
+                "nous": "we", "vous": "you (formal/pl.)", "ils": "they", "elles": "they (fem.)",
+                "suis": "am", "es": "are", "est": "is", "sommes": "are", "êtes": "are", "sont": "are",
+                "ai": "have", "as": "have", "a": "has", "avons": "have", "avez": "have", "ont": "have",
+                "m'appelle": "am called", "habite": "live", "viens": "come", "parle": "speak",
+                "voudrais": "would like", "peux": "can", "pouvez": "can", "vais": "go", "allez": "go",
+                "le": "the (masc.)", "la": "the (fem.)", "les": "the (pl.)", "un": "a / an", "une": "a / an",
+                "des": "some", "du": "of the / some", "de": "of / from", "à": "to / at", "au": "at the",
+                "en": "in / to", "dans": "in", "avec": "with", "pour": "for", "sur": "on", "sans": "without",
+                "et": "and", "ou": "or", "mais": "but", "parce": "because", "que": "that", "qui": "who",
+                "ne": "not", "pas": "not", "très": "very", "bien": "well / good", "aussi": "also",
+                "bonjour": "hello", "bonsoir": "good evening", "merci": "thank you", "oui": "yes", "non": "no",
+                "paris": "Paris", "lyon": "Lyon", "france": "France", "français": "French"
+            ]
+        case "japanese":
+            return [
+                "私": "I / me", "わたし": "I / me", "あなた": "you", "これ": "this", "それ": "that",
+                "は": "topic marker", "が": "subject marker", "を": "object marker", "に": "in / at / to",
+                "で": "at / by", "へ": "toward", "と": "and / with", "も": "also / too", "の": "of / 's",
+                "です": "is / am / are (polite)", "ます": "polite verb ending", "でした": "was (polite)",
+                "から": "from / because", "まで": "until / to", "東京": "Tokyo", "大阪": "Osaka",
+                "日本": "Japan", "日本語": "Japanese", "ありがとう": "thank you", "すみません": "excuse me"
+            ]
+        default:
+            return [
+                "i": "first-person pronoun", "you": "second-person pronoun", "we": "first-person plural",
+                "am": "be (1st sg.)", "is": "be (3rd sg.)", "are": "be (plural)",
+                "from": "origin preposition", "and": "conjunction", "in": "location preposition",
+                "with": "accompaniment preposition", "for": "purpose preposition"
+            ]
+        }
     }
 
     private static func buildEnglishDistractors(

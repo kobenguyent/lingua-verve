@@ -108,9 +108,10 @@ public struct PlayLessonSessionView: View {
     @State private var cardFeedbackTitle: String = ""
     @State private var cardFeedbackDetail: String = ""
 
-    // Choice & Tap-to-Peek state
+    // Choice & Hover/Tap-to-Peek state
     @State private var selectedChoiceIndex: Int? = nil
     @State private var peekedTokenIndex: Int? = nil
+    @State private var hoveredTokenIndex: Int? = nil
 
     // Tile Assembly state (TapWhatYouHear, TranslateToTarget, SentenceBuilder)
     @State private var bankTiles: [IndexedWordTile] = []
@@ -365,7 +366,11 @@ public struct PlayLessonSessionView: View {
 
         switch card {
         case .newWordIntro:
+            #if os(macOS)
+            return CardMeta(icon: "sparkles", title: "New Phrase", subtitle: "Hover or click words", accent: sky)
+            #else
             return CardMeta(icon: "sparkles", title: "New Phrase", subtitle: "Tap words to peek", accent: sky)
+            #endif
         case .completeChat:
             return CardMeta(icon: "bubble.left.and.bubble.right.fill", title: "Complete Chat", subtitle: "Natural reply", accent: emerald)
         case .tapWhatYouHear:
@@ -428,56 +433,139 @@ public struct PlayLessonSessionView: View {
     private func cardHeroHeader(for card: PlayActivityCard, accent: Color) -> some View {
         switch card {
         case .newWordIntro(_, let ex):
-            VStack(spacing: 14) {
+            let activePeekIdx = hoveredTokenIndex ?? peekedTokenIndex
+            VStack(spacing: 16) {
                 speakerControls(text: ex.spokenTarget)
 
-                FlowLayout(spacing: 6) {
+                // Polished interactive phrase tokens (hover OR click to peek meaning + click to hear pronunciation)
+                FlowLayout(spacing: 4, lineSpacing: 10) {
                     ForEach(Array(ex.tokens.enumerated()), id: \.offset) { idx, token in
-                        let isPunct = token.attachesToPrevious
-                        let hasGloss = !isPunct && !(token.gloss ?? "").isEmpty
-                        if isPunct {
-                            Text(token.text)
-                                .lvFont(LVTypography.storyHeading, weight: .bold)
-                                .foregroundStyle(.primary)
-                                .padding(.leading, -4)
+                        if token.attachesToPrevious {
+                            EmptyView()
                         } else {
-                            Button {
-                                withAnimation(liquidSpring) {
-                                    peekedTokenIndex = (peekedTokenIndex == idx) ? nil : idx
+                            let attachedPunct: String = {
+                                let nextIdx = idx + 1
+                                if ex.tokens.indices.contains(nextIdx), ex.tokens[nextIdx].attachesToPrevious {
+                                    return ex.tokens[nextIdx].text
                                 }
-                                audio.speak(token.text, languageId: topic.languageId)
-                            } label: {
-                                Text(token.text)
-                                    .lvFont(LVTypography.storyHeading, weight: .bold)
-                                    .foregroundStyle(hasGloss ? accent : .primary)
-                                    .underline(true, pattern: .dot, color: hasGloss ? accent.opacity(0.75) : Color.primary.opacity(0.28))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 3)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(peekedTokenIndex == idx ? accent.opacity(0.16) : Color.clear)
-                                    )
+                                return ""
+                            }()
+                            let hasGloss = !(token.gloss ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            let isActive = activePeekIdx == idx
+
+                            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                Button {
+                                    withAnimation(reduceMotion ? .none : LVMotion.snappyPill) {
+                                        peekedTokenIndex = (peekedTokenIndex == idx) ? nil : idx
+                                    }
+                                    audio.speak(token.text, languageId: topic.languageId)
+                                } label: {
+                                    Text(token.text)
+                                        .lvFont(28, weight: .semibold)
+                                        .foregroundStyle(isActive ? LVPalette.skyGlow(for: colorScheme) : Color.primary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.top, 3)
+                                        .padding(.bottom, 6)
+                                        .overlay(alignment: .bottom) {
+                                            if hasGloss {
+                                                LVTokenUnderline(
+                                                    color: isActive
+                                                        ? LVPalette.skyGlow(for: colorScheme)
+                                                        : Color.primary.opacity(colorScheme == .dark ? 0.30 : 0.24),
+                                                    isSolid: isActive
+                                                )
+                                                .padding(.horizontal, 7)
+                                                .padding(.bottom, 2)
+                                            }
+                                        }
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                .fill(isActive ? accent.opacity(colorScheme == .dark ? 0.20 : 0.12) : Color.clear)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                        .strokeBorder(isActive ? accent.opacity(0.45) : Color.clear, lineWidth: 1)
+                                                )
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                #if os(macOS)
+                                .onHover { hovering in
+                                    withAnimation(reduceMotion ? .none : LVMotion.snappyPill) {
+                                        if hovering {
+                                            hoveredTokenIndex = idx
+                                        } else if hoveredTokenIndex == idx {
+                                            hoveredTokenIndex = nil
+                                        }
+                                    }
+                                    if hovering {
+                                        NSCursor.pointingHand.push()
+                                    } else {
+                                        NSCursor.pop()
+                                    }
+                                }
+                                #endif
+
+                                if !attachedPunct.isEmpty {
+                                    Text(attachedPunct)
+                                        .lvFont(28, weight: .semibold)
+                                        .foregroundStyle(.primary.opacity(0.85))
+                                        .padding(.leading, -4)
+                                        .padding(.trailing, 2)
+                                }
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
 
-                if let pIdx = peekedTokenIndex, ex.tokens.indices.contains(pIdx), let gloss = ex.tokens[pIdx].gloss, !gloss.isEmpty {
-                    let peek = ex.tokens[pIdx]
-                    Text("\(peek.text) → \(gloss)")
-                        .lvFont(14.5, weight: .semibold)
-                        .foregroundStyle(accent)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(accent.opacity(0.12)))
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                } else {
-                    Text("Tap any word to peek · Assemble the English meaning below")
-                        .lvFont(LVTypography.directive, weight: .medium)
-                        .foregroundStyle(.secondary)
+                // Fixed-height 38pt Meaning Peek Dock (zero layout jump when hovering across words)
+                ZStack {
+                    if let pIdx = activePeekIdx,
+                       ex.tokens.indices.contains(pIdx) {
+                        let peek = ex.tokens[pIdx]
+                        let glossText = (peek.gloss ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        HStack(spacing: 8) {
+                            Text(peek.text)
+                                .lvFont(14.5, weight: .bold)
+                                .foregroundStyle(.primary)
+                            if !glossText.isEmpty {
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(LVPalette.skyGlow(for: colorScheme))
+                                Text(glossText)
+                                    .lvFont(14.5, weight: .semibold)
+                                    .foregroundStyle(LVPalette.skyGlow(for: colorScheme))
+                            } else {
+                                Text("Click to hear pronunciation")
+                                    .lvFont(13.5, weight: .medium)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(LVPalette.surfaceElevated(for: colorScheme))
+                                .overlay(
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(LVPalette.skyGlow(for: colorScheme).opacity(0.40), lineWidth: 1)
+                                )
+                                .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.08), radius: 10, y: 4)
+                        )
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    } else {
+                        #if os(macOS)
+                        Text("Hover any word for meaning · Click to hear pronunciation")
+                            .lvFont(LVTypography.directive, weight: .medium)
+                            .foregroundStyle(.secondary)
+                        #else
+                        Text("Tap any word to peek meaning & hear pronunciation")
+                            .lvFont(LVTypography.directive, weight: .medium)
+                            .foregroundStyle(.secondary)
+                        #endif
+                    }
                 }
+                .frame(minHeight: 38)
             }
 
         case .completeChat(_, let ex):
@@ -1234,6 +1322,7 @@ public struct PlayLessonSessionView: View {
         cardFeedbackDetail = ""
         selectedChoiceIndex = nil
         peekedTokenIndex = nil
+        hoveredTokenIndex = nil
         bankTiles = []
         selectedTiles = []
         lastAppendedTileID = nil
@@ -1672,5 +1761,30 @@ private extension PlayActivityCard {
         case .audioCloze: return "audioCloze"
         case .sentenceBuilder: return "sentenceBuilder"
         }
+    }
+}
+
+/// Crisp 1.5pt dotted/solid underline scoped strictly to its overlay's width (zero FlowLayout expansion).
+private struct LVTokenUnderline: View {
+    let color: Color
+    let isSolid: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            Path { path in
+                let y = geo.size.height / 2
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: geo.size.width, y: y))
+            }
+            .stroke(
+                color,
+                style: StrokeStyle(
+                    lineWidth: isSolid ? 2.0 : 1.5,
+                    lineCap: .round,
+                    dash: isSolid ? [] : [2.5, 4.0]
+                )
+            )
+        }
+        .frame(height: 2)
     }
 }

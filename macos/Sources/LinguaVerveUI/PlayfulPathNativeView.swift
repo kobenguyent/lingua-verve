@@ -36,9 +36,12 @@ public struct PlayfulPathNativeView: View {
     @State private var scrollTargetID: String? = nil
     @State private var guidebookTopic: PlayTopicUnit? = nil
     @State private var activeActivity: PlayActivitySelection? = nil
+    private final class StreamScrollTracker {
+        var currentOffset: CGFloat = 0
+        var popoverOpenOffset: CGFloat = 0
+    }
     @State private var popoverLessonId: String? = nil
-    @State private var popoverOpenScrollOffset: CGFloat = 0
-    @State private var currentStreamScrollOffset: CGFloat = 0
+    @State private var scrollTracker = StreamScrollTracker()
     @State private var jumpTestTarget: PlayJumpTestTarget? = nil
     @State private var bannerMessage: String? = nil
     @State private var showAISettingsSheet: Bool = false
@@ -55,6 +58,10 @@ public struct PlayfulPathNativeView: View {
         self.showEmbeddedHud = showEmbeddedHud
         self.onOpenProfile = onOpenProfile
         self.onOpenLeague = onOpenLeague
+    }
+
+    private var isAnySheetPresented: Bool {
+        activeActivity != nil || guidebookTopic != nil || jumpTestTarget != nil || showAISettingsSheet
     }
 
     private var levelTopics: [PlayTopicUnit] {
@@ -190,6 +197,46 @@ public struct PlayfulPathNativeView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 60)
                 .zIndex(30)
+
+                // Full-bleed Focus Mode Lesson Stage (covers entire workspace edge-to-edge — zero modal clutter)
+                if let selection = activeActivity {
+                    activityDestination(for: selection) {
+                        withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                            activeActivity = nil
+                        }
+                    }
+                    .id(selection.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                    .zIndex(100)
+                }
+
+                // Full-bleed Focus Mode Checkpoint / Placement Test Stage
+                if let target = jumpTestTarget {
+                    PlayJumpTestSheetView(store: store, target: target) { gainedXP in
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                            switch target {
+                            case .level(let level):
+                                store.courseLevel = level
+                                selectedTopicFilter = nil
+                                syncExpandedTopicToActive(for: level)
+                                flashBanner("+\(gainedXP) XP · CEFR \(level.rawValue) unlocked!")
+                            case .topic(let topic):
+                                selectedTopicFilter = nil
+                                expandedTopicId = topic.id
+                                flashBanner("+\(gainedXP) XP · \(topic.subStage) Topic \(topic.topicNumber) unlocked!")
+                            }
+                        }
+                    } onDismiss: {
+                        withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                            jumpTestTarget = nil
+                        }
+                    }
+                    .id(target.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                    .zIndex(110)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -201,28 +248,6 @@ public struct PlayfulPathNativeView: View {
         .sheet(isPresented: $showAISettingsSheet) {
             AIProviderSheetView(store: store)
                 .applyAppFontScale(store)
-        }
-        .sheet(item: $activeActivity) { selection in
-            activityDestination(for: selection)
-                .applyAppFontScale(store)
-        }
-        .sheet(item: $jumpTestTarget) { target in
-            PlayJumpTestSheetView(store: store, target: target) { gainedXP in
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                    switch target {
-                    case .level(let level):
-                        store.courseLevel = level
-                        selectedTopicFilter = nil
-                        syncExpandedTopicToActive(for: level)
-                        flashBanner("+\(gainedXP) XP · CEFR \(level.rawValue) unlocked!")
-                    case .topic(let topic):
-                        selectedTopicFilter = nil
-                        expandedTopicId = topic.id
-                        flashBanner("+\(gainedXP) XP · \(topic.subStage) Topic \(topic.topicNumber) unlocked!")
-                    }
-                }
-            }
-            .applyAppFontScale(store)
         }
         .onAppear {
             if expandedTopicId == nil {
@@ -249,26 +274,30 @@ public struct PlayfulPathNativeView: View {
     }
 
     @ViewBuilder
-    private func activityDestination(for selection: PlayActivitySelection) -> some View {
+    private func activityDestination(for selection: PlayActivitySelection, onDismiss: @escaping () -> Void) -> some View {
         switch selection.lesson.kind {
         case .sentenceBuilder, .vocabBlitz, .audioCloze:
             PlayMiniGameView(
                 store: store,
                 topic: selection.topic,
                 lesson: selection.lesson,
-                initialSubStep: selection.initialSubStep
-            ) { gained in
-                handleLessonCompletionCelebration(topic: selection.topic, lesson: selection.lesson, gained: gained)
-            }
+                initialSubStep: selection.initialSubStep,
+                onEarnedXP: { gained in
+                    handleLessonCompletionCelebration(topic: selection.topic, lesson: selection.lesson, gained: gained)
+                },
+                onDismiss: onDismiss
+            )
         case .storyEpisode, .bossQuest:
             PlayStoryAndQuestView(
                 store: store,
                 topic: selection.topic,
                 lesson: selection.lesson,
-                initialSubStep: selection.initialSubStep
-            ) { gained in
-                handleLessonCompletionCelebration(topic: selection.topic, lesson: selection.lesson, gained: gained)
-            }
+                initialSubStep: selection.initialSubStep,
+                onEarnedXP: { gained in
+                    handleLessonCompletionCelebration(topic: selection.topic, lesson: selection.lesson, gained: gained)
+                },
+                onDismiss: onDismiss
+            )
         case .bonusChest:
             EmptyView()
         }
@@ -1811,7 +1840,8 @@ public struct PlayfulPathNativeView: View {
                     nodeCenters: nodeCenters,
                     activeNodeIndex: finalActiveIdx,
                     accentEmerald: emerald,
-                    accentSky: sky
+                    accentSky: sky,
+                    isPaused: isAnySheetPresented
                 )
 
                 // Luminous Celestial Chapter Gate Pills bridging topics right on the curve
@@ -1962,7 +1992,7 @@ public struct PlayfulPathNativeView: View {
                         }
                     }()
                     let nextStepXP = isGoldMastered ? 15 : (nextSubStep == 1 ? baseXP : (nextSubStep == 2 ? 25 : 40))
-                    let cardWidth: CGFloat = min(264, max(220, geo.size.width - 28))
+                    let cardWidth: CGFloat = min(316, max(264, geo.size.width - 28))
                     let cardCenterX = min(max(pt.x, cardWidth / 2 + 14), max(cardWidth / 2 + 14, geo.size.width - cardWidth / 2 - 14))
                     let pointerOffset = min(max(pt.x - cardCenterX, -(cardWidth / 2 - 24)), cardWidth / 2 - 24)
                     let openAbove = (totalHeight - pt.y) < 220
@@ -2699,7 +2729,7 @@ public struct PlayfulPathNativeView: View {
                 popoverLessonId = nil
             } else {
                 popoverLessonId = lesson.id
-                popoverOpenScrollOffset = currentStreamScrollOffset
+                scrollTracker.popoverOpenOffset = scrollTracker.currentOffset
             }
         }
         store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind)
@@ -3045,8 +3075,8 @@ private struct DailyQuestItemCard: View {
 
 private extension PlayfulPathNativeView {
     private func handleStreamScrollOffset(_ scrollOffset: CGFloat) {
-        currentStreamScrollOffset = scrollOffset
-        if popoverLessonId != nil && abs(scrollOffset - popoverOpenScrollOffset) > 140 {
+        scrollTracker.currentOffset = scrollOffset
+        if popoverLessonId != nil && abs(scrollOffset - scrollTracker.popoverOpenOffset) > 140 {
             withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
                 popoverLessonId = nil
             }
@@ -3080,7 +3110,7 @@ private extension PlayfulPathNativeView {
         let gateTopGap: CGFloat = 38
         let gateBottomGap: CGFloat = 122
         let lockedBannerOffset: CGFloat = isLevelUnlocked ? 0 : 210
-        let initialTopY: CGFloat = (isLevelUnlocked ? 186 : 84) + lockedBannerOffset
+        let initialTopY: CGFloat = (isLevelUnlocked ? 68 : 48) + lockedBannerOffset
 
         var anchors: [(topicNumber: Int, y: CGFloat)] = []
         var cursorY: CGFloat = initialTopY

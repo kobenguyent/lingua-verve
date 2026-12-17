@@ -10,6 +10,7 @@ public struct PlayMiniGameView: View {
     public let lesson: PlayLessonNode
     public let initialSubStep: Int
     public var onEarnedXP: (Int) -> Void
+    public var onDismiss: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -62,7 +63,6 @@ public struct PlayMiniGameView: View {
     @State private var sessionReloadNonce: Int = 0
     @State private var refreshSpinAngle: Double = 0
 
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private let waveformHeights: [CGFloat] = [
         9, 16, 22, 12, 24, 18, 10, 21, 15, 24, 13, 20,
         11, 23, 16, 19, 11, 22, 17, 13, 23, 14, 19, 10
@@ -73,13 +73,23 @@ public struct PlayMiniGameView: View {
         topic: PlayTopicUnit,
         lesson: PlayLessonNode,
         initialSubStep: Int = 1,
-        onEarnedXP: @escaping (Int) -> Void
+        onEarnedXP: @escaping (Int) -> Void,
+        onDismiss: (() -> Void)? = nil
     ) {
         self.store = store
         self.topic = topic
         self.lesson = lesson
         self.initialSubStep = min(3, max(1, initialSubStep))
         self.onEarnedXP = onEarnedXP
+        self.onDismiss = onDismiss
+    }
+
+    private func closeLesson() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
+        }
     }
 
     private var activeAIRound: PlayAIRemixRound? {
@@ -151,32 +161,27 @@ public struct PlayMiniGameView: View {
     }
 
     public var body: some View {
-        ZStack {
-            // Subtle Celestial Ambient Aura + Static Dot Field
-            celestialStageBackdrop
+        let stageContent = VStack(spacing: 0) {
+            // Minimalist Top Chrome: Close · Topic Title · XP Pill
+            minimalTopBar
 
-            VStack(spacing: 0) {
-                // Minimalist Top Chrome: Close · Progress Rail · XP Pill · Hearts Pill
-                minimalTopBar
-
-                // Centered Apple Glass Monolith
-                GeometryReader { geo in
-                    ScrollView(showsIndicators: false) {
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 12)
-
-                            monolithCard
-                                .frame(maxWidth: 920)
-                                .padding(.horizontal, 36)
-
-                            Spacer(minLength: 20)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
-                    }
+            // Centered Broadened Apple Glass Monolith (strictly clipped below minimalTopBar)
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(spacing: 0) {
+                    monolithCard
+                        .frame(maxWidth: 1080)
+                        .padding(.horizontal, 40)
+                        .padding(.top, 14)
+                        .padding(.bottom, 28)
                 }
-
-                // Session footer is managed inline by PlayLessonSessionView
+                .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            celestialStageBackdrop
         }
         .onAppear {
             setupGame()
@@ -184,34 +189,23 @@ public struct PlayMiniGameView: View {
             activeSubStep = initialSubStep
             syncRoundSelectionForSubStep(initialSubStep, autoGenerateIfNeeded: initialSubStep >= 2)
             store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind, subStep: initialSubStep >= 2 ? 3 : 2)
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                activeSlotPulse = true
-            }
         }
         .sheet(isPresented: $showAISettingsSheet) {
             AIProviderSheetView(store: store)
                 .applyAppFontScale(store)
         }
-        .onChange(of: isSpeakingActiveAudio) { _, speaking in
-            guard !reduceMotion else { return }
-            if speaking {
-                let speed = isSlowPlayback ? 0.62 : 0.42
-                withAnimation(.easeInOut(duration: speed).repeatForever(autoreverses: true)) {
-                    wavePhase = true
-                }
-            } else {
-                withAnimation(.easeOut(duration: 0.22)) {
-                    wavePhase = false
-                }
-            }
+        #if os(macOS)
+        .onExitCommand {
+            closeLesson()
         }
-        .onReceive(timer) { _ in
-            guard lesson.kind == .vocabBlitz, !blitzFinished, secondsRemaining > 0 else { return }
-            secondsRemaining -= 1
-        }
+        #endif
         .trackLearningSession(store: store, activity: .playPath, languageId: topic.languageId, cefrLevel: topic.level)
-        .playAdaptiveLessonSheetFrame()
+
+        if onDismiss != nil {
+            stageContent
+        } else {
+            stageContent.playAdaptiveLessonSheetFrame()
+        }
     }
 
     // MARK: - Subtle Celestial Ambient Backdrop
@@ -219,11 +213,11 @@ public struct PlayMiniGameView: View {
     private var celestialStageBackdrop: some View {
         let isDark = colorScheme == .dark
         return ZStack {
-            (isDark ? Color(red: 0.08, green: 0.09, blue: 0.115) : Color(NSColorOrUIColorBackground))
+            (isDark ? Color(red: 0.11, green: 0.115, blue: 0.125) : Color(NSColorOrUIColorBackground))
 
             RadialGradient(
                 colors: [
-                    stageAccentColor.opacity(isDark ? 0.11 : 0.07),
+                    stageAccentColor.opacity(isDark ? 0.09 : 0.06),
                     Color.clear
                 ],
                 center: UnitPoint(x: 0.5, y: 0.18),
@@ -233,7 +227,7 @@ public struct PlayMiniGameView: View {
 
             RadialGradient(
                 colors: [
-                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.05 : 0.03),
+                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.045 : 0.03),
                     Color.clear
                 ],
                 center: UnitPoint(x: 0.5, y: 0.88),
@@ -241,19 +235,21 @@ public struct PlayMiniGameView: View {
                 endRadius: 420
             )
 
-            // Subtle static dot matrix (zero per-frame redraws)
+            // Subtle static dot matrix (single batched Path draw call)
             Canvas { ctx, size in
                 let step: CGFloat = 28
-                let dotColor = Color.primary.opacity(isDark ? 0.055 : 0.045)
+                let dotColor = Color.primary.opacity(isDark ? 0.045 : 0.04)
+                var dots = Path()
                 var y: CGFloat = 14
                 while y < size.height {
                     var x: CGFloat = 14
                     while x < size.width {
-                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(dotColor))
+                        dots.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
                         x += step
                     }
                     y += step
                 }
+                ctx.fill(dots, with: .color(dotColor))
             }
         }
         .ignoresSafeArea()
@@ -276,7 +272,7 @@ public struct PlayMiniGameView: View {
 
         return HStack(spacing: 16) {
             Button {
-                dismiss()
+                closeLesson()
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -314,9 +310,9 @@ public struct PlayMiniGameView: View {
                         .overlay(Capsule().strokeBorder(amber.opacity(0.26), lineWidth: 1))
                 )
         }
-        .frame(maxWidth: 920)
+        .frame(maxWidth: 1080)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 36)
+        .padding(.horizontal, 40)
         .padding(.top, 22)
         .padding(.bottom, 12)
     }
@@ -351,7 +347,7 @@ public struct PlayMiniGameView: View {
                         }
                     },
                     onClose: {
-                        dismiss()
+                        closeLesson()
                     }
                 )
             }
@@ -1264,7 +1260,7 @@ public struct PlayMiniGameView: View {
         switch lesson.kind {
         case .audioCloze:
             if clozeSolved == true {
-                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { dismiss() }
+                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { closeLesson() }
             } else {
                 let ready = !clozeSlots.contains(nil)
                 primaryFooterPill(title: "CHECK", tone: .sky, enabled: ready) { checkClozeAnswer() }
@@ -1272,20 +1268,20 @@ public struct PlayMiniGameView: View {
 
         case .sentenceBuilder:
             if builderCheckedCorrect == true {
-                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { dismiss() }
+                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { closeLesson() }
             } else {
                 primaryFooterPill(title: "CHECK", tone: .sky, enabled: !builderSelected.isEmpty) { checkBuilderAnswer() }
             }
 
         case .vocabBlitz:
             if blitzFinished {
-                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { dismiss() }
+                primaryFooterPill(title: "CONTINUE →", tone: .emerald) { closeLesson() }
             } else {
                 EmptyView()
             }
 
         default:
-            primaryFooterPill(title: "DONE", tone: .emerald) { dismiss() }
+            primaryFooterPill(title: "DONE", tone: .emerald) { closeLesson() }
         }
     }
 

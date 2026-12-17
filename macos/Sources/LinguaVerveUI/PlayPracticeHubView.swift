@@ -5,6 +5,7 @@ import LinguaVerveCore
 /// Built exclusively with `LVDesignSystem` Liquid Glass primitives.
 public struct PlayPracticeHubView: View {
     @Bindable var store: CurriculumStore
+    @Binding public var isFocusSessionActive: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,8 +23,9 @@ public struct PlayPracticeHubView: View {
         let deck: PlayLessonSessionDeck
     }
 
-    public init(store: CurriculumStore) {
+    public init(store: CurriculumStore, isFocusSessionActive: Binding<Bool> = .constant(false)) {
         self.store = store
+        self._isFocusSessionActive = isFocusSessionActive
     }
 
     private var mistakes: [PlayMistakeRecord] {
@@ -57,55 +59,83 @@ public struct PlayPracticeHubView: View {
     }
 
     public var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 22) {
-                headerBanner
+        ZStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    headerBanner
 
-                if let toastMessage {
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(LVPalette.emerald(for: colorScheme))
-                        Text(toastMessage)
-                            .lvFont(14, weight: .semibold)
-                        Spacer()
+                    if let toastMessage {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(LVPalette.emerald(for: colorScheme))
+                            Text(toastMessage)
+                                .lvFont(14, weight: .semibold)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
+                                .fill(LVPalette.emerald(for: colorScheme).opacity(0.12))
+                        )
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: LVRadius.choice, style: .continuous)
-                            .fill(LVPalette.emerald(for: colorScheme).opacity(0.12))
-                    )
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+
+                    // 2-Column Primary Workout Cards (Mistakes Bank + Listen-Only Workout)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 18)], spacing: 18) {
+                        mistakesBankCard
+                        listenOnlyWorkoutCard
+                    }
+
+                    // Stories Library Strip
+                    storiesLibrarySection
+
+                    // Searchable Words Bank
+                    wordsBankSection
                 }
-
-                // 2-Column Primary Workout Cards (Mistakes Bank + Listen-Only Workout)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 18)], spacing: 18) {
-                    mistakesBankCard
-                    listenOnlyWorkoutCard
-                }
-
-                // Stories Library Strip
-                storiesLibrarySection
-
-                // Searchable Words Bank
-                wordsBankSection
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 1200, alignment: .topLeading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.bottom, 28)
-        }
-        .sheet(item: $activePracticeSheet) { launch in
-            practiceSheetView(launch)
-                .applyAppFontScale(store)
-        }
-        .sheet(item: $activeStoryLaunch) { selection in
-            PlayStoryAndQuestView(
-                store: store,
-                topic: selection.topic,
-                lesson: selection.lesson,
-                initialSubStep: 1
-            ) { gained in
-                flashToast("+\(gained) XP · Story episode completed!")
+
+            // Full-bleed Focus Mode for Practice Drills
+            if let launch = activePracticeSheet {
+                practiceFocusView(launch)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                    .zIndex(100)
             }
-            .applyAppFontScale(store)
+
+            // Full-bleed Focus Mode for Stories Library
+            if let selection = activeStoryLaunch {
+                PlayStoryAndQuestView(
+                    store: store,
+                    topic: selection.topic,
+                    lesson: selection.lesson,
+                    initialSubStep: 1,
+                    onEarnedXP: { gained in
+                        flashToast("+\(gained) XP · Story episode completed!")
+                    },
+                    onDismiss: {
+                        withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                            activeStoryLaunch = nil
+                        }
+                    }
+                )
+                .id(selection.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
+                .zIndex(110)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: activePracticeSheet != nil || activeStoryLaunch != nil) { _, active in
+            isFocusSessionActive = active
+        }
+        .onDisappear {
+            isFocusSessionActive = false
         }
     }
 
@@ -396,7 +426,7 @@ public struct PlayPracticeHubView: View {
         activePracticeSheet = PracticeSessionLaunch(title: "Listen-Only Workout", topic: topic, deck: deck)
     }
 
-    private func practiceSheetView(_ launch: PracticeSessionLaunch) -> some View {
+    private func practiceFocusView(_ launch: PracticeSessionLaunch) -> some View {
         let placeholderLesson = launch.topic.lessons.first ?? PlayLessonNode(
             id: "practice-node",
             code: "P.1",
@@ -404,10 +434,15 @@ public struct PlayPracticeHubView: View {
             subtitle: "Practice Hub",
             kind: .audioCloze
         )
+        let closePractice = {
+            withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
+                activePracticeSheet = nil
+            }
+        }
         return VStack(spacing: 0) {
             HStack {
                 Button {
-                    activePracticeSheet = nil
+                    closePractice()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 13.5, weight: .semibold))
@@ -422,36 +457,61 @@ public struct PlayPracticeHubView: View {
                 Spacer()
                 Color.clear.frame(width: 34, height: 34)
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 18)
-            .padding(.bottom, 10)
+            .frame(maxWidth: 1080)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 40)
+            .padding(.top, 22)
+            .padding(.bottom, 12)
 
-            ScrollView(showsIndicators: false) {
-                LVGlassCard(cornerRadius: LVRadius.card, contentPadding: 0) {
-                    PlayLessonSessionView(
-                        store: store,
-                        topic: launch.topic,
-                        lesson: placeholderLesson,
-                        deck: launch.deck,
-                        accentColor: LVPalette.sapphire(for: colorScheme),
-                        isPracticeMode: true,
-                        onProgressChanged: { _ in },
-                        onSessionCompleted: { gained in
-                            let awarded = store.awardPlayXP(gained)
-                            flashToast("+\(awarded) XP · \(launch.title) completed!")
-                        },
-                        onAdvanceSubStep: { _ in },
-                        onClose: {
-                            activePracticeSheet = nil
-                        }
-                    )
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(spacing: 0) {
+                    LVGlassCard(cornerRadius: LVRadius.card, contentPadding: 0) {
+                        PlayLessonSessionView(
+                            store: store,
+                            topic: launch.topic,
+                            lesson: placeholderLesson,
+                            deck: launch.deck,
+                            accentColor: LVPalette.sapphire(for: colorScheme),
+                            isPracticeMode: true,
+                            onProgressChanged: { _ in },
+                            onSessionCompleted: { gained in
+                                let awarded = store.awardPlayXP(gained)
+                                flashToast("+\(awarded) XP · \(launch.title) completed!")
+                            },
+                            onAdvanceSubStep: { _ in },
+                            onClose: {
+                                closePractice()
+                            }
+                        )
+                    }
+                    .frame(maxWidth: 1080)
+                    .padding(.horizontal, 40)
+                    .padding(.top, 10)
+                    .padding(.bottom, 28)
                 }
-                .frame(maxWidth: 920)
-                .padding(.horizontal, 28)
-                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
         }
-        .playAdaptiveLessonSheetFrame()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(practiceFocusBackdropColor)
+        #if os(macOS)
+        .onExitCommand {
+            closePractice()
+        }
+        #endif
+    }
+
+    private var practiceFocusBackdropColor: Color {
+        if colorScheme == .dark {
+            return Color(red: 0.11, green: 0.115, blue: 0.125)
+        }
+        #if os(macOS)
+        return Color(nsColor: .windowBackgroundColor)
+        #else
+        return Color(uiColor: .systemGroupedBackground)
+        #endif
     }
 
     private func flashToast(_ message: String) {

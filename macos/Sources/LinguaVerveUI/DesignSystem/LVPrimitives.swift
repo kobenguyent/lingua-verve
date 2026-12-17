@@ -271,8 +271,6 @@ public struct LVJewelFlamePill: View {
     public let secondaryXP: Int?
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var breathe: Bool = false
 
     public init(primaryValue: String, primaryLabel: String, secondaryXP: Int? = nil) {
         self.primaryValue = primaryValue
@@ -297,8 +295,7 @@ public struct LVJewelFlamePill: View {
                         )
                     )
                     .frame(width: 15, height: 16)
-                    .scaleEffect(y: breathe ? 1.08 : 0.96, anchor: .bottom)
-                    .shadow(color: amber.opacity(0.55), radius: 4)
+                    .shadow(color: amber.opacity(0.45), radius: 3)
             }
 
             HStack(spacing: 4) {
@@ -342,12 +339,6 @@ public struct LVJewelFlamePill: View {
                         .strokeBorder(amber.opacity(0.36), lineWidth: 1)
                 )
         )
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                breathe = true
-            }
-        }
     }
 }
 

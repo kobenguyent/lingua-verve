@@ -37,6 +37,7 @@ public struct IntensiveCoursesNativeView: View {
     @State private var activePlayingPhrase: String? = nil
     @State private var waveResetTask: Task<Void, Never>? = nil
     @State private var workspaceMode: CourseWorkspaceMode = .playPath
+    @State private var isPracticeFocusActive: Bool = false
     @State private var showProfileSheet: Bool = false
     @State private var showLeagueSheet: Bool = false
 
@@ -158,43 +159,41 @@ public struct IntensiveCoursesNativeView: View {
                     }
                 }()
                 VStack(spacing: 0) {
-                    PlayStudyCommandBar(
-                        workspaceMode: $workspaceMode,
-                        languageCode: langCode,
-                        cefrLabel: store.courseLevel.rawValue,
-                        streak: max(store.studyStreak(), store.playProfile.currentStreak),
-                        totalXP: store.playProfile.totalXP,
-                        mistakesCount: store.playMistakes(for: store.courseLanguageId).count,
-                        leagueRank: store.currentLeagueRank,
-                        rankProgress: store.currentRankProgress,
-                        avatarId: store.playProfile.avatarId,
-                        learnerName: store.displayLearnerName,
-                        onOpenLeague: { showLeagueSheet = true },
-                        onOpenProfile: { showProfileSheet = true }
-                    )
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background {
-                        ZStack {
-                            Rectangle().fill(.ultraThinMaterial)
-                            Rectangle().fill(
-                                colorScheme == .dark
-                                    ? Color.white.opacity(0.025)
-                                    : Color.white.opacity(0.40)
-                            )
+                    if !isPracticeFocusActive {
+                        PlayStudyCommandBar(
+                            workspaceMode: $workspaceMode,
+                            languageCode: langCode,
+                            cefrLabel: store.courseLevel.rawValue,
+                            streak: max(store.studyStreak(), store.playProfile.currentStreak),
+                            totalXP: store.playProfile.totalXP,
+                            mistakesCount: store.playMistakes(for: store.courseLanguageId).count,
+                            leagueRank: store.currentLeagueRank,
+                            rankProgress: store.currentRankProgress,
+                            avatarId: store.playProfile.avatarId,
+                            learnerName: store.displayLearnerName,
+                            onOpenLeague: { showLeagueSheet = true },
+                            onOpenProfile: { showProfileSheet = true }
+                        )
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background {
+                            ZStack {
+                                Rectangle().fill(.ultraThinMaterial)
+                                Rectangle().fill(
+                                    colorScheme == .dark
+                                        ? Color.white.opacity(0.025)
+                                        : Color.white.opacity(0.40)
+                                )
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            Rectangle()
+                                .fill(LVPalette.hairline(for: colorScheme))
+                                .frame(height: 1)
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        Rectangle()
-                            .fill(LVPalette.hairline(for: colorScheme))
-                            .frame(height: 1)
-                    }
 
-                    PlayPracticeHubView(store: store)
-                        .padding(.horizontal, 24)
-                        .padding(.top, 20)
-                        .padding(.bottom, 16)
-                        .frame(maxWidth: 1200, maxHeight: .infinity, alignment: .topLeading)
+                    PlayPracticeHubView(store: store, isFocusSessionActive: $isPracticeFocusActive)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

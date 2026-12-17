@@ -199,4 +199,43 @@ final class PlayTemplateEngineTests: XCTestCase {
         )
         XCTAssertEqual(typingAction, .ignored)
     }
+
+    // 9. Adaptive lesson sheet dimensions clamp safely inside smaller app windows without forcing overflow
+    func testAdaptiveLessonSheetClampsInsideParentWindow() {
+        let largeMonitor = CGSize(width: 2560, height: 1440)
+        let compactWindow = CGSize(width: 980, height: 700)
+        let dims = PlayAdaptiveLessonSheetModifier.resolvedSheetDimensions(
+            screenVisibleSize: largeMonitor,
+            parentWindowSize: compactWindow
+        )
+        XCTAssertLessThanOrEqual(dims.idealWidth, compactWindow.width - 48)
+        XCTAssertLessThanOrEqual(dims.idealHeight, compactWindow.height - 64)
+        XCTAssertLessThanOrEqual(dims.minWidth, dims.idealWidth)
+        XCTAssertLessThanOrEqual(dims.minHeight, dims.idealHeight)
+        XCTAssertLessThanOrEqual(dims.minWidth, 640)
+        XCTAssertLessThanOrEqual(dims.minHeight, 500)
+
+        let fullWindow = CGSize(width: 1728, height: 1080)
+        let wideDims = PlayAdaptiveLessonSheetModifier.resolvedSheetDimensions(
+            screenVisibleSize: CGSize(width: 1728, height: 1080),
+            parentWindowSize: fullWindow
+        )
+        XCTAssertLessThanOrEqual(wideDims.idealWidth, 1180)
+        XCTAssertLessThanOrEqual(wideDims.idealHeight, 860)
+        XCTAssertLessThan(wideDims.minWidth, wideDims.idealWidth)
+        XCTAssertLessThan(wideDims.minHeight, wideDims.idealHeight)
+    }
+
+    // 10. NewWordIntro annotates high-frequency words with instant English glosses for hover/tap peek
+    func testNewWordIntroProvidesHoverGlossesForCoreWords() {
+        let topics = PlayCatalogService.topics(for: "german", level: .A1, courses: [])
+        guard let topic = topics.first else {
+            XCTFail("Expected German A1 topic")
+            return
+        }
+        let ex = PlayTemplateEngine.buildNewWordIntro(topic: topic, step: 1, variantOffset: 0)
+        let wordTokens = ex.tokens.filter { !$0.attachesToPrevious }
+        let glossedCount = wordTokens.filter { !($0.gloss ?? "").isEmpty }.count
+        XCTAssertGreaterThanOrEqual(glossedCount, max(1, wordTokens.count / 2), "Most words in New Phrase should have instant hover/tap glosses")
+    }
 }
