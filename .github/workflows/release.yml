@@ -24,6 +24,14 @@ on:
           - patch
           - minor
           - major
+      runner:
+        description: "Preferred macOS runner (macos-26 tries macos-15 automatically if capacity-cancelled)"
+        required: false
+        default: "macos-26"
+        type: choice
+        options:
+          - macos-26
+          - macos-15
       prerelease:
         description: "Mark as pre-release"
         required: false
@@ -97,140 +105,28 @@ jobs:
     name: Build & Publish Native GitHub Release
     needs: plan-release
     if: needs.plan-release.outputs.should_release == 'true'
-    runs-on: macos-26
-    permissions:
-      contents: write
+    uses: ./.github/workflows/reusable-release-build.yml
+    with:
+      runner: ${{ inputs.runner || 'macos-26' }}
+      tag: ${{ needs.plan-release.outputs.tag }}
+      version: ${{ needs.plan-release.outputs.version }}
+      previous_tag: ${{ needs.plan-release.outputs.previous_tag }}
+      bump: ${{ needs.plan-release.outputs.bump }}
+      prerelease: ${{ inputs.prerelease == true }}
 
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'npm'
-
-      - name: Ensure xcodegen is installed
-        run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
-
-      - name: Cache SwiftPM Build Products
-        uses: actions/cache@v4
-        with:
-          path: macos/.build
-          key: macos-26-spm-${{ hashFiles('macos/Package.swift') }}
-          restore-keys: |
-            macos-26-spm-
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Run Web Vitest Suite & Production Build
-        run: |
-          npm run test
-          npm run build
-
-      - name: Verify Universal Apple Targets & Package iOS/iPadOS IPA
-        env:
-          VERSION: ${{ needs.plan-release.outputs.version }}
-        run: bash scripts/build-apple-apps.sh --package-ipa
-
-      - name: Build Universal Native macOS App, DMG, ZIP & SHA256SUMS.txt
-        env:
-          VERSION: ${{ needs.plan-release.outputs.version }}
-        run: npm run macos:app
-
-      - name: Verify All Release Assets & SHA-256 Checksums
-        run: |
-          test -d "dist-macos/LinguaVerve.app"
-          lipo -info "dist-macos/LinguaVerve.app/Contents/MacOS/LinguaVerve"
-          otool -L "dist-macos/LinguaVerve.app/Contents/MacOS/LinguaVerve" | grep -q "FoundationModels.framework"
-          codesign --verify --deep --strict --verbose=2 "dist-macos/LinguaVerve.app"
-          test -f "dist-macos/LinguaVerve.dmg"
-          test -f "dist-macos/LinguaVerve.zip"
-          test -f "dist-macos/LinguaVerve-iOS-iPadOS-unsigned.ipa"
-          test -f "dist-macos/SHA256SUMS.txt"
-          (cd dist-macos && shasum -a 256 -c SHA256SUMS.txt)
-          cat "dist-macos/SHA256SUMS.txt"
-
-      - name: Upload Release Artifacts to Workflow Run
-        uses: actions/upload-artifact@v4
-        with:
-          name: LinguaVerve-${{ needs.plan-release.outputs.tag }}-Native-Apple
-          path: |
-            dist-macos/LinguaVerve*.dmg
-            dist-macos/LinguaVerve*.zip
-            dist-macos/LinguaVerve*.ipa
-            dist-macos/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 90
-
-      - name: Prepare Release Notes Header
-        run: |
-          cat << 'EOF' > dist-macos/RELEASE_HEADER.md
-          ### 📦 Direct Downloads (Universal Native Apple Apps)
-
-          | Package | Platform | Description |
-          | :--- | :--- | :--- |
-          | **`LinguaVerve.dmg`** | **macOS 14+ (Apple Silicon & Intel)** | Recommended macOS Disk Image — drag **LinguaVerve.app** to **Applications** or run the included one-click installer. |
-          | **`LinguaVerve.zip`** | **macOS 14+ (Apple Silicon & Intel)** | Universal `.app` archive — also downloaded automatically by the built-in GitHub Releases auto-updater. |
-          | **`LinguaVerve-iOS-iPadOS-unsigned.ipa`** | **iPhone & iPad (iOS/iPadOS 17+)** | Unsigned native iOS/iPadOS package for AltStore, Sideloadly, or personal Xcode signing. |
-          | **`SHA256SUMS.txt`** | **All Platforms** | SHA-256 cryptographic checksums verified automatically by LinguaVerve's in-app updater. |
-
-          ---
-
-          ### 🚀 Quick Installation (macOS 14.0+ Sonoma / Sequoia / Tahoe)
-
-          1. Download **`LinguaVerve.dmg`** below and double-click to open it.
-          2. **Option A (One-Click Installer):** Double-click **`Install LinguaVerve (No Apple Dev Account).command`** inside the mounted disk image.
-          3. **Option B (Drag & Drop):** Drag **`LinguaVerve.app`** into the **`Applications`** folder shortcut.
-          4. **First Launch (Gatekeeper Note):** Because LinguaVerve is ad-hoc signed (requiring no paid Apple Developer account), macOS flags browser-downloaded apps with quarantine. Run once in Terminal before opening:
-             ```bash
-             xattr -cr /Applications/LinguaVerve.app
-             ```
-             *(Or right-click `LinguaVerve.app` in Finder → choose **Open** → click **Open**).*
-
-          ### 🔄 Built-In Auto-Updates
-          LinguaVerve checks **GitHub Releases** automatically on launch (and every 6 hours) or anytime via **LinguaVerve → Check for Updates…** When a newer release is found, clicking **Download, Close & Update** downloads the release archive, verifies its SHA-256 digest against `SHA256SUMS.txt`, closes the running app cleanly, atomically swaps `LinguaVerve.app`, and relaunches the new version automatically.
-          EOF
-
-      - name: Publish GitHub Release (Auto-Creates Git Tag at Commit SHA)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.plan-release.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: "LinguaVerve ${{ needs.plan-release.outputs.tag }}"
-          body_path: dist-macos/RELEASE_HEADER.md
-          generate_release_notes: true
-          prerelease: ${{ inputs.prerelease == true }}
-          make_latest: ${{ inputs.prerelease == true && 'false' || 'true' }}
-          draft: false
-          files: |
-            dist-macos/LinguaVerve.dmg
-            dist-macos/LinguaVerve.zip
-            dist-macos/LinguaVerve-${{ needs.plan-release.outputs.version }}-macOS-*.dmg
-            dist-macos/LinguaVerve-${{ needs.plan-release.outputs.version }}-macOS-*.zip
-            dist-macos/LinguaVerve-iOS-iPadOS-unsigned.ipa
-            dist-macos/LinguaVerve-${{ needs.plan-release.outputs.version }}-iOS-iPadOS-unsigned.ipa
-            dist-macos/SHA256SUMS.txt
-
-      - name: Publish Release Step Summary
-        env:
-          RELEASE_TAG: ${{ needs.plan-release.outputs.tag }}
-          RELEASE_BUMP: ${{ needs.plan-release.outputs.bump }}
-          PREVIOUS_TAG: ${{ needs.plan-release.outputs.previous_tag }}
-        run: |
-          echo "## 🚀 Published LinguaVerve ${RELEASE_TAG}" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Release URL:** https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Bump:** \`${RELEASE_BUMP}\` (previous: \`${PREVIOUS_TAG:-none}\`)" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "### 🔐 SHA-256 Checksums" >> "$GITHUB_STEP_SUMMARY"
-          echo '```text' >> "$GITHUB_STEP_SUMMARY"
-          cat dist-macos/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+  release-fallback:
+    name: Fallback Build & Publish (macos-15)
+    needs: [plan-release, release]
+    if: >-
+      always() &&
+      needs.plan-release.outputs.should_release == 'true' &&
+      needs.release.result == 'cancelled' &&
+      (inputs.runner == '' || inputs.runner == 'macos-26')
+    uses: ./.github/workflows/reusable-release-build.yml
+    with:
+      runner: macos-15
+      tag: ${{ needs.plan-release.outputs.tag }}
+      version: ${{ needs.plan-release.outputs.version }}
+      previous_tag: ${{ needs.plan-release.outputs.previous_tag }}
+      bump: ${{ needs.plan-release.outputs.bump }}
+      prerelease: ${{ inputs.prerelease == true }}
