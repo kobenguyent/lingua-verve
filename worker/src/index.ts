@@ -5,7 +5,23 @@ export interface Env {
   DB: D1Database;
 }
 
-const VALID_AVATARS = new Set(["owl", "bridge", "crown", "fox", "compass", "feather"]);
+const VALID_AVATARS = new Set([
+  "owl",
+  "bridge",
+  "crown",
+  "fox",
+  "compass",
+  "feather",
+  "flame_phoenix",
+  "vault_keymaster",
+  "berlin_owl",
+  "silver_sentinel",
+  "gold_laureate",
+  "kyoto_kitsune",
+  "sapphire_dragon",
+  "diamond_astrolabe"
+]);
+const VALID_FRAMES = new Set(["classic", "flame", "gold", "diamond"]);
 const VALID_LEVELS = new Set(["A1", "A2", "B1", "B2", "C1", "C2"]);
 const VALID_TIERS = new Set(["bronze", "silver", "gold", "sapphire", "diamond"]);
 const VALID_LESSON_KINDS = new Set([
@@ -106,6 +122,7 @@ interface SyncPayload {
   writeToken?: string;
   displayName: string;
   avatarId: string;
+  avatarFrameId?: string;
   cefrLevel: string;
   roomCode?: string;
   weekKey?: string;
@@ -155,10 +172,10 @@ export default {
 };
 
 function resolveTierForTotalXP(totalXP: number): string {
-  if (totalXP >= 7000) return "diamond";
-  if (totalXP >= 3500) return "sapphire";
-  if (totalXP >= 1500) return "gold";
-  if (totalXP >= 500) return "silver";
+  if (totalXP >= 35000) return "diamond";
+  if (totalXP >= 15000) return "sapphire";
+  if (totalXP >= 5000) return "gold";
+  if (totalXP >= 1500) return "silver";
   return "bronze";
 }
 
@@ -174,6 +191,7 @@ async function handleGetLeague(url: URL, env: Env): Promise<Response> {
        learner_id AS learnerId,
        display_name AS displayName,
        avatar_id AS avatarId,
+       avatar_frame_id AS avatarFrameId,
        cefr_level AS cefrLevel,
        room_code AS roomCode,
        week_key AS weekKey,
@@ -246,6 +264,9 @@ async function handlePostSync(request: Request, env: Env): Promise<Response> {
 
   const displayName = sanitizeDisplayName(body.displayName);
   const avatarId = VALID_AVATARS.has(body.avatarId) ? body.avatarId : "owl";
+  const avatarFrameId = typeof body.avatarFrameId === "string" && VALID_FRAMES.has(body.avatarFrameId)
+    ? body.avatarFrameId
+    : "classic";
   const cefrLevel = VALID_LEVELS.has(body.cefrLevel) ? body.cefrLevel : "A1";
   const roomCode = sanitizeRoomCode(body.roomCode);
   const weekKey = typeof body.weekKey === "string" && WEEK_REGEX.test(body.weekKey)
@@ -262,13 +283,14 @@ async function handlePostSync(request: Request, env: Env): Promise<Response> {
   const statements: D1PreparedStatement[] = [
     env.DB.prepare(
       `INSERT INTO learners (
-         learner_id, write_token_hash, display_name, avatar_id, cefr_level,
+         learner_id, write_token_hash, display_name, avatar_id, avatar_frame_id, cefr_level,
          room_code, week_key, weekly_xp, total_xp, current_streak,
          league_tier, completed_lessons_count, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(learner_id) DO UPDATE SET
          display_name = excluded.display_name,
          avatar_id = excluded.avatar_id,
+         avatar_frame_id = excluded.avatar_frame_id,
          cefr_level = excluded.cefr_level,
          room_code = excluded.room_code,
          week_key = excluded.week_key,
@@ -283,6 +305,7 @@ async function handlePostSync(request: Request, env: Env): Promise<Response> {
       tokenHash,
       displayName,
       avatarId,
+      avatarFrameId,
       cefrLevel,
       roomCode,
       weekKey,

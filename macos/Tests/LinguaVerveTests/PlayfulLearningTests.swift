@@ -94,8 +94,8 @@ final class PlayfulLearningTests: XCTestCase {
         let initialXP = store.playProfile.weeklyXP
 
         let firstClaim = store.claimTopicChest(topicId: "de-a1-t1")
-        XCTAssertEqual(firstClaim, 50)
-        XCTAssertEqual(store.playProfile.weeklyXP, initialXP + 50)
+        XCTAssertEqual(firstClaim, 40)
+        XCTAssertEqual(store.playProfile.weeklyXP, initialXP + 40)
         XCTAssertTrue(store.isTopicChestClaimed("de-a1-t1"))
 
         // Second claim on same topic must award 0 XP
@@ -237,14 +237,14 @@ final class PlayfulLearningTests: XCTestCase {
 
     func testLifetimeXPRankProgressionAndAutoPromotion() {
         XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 0).divisionTitle, "Bronze III")
-        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 200).divisionTitle, "Bronze II")
-        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 400).divisionTitle, "Bronze I")
-        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 500).tier, .silver)
-        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 500).divisionTitle, "Silver III")
-        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 1_500).tier, .gold)
-        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 3_500).tier, .sapphire)
-        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 7_000).tier, .diamond)
-        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 8_200).divisionTitle, "Diamond · Apex Lv.2")
+        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 600).divisionTitle, "Bronze II")
+        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 1_100).divisionTitle, "Bronze I")
+        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 1_500).tier, .silver)
+        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 1_500).divisionTitle, "Silver III")
+        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 5_000).tier, .gold)
+        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 15_000).tier, .sapphire)
+        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 35_000).tier, .diamond)
+        XCTAssertEqual(LeagueTier.rankProgress(forTotalXP: 41_000).divisionTitle, "Diamond · Apex Lv.2")
 
         let suite = "com.linguaverve.tests.play.rank.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -252,9 +252,9 @@ final class PlayfulLearningTests: XCTestCase {
 
         let store = CurriculumStore(defaults: defaults, persistSynchronously: true)
         XCTAssertEqual(store.playProfile.leagueTier, .bronze)
-        store.awardPlayXP(500)
+        store.awardPlayXP(1_500)
         XCTAssertEqual(store.playProfile.leagueTier, .silver)
-        store.awardPlayXP(1_000)
+        store.awardPlayXP(3_500)
         XCTAssertEqual(store.playProfile.leagueTier, .gold)
     }
 

@@ -146,4 +146,61 @@ public enum CoreResourceBundle {
 
         return nil
     }
+
+    /// Safely resolves a bundled collector medallion PNG inside `Resources/Avatars/` without touching `Bundle.module`.
+    public static func avatarImageURL(
+        named name: String,
+        withExtension ext: String = "png",
+        preferredBundle: Bundle? = nil,
+        mainBundle: Bundle = .main,
+        anchorBundle: Bundle? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL? {
+        let subPath = "Avatars/\(name).\(ext)"
+        if let preferredBundle {
+            if let direct = preferredBundle.url(forResource: name, withExtension: ext, subdirectory: "Avatars") {
+                return direct
+            }
+            if let flat = preferredBundle.url(forResource: name, withExtension: ext) {
+                return flat
+            }
+            return nil
+        }
+
+        if let mainSub = mainBundle.url(forResource: name, withExtension: ext, subdirectory: "Avatars") {
+            return mainSub
+        }
+
+        if let resourceBundle = resolveBundle(
+            mainBundle: mainBundle,
+            anchorBundle: anchorBundle,
+            environment: environment,
+            searchLoadedBundles: true
+        ) {
+            if let sub = resourceBundle.url(forResource: name, withExtension: ext, subdirectory: "Avatars") {
+                return sub
+            }
+            if let flat = resourceBundle.url(forResource: name, withExtension: ext) {
+                return flat
+            }
+            let directInBundle = resourceBundle.bundleURL.appendingPathComponent(subPath)
+            if FileManager.default.fileExists(atPath: directInBundle.path) {
+                return directInBundle
+            }
+        }
+
+        let finderBundle = anchorBundle ?? Bundle(for: BundleFinder.self)
+        let candidates = [
+            mainBundle.resourceURL?.appendingPathComponent("\(bundleName).bundle/\(subPath)"),
+            mainBundle.resourceURL?.appendingPathComponent(subPath),
+            finderBundle.resourceURL?.appendingPathComponent("\(bundleName).bundle/\(subPath)"),
+            finderBundle.bundleURL.deletingLastPathComponent().appendingPathComponent("\(bundleName).bundle/\(subPath)")
+        ]
+        for candidate in candidates.compactMap({ $0 }) {
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return nil
+    }
 }

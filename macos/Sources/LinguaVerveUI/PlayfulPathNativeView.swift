@@ -424,7 +424,11 @@ public struct PlayfulPathNativeView: View {
                         } else {
                             Button(action: onOpenProfile) {
                                 HStack(spacing: 6) {
-                                    PlayAvatarCrestView(avatarId: store.playProfile.avatarId, size: 20)
+                                    PlayAvatarCrestView(
+                                        avatarId: store.playProfile.avatarId,
+                                        frameId: store.playProfile.avatarFrameId,
+                                        size: 22
+                                    )
                                     Text(store.displayLearnerName)
                                         .lvFont(13, weight: .semibold)
                                         .foregroundStyle(.primary)
@@ -963,7 +967,7 @@ public struct PlayfulPathNativeView: View {
                                     .lvFont(12, weight: .bold, monospacedDigits: true)
                                     .foregroundStyle(row.rank <= 3 ? amber : .secondary)
                                     .frame(width: 24, alignment: .leading)
-                                PlayAvatarCrestView(avatarId: row.avatarId, size: 22)
+                                PlayAvatarCrestView(avatarId: row.avatarId, frameId: row.avatarFrameId, size: 24)
                                 Text(row.name)
                                     .lvFont(13.5, weight: row.isCurrentUser ? .bold : .medium)
                                     .foregroundStyle(.primary)
@@ -1105,7 +1109,11 @@ public struct PlayfulPathNativeView: View {
             // Zero-Login Learner Profile Crest Button
             Button(action: onOpenProfile) {
                 HStack(spacing: 7) {
-                    PlayAvatarCrestView(avatarId: store.playProfile.avatarId, size: 24)
+                    PlayAvatarCrestView(
+                        avatarId: store.playProfile.avatarId,
+                        frameId: store.playProfile.avatarFrameId,
+                        size: 24
+                    )
                     Text(store.displayLearnerName)
                         .scaledFont(size: 13, weight: .semibold, design: .rounded)
                         .lineLimit(1)
@@ -2912,7 +2920,7 @@ public struct PlayfulPathNativeView: View {
                                 .monospacedDigit()
                                 .frame(width: 18)
                                 .foregroundStyle(row.rank <= 3 ? PlayPalette.readableAmber(for: colorScheme) : .secondary)
-                            PlayAvatarCrestView(avatarId: row.avatarId, size: 24)
+                            PlayAvatarCrestView(avatarId: row.avatarId, frameId: row.avatarFrameId, size: 24)
                             Text(row.name)
                                 .scaledFont(size: 13, weight: row.isCurrentUser ? .bold : .medium, design: .rounded)
                                 .foregroundStyle(.primary)

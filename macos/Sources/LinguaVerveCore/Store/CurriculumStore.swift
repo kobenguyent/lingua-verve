@@ -111,6 +111,7 @@ public final class CurriculumStore {
 
     // Live Cloudflare D1 Cloud Sync & Real-Player League State
     public var cloudSyncStatus: CloudSyncStatus = .idle
+    public var pendingCollectorUnlock: CollectorUnlockEvent? = nil
     public var cloudLeagueStandings: [LeagueStandingRow] = []
     public var isUsingCloudLeague: Bool = false
     @ObservationIgnored private var pendingLessonAttempts: [CloudLessonAttemptPayload] = []
@@ -408,8 +409,8 @@ public final class CurriculumStore {
         )
     }
 
-    private func touchStudyDay() {
-        let key = Self.todayKey()
+    private func touchStudyDay(date: Date = Date()) {
+        let key = Self.todayKey(from: date)
         if !learnerState.studyDays.contains(key) {
             learnerState.studyDays.append(key)
             learnerState.studyDays.sort()
@@ -736,6 +737,7 @@ public final class CurriculumStore {
             )
         )
         persistLearnerState()
+        evaluateCollectorUnlocks()
         pendingExamAttempts.append(
             CloudExamAttemptPayload(
                 attemptId: attempt.id,
@@ -1133,6 +1135,113 @@ public final class CurriculumStore {
         }
     }
 
+    /// Science-backed sub-lesson completion using `PlayXPCalculator` (skill-weighted XP, anti-farming replay cap,
+    /// CEFR scaling, soft daily taper, active RPG companion perks, and permanent collector unlock evaluation).
+    @discardableResult
+    public func completePlaySubLessonWithEconomy(
+        lessonId: String,
+        kind: PlayLessonKind,
+        subStep: Int,
+        languageId: String,
+        cefrLevel: CEFRLevel,
+        accuracyPercent: Int,
+        today: Date = Date()
+    ) -> PlayXPAwardBreakdown {
+        let clamped = min(3, max(1, subStep))
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: clamped)
+        learnerState.playProfile.activeSessionCheckpoints.removeValue(forKey: key)
+        learnerState.playProfile.activeStoryCheckpoints.removeValue(forKey: key)
+        learnerState.playProfile.activeQuestCheckpoints.removeValue(forKey: key)
+        learnerState.playProfile.lessonSessionPlayCounts[key, default: 0] += 1
+
+        let existing = subLessonProgress(for: lessonId)
+        let isReplayOfMastered = existing >= 3
+        if clamped > existing {
+            learnerState.playProfile.lessonSubStepProgress[lessonId] = clamped
+        }
+
+        let normLang = LearningLanguage.normalize(languageId)
+        let todayISO = Self.todayKey(from: today)
+        let dailyBefore = (learnerState.playProfile.lastPlayDateISO == todayISO)
+            ? learnerState.playProfile.dailyXPEarned : 0
+        let firstLangToday = (learnerState.playProfile.lastPlayDateISO == todayISO)
+            ? learnerState.playProfile.firstLanguageStudiedToday : nil
+        let canPolyglotSpark = firstLangToday != nil
+            && firstLangToday != normLang
+            && learnerState.playProfile.lastPolyglotBonusDateISO != todayISO
+
+        let breakdown = PlayXPCalculator.lessonXP(
+            for: PlayXPLessonInput(
+                lessonKind: kind,
+                subStep: clamped,
+                cefrLevel: cefrLevel,
+                accuracyPercent: accuracyPercent,
+                isReplayOfMastered: isReplayOfMastered,
+                isMistakesBankPractice: false,
+                equippedAvatar: learnerState.playProfile.avatarId,
+                dailyXPEarnedBefore: dailyBefore,
+                isSecondLanguageTodayBonus: canPolyglotSpark
+            )
+        )
+
+        if accuracyPercent >= 100 && !isReplayOfMastered {
+            learnerState.playProfile.perfectLessonCount += 1
+        }
+        if canPolyglotSpark && learnerState.playProfile.avatarId == .kyotoKitsune {
+            learnerState.playProfile.lastPolyglotBonusDateISO = todayISO
+        }
+
+        _ = completePlayLesson(
+            lessonId: lessonId,
+            kind: kind,
+            baseXP: breakdown.totalXP,
+            comboMultiplier: 1,
+            languageId: normLang,
+            today: today
+        )
+        return breakdown
+    }
+
+    /// Science-backed Practice Hub session completion (Mistakes Bank / Listen-Only workouts).
+    @discardableResult
+    public func completePracticeSession(
+        languageId: String,
+        cefrLevel: CEFRLevel,
+        accuracyPercent: Int,
+        isMistakesBank: Bool,
+        today: Date = Date()
+    ) -> PlayXPAwardBreakdown {
+        let normLang = LearningLanguage.normalize(languageId)
+        let todayISO = Self.todayKey(from: today)
+        let dailyBefore = (learnerState.playProfile.lastPlayDateISO == todayISO)
+            ? learnerState.playProfile.dailyXPEarned : 0
+        let firstLangToday = (learnerState.playProfile.lastPlayDateISO == todayISO)
+            ? learnerState.playProfile.firstLanguageStudiedToday : nil
+        let canPolyglotSpark = firstLangToday != nil
+            && firstLangToday != normLang
+            && learnerState.playProfile.lastPolyglotBonusDateISO != todayISO
+
+        let breakdown = PlayXPCalculator.lessonXP(
+            for: PlayXPLessonInput(
+                lessonKind: .audioCloze,
+                subStep: 1,
+                cefrLevel: cefrLevel,
+                accuracyPercent: accuracyPercent,
+                isReplayOfMastered: false,
+                isMistakesBankPractice: isMistakesBank,
+                equippedAvatar: learnerState.playProfile.avatarId,
+                dailyXPEarnedBefore: dailyBefore,
+                isSecondLanguageTodayBonus: canPolyglotSpark
+            )
+        )
+
+        if canPolyglotSpark && learnerState.playProfile.avatarId == .kyotoKitsune {
+            learnerState.playProfile.lastPolyglotBonusDateISO = todayISO
+        }
+        _ = awardPlayXP(breakdown.totalXP, comboMultiplier: 1, languageId: normLang, today: today)
+        return breakdown
+    }
+
     /// Silently prefetches the next AI remix round for `subStep` (2 = Guided Practice, 3 = Mastery Challenge)
     /// so 2/3 & 3/3 open in 0ms with level-calibrated content.
     public func prefetchPlaySubLesson(topic: PlayTopicUnit, kind: PlayLessonKind, subStep: Int = 2) {
@@ -1310,9 +1419,87 @@ public final class CurriculumStore {
         return awardPlayXP(PlayJumpTestTarget.topic(topic).rewardXP, comboMultiplier: 1, today: today)
     }
 
+    // MARK: - Collector Avatars & Prestige Frames
+
+    public func avatarProgress(for avatar: PlayAvatarID, referenceDate: Date = Date()) -> CollectorProgressSnapshot {
+        PlayCollectorUnlockEvaluator.progress(
+            for: avatar,
+            profile: learnerState.playProfile,
+            activeStudyDays: learnerState.studyDays.count,
+            effectiveStreak: studyStreak(referenceDate: referenceDate),
+            examHistory: learnerState.examHistory
+        )
+    }
+
+    public func frameProgress(for frame: PlayAvatarFrameID, referenceDate: Date = Date()) -> CollectorProgressSnapshot {
+        PlayCollectorUnlockEvaluator.progress(
+            for: frame,
+            profile: learnerState.playProfile,
+            effectiveStreak: studyStreak(referenceDate: referenceDate)
+        )
+    }
+
+    public func isAvatarUnlocked(_ avatar: PlayAvatarID, referenceDate: Date = Date()) -> Bool {
+        avatarProgress(for: avatar, referenceDate: referenceDate).isUnlocked
+    }
+
+    public func isFrameUnlocked(_ frame: PlayAvatarFrameID, referenceDate: Date = Date()) -> Bool {
+        frameProgress(for: frame, referenceDate: referenceDate).isUnlocked
+    }
+
+    public func equipCollectorIdentity(avatarId: PlayAvatarID? = nil, frameId: PlayAvatarFrameID? = nil) {
+        if let avatarId, isAvatarUnlocked(avatarId) {
+            learnerState.playProfile.avatarId = avatarId
+        }
+        if let frameId, isFrameUnlocked(frameId) {
+            learnerState.playProfile.avatarFrameId = frameId
+        }
+        persistLearnerState()
+        scheduleCloudSync()
+    }
+
+    public func dismissPendingCollectorUnlock() {
+        pendingCollectorUnlock = nil
+    }
+
+    public func evaluateCollectorUnlocks(referenceDate: Date = Date()) {
+        let effectiveStreak = studyStreak(referenceDate: referenceDate)
+        let result = PlayCollectorUnlockEvaluator.newlyUnlockedEvents(
+            profile: learnerState.playProfile,
+            activeStudyDays: learnerState.studyDays.count,
+            effectiveStreak: effectiveStreak,
+            examHistory: learnerState.examHistory
+        )
+        guard !result.newAvatars.isEmpty || !result.newFrames.isEmpty else { return }
+
+        for av in result.newAvatars where !learnerState.playProfile.unlockedAvatarIds.contains(av.rawValue) {
+            learnerState.playProfile.unlockedAvatarIds.append(av.rawValue)
+        }
+        for fr in result.newFrames where !learnerState.playProfile.unlockedFrameIds.contains(fr.rawValue) {
+            learnerState.playProfile.unlockedFrameIds.append(fr.rawValue)
+        }
+
+        if let firstAvatar = result.newAvatars.first {
+            let perkNote = firstAvatar.perk.map { "⚡ \($0.title): \($0.shortBadge)" } ?? firstAvatar.unlockSummary
+            pendingCollectorUnlock = CollectorUnlockEvent(
+                avatarId: firstAvatar,
+                title: "\(firstAvatar.displayName) Unlocked!",
+                subtitle: perkNote
+            )
+        } else if let firstFrame = result.newFrames.first {
+            pendingCollectorUnlock = CollectorUnlockEvent(
+                frameId: firstFrame,
+                title: "\(firstFrame.displayName) Unlocked!",
+                subtitle: "Equip your new prestige ring in Profile."
+            )
+        }
+        persistLearnerState()
+    }
+
     public func updatePlayProfile(
         name: String,
         avatarId: PlayAvatarID,
+        avatarFrameId: PlayAvatarFrameID? = nil,
         dailyXPGoal: Int,
         soundEffectsEnabled: Bool,
         roomCode: String? = nil,
@@ -1320,7 +1507,12 @@ public final class CurriculumStore {
     ) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         learnerState.learnerName = trimmed.isEmpty ? nil : trimmed
-        learnerState.playProfile.avatarId = avatarId
+        if isAvatarUnlocked(avatarId) {
+            learnerState.playProfile.avatarId = avatarId
+        }
+        if let avatarFrameId, isFrameUnlocked(avatarFrameId) {
+            learnerState.playProfile.avatarFrameId = avatarFrameId
+        }
         learnerState.playProfile.dailyXPGoal = max(20, min(200, dailyXPGoal))
         learnerState.playProfile.soundEffectsEnabled = soundEffectsEnabled
         if let roomCode {
@@ -1338,24 +1530,35 @@ public final class CurriculumStore {
     }
 
     @discardableResult
-    public func awardPlayXP(_ baseXP: Int, comboMultiplier: Int = 1, today: Date = Date()) -> Int {
+    public func awardPlayXP(
+        _ baseXP: Int,
+        comboMultiplier: Int = 1,
+        languageId: String? = nil,
+        today: Date = Date()
+    ) -> Int {
         guard baseXP > 0 else { return 0 }
         let clampedCombo = max(1, min(4, comboMultiplier))
         let gained = baseXP * clampedCombo
         let todayISO = Self.todayKey(from: today)
+        let normLang = LearningLanguage.normalize(languageId ?? courseLanguageId)
 
         if learnerState.playProfile.lastPlayDateISO != todayISO {
             learnerState.playProfile.dailyXPEarned = 0
             learnerState.playProfile.dailyQuests = DailyQuestProgress.defaultQuests()
             learnerState.playProfile.lastPlayDateISO = todayISO
+            learnerState.playProfile.firstLanguageStudiedToday = normLang
+        } else if learnerState.playProfile.firstLanguageStudiedToday == nil {
+            learnerState.playProfile.firstLanguageStudiedToday = normLang
         }
 
         learnerState.playProfile.dailyXPEarned += gained
         learnerState.playProfile.weeklyXP += gained
         learnerState.playProfile.totalXP += gained
+        learnerState.playProfile.xpByLanguage[normLang, default: 0] += gained
         learnerState.playProfile.leagueTier = LeagueTier.tier(forTotalXP: learnerState.playProfile.totalXP)
-        touchStudyDay()
+        touchStudyDay(date: today)
         learnerState.playProfile.currentStreak = max(1, studyStreak(referenceDate: today))
+        evaluateCollectorUnlocks(referenceDate: today)
         persistLearnerState()
         scheduleCloudSync()
         return gained
@@ -1367,12 +1570,13 @@ public final class CurriculumStore {
         kind: PlayLessonKind,
         baseXP: Int = 20,
         comboMultiplier: Int = 1,
+        languageId: String? = nil,
         today: Date = Date()
     ) -> Int {
         if !learnerState.playProfile.completedLessonIds.contains(lessonId) {
             learnerState.playProfile.completedLessonIds.append(lessonId)
         }
-        let gained = awardPlayXP(baseXP, comboMultiplier: comboMultiplier, today: today)
+        let gained = awardPlayXP(baseXP, comboMultiplier: comboMultiplier, languageId: languageId, today: today)
         let topicId = lessonId.components(separatedBy: "-l").first ?? lessonId
         pendingLessonAttempts.append(
             CloudLessonAttemptPayload(
@@ -1392,6 +1596,7 @@ public final class CurriculumStore {
         case .bonusChest:
             break
         }
+        evaluateCollectorUnlocks(referenceDate: today)
         scheduleCloudSync()
         return gained
     }
@@ -1401,16 +1606,17 @@ public final class CurriculumStore {
         guard !learnerState.playProfile.claimedChestTopicIds.contains(topicId) else {
             return 0
         }
+        let rewardXP = PlayXPCalculator.topicChestXP(equippedAvatar: learnerState.playProfile.avatarId)
         learnerState.playProfile.claimedChestTopicIds.append(topicId)
         pendingLessonAttempts.append(
             CloudLessonAttemptPayload(
                 topicId: topicId,
                 lessonId: "\(topicId)-chest",
                 kind: PlayLessonKind.bonusChest.rawValue,
-                xpEarned: 50
+                xpEarned: rewardXP
             )
         )
-        return awardPlayXP(50, comboMultiplier: 1, today: today)
+        return awardPlayXP(rewardXP, comboMultiplier: 1, today: today)
     }
 
     public func completedPlayTopicCount(in level: CEFRLevel, languageId: String? = nil) -> Int {
@@ -1453,15 +1659,16 @@ public final class CurriculumStore {
         let finaleSlug = lang == "german"
             ? "cefr-\(level.rawValue.lowercased())-finale"
             : "\(lang)-cefr-\(level.rawValue.lowercased())-finale"
+        let finaleXP = PlayXPCalculator.levelFinaleXP(for: level, equippedAvatar: learnerState.playProfile.avatarId)
         pendingLessonAttempts.append(
             CloudLessonAttemptPayload(
                 topicId: finaleSlug,
                 lessonId: "\(finaleSlug)-crest",
                 kind: "levelFinale",
-                xpEarned: 500
+                xpEarned: finaleXP
             )
         )
-        return awardPlayXP(500, comboMultiplier: 1, today: today)
+        return awardPlayXP(finaleXP, comboMultiplier: 1, languageId: lang, today: today)
     }
 
     public func advanceDailyQuest(questId: String, by delta: Int = 1) {
@@ -1511,6 +1718,8 @@ public final class CurriculumStore {
         let before = learnerState.playProfile.mistakesBank.count
         learnerState.playProfile.mistakesBank.removeAll { $0.id == id }
         if learnerState.playProfile.mistakesBank.count != before {
+            learnerState.playProfile.resolvedMistakesCount += (before - learnerState.playProfile.mistakesBank.count)
+            evaluateCollectorUnlocks()
             persistLearnerState()
         }
     }
@@ -1548,6 +1757,9 @@ public final class CurriculumStore {
     /// Resets Play Path XP, streak, hearts, completed lessons, chests, quests, and level/topic unlocks to fresh defaults.
     public func resetPlayProgress() {
         let keptAvatar = learnerState.playProfile.avatarId
+        let keptFrame = learnerState.playProfile.avatarFrameId
+        let keptUnlockedAvatars = learnerState.playProfile.unlockedAvatarIds
+        let keptUnlockedFrames = learnerState.playProfile.unlockedFrameIds
         let keptGoal = learnerState.playProfile.dailyXPGoal
         let keptSound = learnerState.playProfile.soundEffectsEnabled
         let keptLearnerId = learnerState.playProfile.cloudLearnerId
@@ -1556,6 +1768,9 @@ public final class CurriculumStore {
         let keptSync = learnerState.playProfile.cloudSyncEnabled
         learnerState.playProfile = PlayProfileState(
             avatarId: keptAvatar,
+            avatarFrameId: keptFrame,
+            unlockedAvatarIds: keptUnlockedAvatars,
+            unlockedFrameIds: keptUnlockedFrames,
             dailyXPGoal: keptGoal,
             soundEffectsEnabled: keptSound,
             cloudLearnerId: keptLearnerId,
@@ -1613,6 +1828,7 @@ public final class CurriculumStore {
             learnerId: profile.cloudLearnerId,
             displayName: displayLearnerName,
             avatarId: profile.avatarId.rawValue,
+            avatarFrameId: profile.avatarFrameId.rawValue,
             cefrLevel: courseLevel.rawValue,
             roomCode: room,
             weekKey: CloudSyncService.isoWeekKey(),
@@ -1641,6 +1857,7 @@ public final class CurriculumStore {
                     rank: idx + 1,
                     name: entry.displayName,
                     avatarId: PlayAvatarID(rawValue: entry.avatarId) ?? .owl,
+                    avatarFrameId: entry.avatarFrameId.flatMap(PlayAvatarFrameID.init(rawValue:)) ?? .classic,
                     weeklyXP: entry.totalXP,
                     tag: "\(rankSnap.divisionTitle) · Deutsch \(entry.cefrLevel)",
                     isCurrentUser: entry.learnerId == profile.cloudLearnerId
@@ -1663,19 +1880,20 @@ public final class CurriculumStore {
         // Real players only when connected to Cloudflare D1 (ranked by Lifetime Total XP)
         if isUsingCloudLeague && !cloudLeagueStandings.isEmpty {
             let myId = learnerState.playProfile.cloudLearnerId
-            var rows: [(id: String, name: String, avatar: PlayAvatarID, xp: Int, tag: String, isUser: Bool)] =
+            var rows: [(id: String, name: String, avatar: PlayAvatarID, frame: PlayAvatarFrameID, xp: Int, tag: String, isUser: Bool)] =
                 cloudLeagueStandings.map { row in
                     if row.id == myId {
                         return (
                             id: myId,
                             name: displayLearnerName,
                             avatar: learnerState.playProfile.avatarId,
+                            frame: learnerState.playProfile.avatarFrameId,
                             xp: learnerState.playProfile.totalXP,
                             tag: "\(myRank.divisionTitle) · Deutsch \(courseLevel.rawValue)",
                             isUser: true
                         )
                     }
-                    return (row.id, row.name, row.avatarId, row.weeklyXP, row.tag, false)
+                    return (row.id, row.name, row.avatarId, row.avatarFrameId, row.weeklyXP, row.tag, false)
                 }
 
             if !rows.contains(where: \.isUser) {
@@ -1683,6 +1901,7 @@ public final class CurriculumStore {
                     id: myId,
                     name: displayLearnerName,
                     avatar: learnerState.playProfile.avatarId,
+                    frame: learnerState.playProfile.avatarFrameId,
                     xp: learnerState.playProfile.totalXP,
                     tag: "\(myRank.divisionTitle) · Deutsch \(courseLevel.rawValue)",
                     isUser: true
@@ -1701,6 +1920,7 @@ public final class CurriculumStore {
                     rank: idx + 1,
                     name: item.name,
                     avatarId: item.avatar,
+                    avatarFrameId: item.frame,
                     weeklyXP: item.xp,
                     tag: item.tag,
                     isCurrentUser: item.isUser
@@ -1709,15 +1929,16 @@ public final class CurriculumStore {
         }
 
         // Offline fallback cohort when disconnected from D1
-        var rows: [(id: String, name: String, avatar: PlayAvatarID, xp: Int, tag: String, isUser: Bool)] =
+        var rows: [(id: String, name: String, avatar: PlayAvatarID, frame: PlayAvatarFrameID, xp: Int, tag: String, isUser: Bool)] =
             learnerState.playProfile.leagueRivals.map {
                 let r = LeagueTier.rankProgress(forTotalXP: $0.weeklyXP)
-                return ($0.id, $0.name, $0.avatarId, $0.weeklyXP, "\(r.divisionTitle) · \($0.cityTag)", false)
+                return ($0.id, $0.name, $0.avatarId, .classic, $0.weeklyXP, "\(r.divisionTitle) · \($0.cityTag)", false)
             }
         rows.append((
             id: "current-user",
             name: displayLearnerName,
             avatar: learnerState.playProfile.avatarId,
+            frame: learnerState.playProfile.avatarFrameId,
             xp: learnerState.playProfile.totalXP,
             tag: "\(myRank.divisionTitle) · Deutsch \(courseLevel.rawValue)",
             isUser: true
@@ -1733,6 +1954,7 @@ public final class CurriculumStore {
                 rank: idx + 1,
                 name: item.name,
                 avatarId: item.avatar,
+                avatarFrameId: item.frame,
                 weeklyXP: item.xp,
                 tag: item.tag,
                 isCurrentUser: item.isUser
@@ -1795,19 +2017,39 @@ public final class CurriculumStore {
         let cal = Calendar(identifier: .gregorian)
         var cursor = referenceDate
 
+        let hasStreakShield = learnerState.playProfile.avatarId == .flamePhoenix
+        let currentWeekKey = CloudSyncService.isoWeekKey(for: referenceDate)
+        var shieldAvailable = hasStreakShield && learnerState.playProfile.lastStreakShieldWeekISO != currentWeekKey
+
         if !daySet.contains(Self.todayKey(from: cursor)) {
-            guard let yesterday = cal.date(byAdding: .day, value: -1, to: cursor),
-                  daySet.contains(Self.todayKey(from: yesterday)) else {
+            if let yesterday = cal.date(byAdding: .day, value: -1, to: cursor),
+               daySet.contains(Self.todayKey(from: yesterday)) {
+                cursor = yesterday
+            } else if shieldAvailable,
+                      let twoDaysAgo = cal.date(byAdding: .day, value: -2, to: cursor),
+                      daySet.contains(Self.todayKey(from: twoDaysAgo)) {
+                // Flame Phoenix Streak Shield bridges a single missed day once per week
+                shieldAvailable = false
+                cursor = twoDaysAgo
+            } else {
                 return 0
             }
-            cursor = yesterday
         }
 
         var streak = 0
-        while daySet.contains(Self.todayKey(from: cursor)) {
-            streak += 1
-            guard let prev = cal.date(byAdding: .day, value: -1, to: cursor) else { break }
-            cursor = prev
+        while true {
+            if daySet.contains(Self.todayKey(from: cursor)) {
+                streak += 1
+                guard let prev = cal.date(byAdding: .day, value: -1, to: cursor) else { break }
+                cursor = prev
+            } else if shieldAvailable,
+                      let prev = cal.date(byAdding: .day, value: -1, to: cursor),
+                      daySet.contains(Self.todayKey(from: prev)) {
+                shieldAvailable = false
+                cursor = prev
+            } else {
+                break
+            }
         }
         return streak
     }
