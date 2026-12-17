@@ -473,10 +473,10 @@ public struct PlayPracticeHubView: View {
                             deck: launch.deck,
                             accentColor: LVPalette.sapphire(for: colorScheme),
                             isPracticeMode: true,
+                            isMistakesBankPractice: launch.title.localizedCaseInsensitiveContains("Mistakes"),
                             onProgressChanged: { _ in },
                             onSessionCompleted: { gained in
-                                let awarded = store.awardPlayXP(gained)
-                                flashToast("+\(awarded) XP · \(launch.title) completed!")
+                                flashToast("+\(gained) XP · \(launch.title) completed!")
                             },
                             onAdvanceSubStep: { _ in },
                             onClose: {

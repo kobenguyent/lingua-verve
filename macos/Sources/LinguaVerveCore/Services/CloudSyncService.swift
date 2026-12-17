@@ -63,6 +63,7 @@ public struct CloudSyncRequestPayload: Codable, Sendable {
     public let learnerId: String
     public let displayName: String
     public let avatarId: String
+    public let avatarFrameId: String
     public let cefrLevel: String
     public let roomCode: String
     public let weekKey: String
@@ -73,12 +74,45 @@ public struct CloudSyncRequestPayload: Codable, Sendable {
     public let completedLessonsCount: Int
     public let lessonAttempts: [CloudLessonAttemptPayload]
     public let examAttempts: [CloudExamAttemptPayload]
+
+    public init(
+        learnerId: String,
+        displayName: String,
+        avatarId: String,
+        avatarFrameId: String = PlayAvatarFrameID.classic.rawValue,
+        cefrLevel: String,
+        roomCode: String,
+        weekKey: String,
+        weeklyXP: Int,
+        totalXP: Int,
+        currentStreak: Int,
+        leagueTier: String,
+        completedLessonsCount: Int,
+        lessonAttempts: [CloudLessonAttemptPayload],
+        examAttempts: [CloudExamAttemptPayload]
+    ) {
+        self.learnerId = learnerId
+        self.displayName = displayName
+        self.avatarId = avatarId
+        self.avatarFrameId = avatarFrameId
+        self.cefrLevel = cefrLevel
+        self.roomCode = roomCode
+        self.weekKey = weekKey
+        self.weeklyXP = weeklyXP
+        self.totalXP = totalXP
+        self.currentStreak = currentStreak
+        self.leagueTier = leagueTier
+        self.completedLessonsCount = completedLessonsCount
+        self.lessonAttempts = lessonAttempts
+        self.examAttempts = examAttempts
+    }
 }
 
 public struct CloudLeagueEntryDTO: Codable, Sendable, Equatable {
     public let learnerId: String
     public let displayName: String
     public let avatarId: String
+    public let avatarFrameId: String?
     public let cefrLevel: String
     public let roomCode: String
     public let weekKey: String

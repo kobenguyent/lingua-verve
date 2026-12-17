@@ -18,7 +18,8 @@ let package = Package(
             path: "Sources/LinguaVerveCore",
             resources: [
                 .copy("Resources/curriculum.json"),
-                .copy("Resources/play-variations.json")
+                .copy("Resources/play-variations.json"),
+                .copy("Resources/Avatars")
             ]
         ),
         .target(
