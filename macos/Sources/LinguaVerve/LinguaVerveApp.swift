@@ -1,9 +1,36 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 import LinguaVerveCore
 import LinguaVerveUI
 
+#if os(macOS)
+final class LinguaVerveAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Ensure attached SwiftUI modal sheets (e.g. UpdateSheetView) never block Cmd+Q or updater quit.
+        for window in sender.windows {
+            if let sheet = window.attachedSheet {
+                window.endSheet(sheet)
+                sheet.orderOut(nil)
+            }
+            if window.isSheet {
+                window.orderOut(nil)
+            }
+        }
+        if sender.modalWindow != nil {
+            sender.abortModal()
+        }
+        return .terminateNow
+    }
+}
+#endif
+
 @main
 struct LinguaVerveApp: App {
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(LinguaVerveAppDelegate.self) private var appDelegate
+    #endif
     @State private var store = CurriculumStore()
     @State private var showDiagnosticSheet = false
     @State private var showFalseFriendsSheet = false

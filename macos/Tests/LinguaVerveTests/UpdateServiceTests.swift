@@ -367,6 +367,7 @@ final class UpdateServiceTests: XCTestCase {
         XCTAssertEqual(mockService.installCalls.count, 1)
         XCTAssertEqual(mockService.installCalls.first?.parentPID, ProcessInfo.processInfo.processIdentifier)
         XCTAssertEqual(store.updateDownloadState, .installing)
+        XCTAssertFalse(store.isUpdateSheetPresented, "Update modal sheet must be dismissed before calling NSApp.terminate")
         XCTAssertTrue(didCloseCurrentApp, "Current app must terminate immediately after scheduling detached updater")
         #endif
 

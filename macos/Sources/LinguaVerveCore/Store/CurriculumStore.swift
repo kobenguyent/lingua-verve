@@ -186,7 +186,7 @@ public final class CurriculumStore {
         self.terminationDelayMs = terminationDelayMs
         self.terminateAppHandler = terminateAppHandler ?? {
             #if os(macOS)
-            NSApplication.shared.terminate(nil)
+            Self.terminateMacOSAppCleanly(forceExitAfterSeconds: 1.0)
             #endif
         }
         if defaults.object(forKey: autoUpdateKey) == nil {
@@ -2229,17 +2229,47 @@ public final class CurriculumStore {
         }
     }
 
+    #if os(macOS)
+    /// Dismisses any attached window-modal sheets (which otherwise silently block `NSApp.terminate`),
+    /// requests clean termination, and arms a short `exit(0)` failsafe so a detached updater never stalls.
+    @MainActor
+    public static func terminateMacOSAppCleanly(forceExitAfterSeconds: TimeInterval? = 1.0) {
+        let app = NSApplication.shared
+        for window in app.windows {
+            if let sheet = window.attachedSheet {
+                window.endSheet(sheet)
+                sheet.orderOut(nil)
+            }
+            if window.isSheet {
+                window.orderOut(nil)
+            }
+        }
+        if app.modalWindow != nil {
+            app.abortModal()
+        }
+        app.terminate(nil)
+        if let delay = forceExitAfterSeconds {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.2, delay)) {
+                exit(0)
+            }
+        }
+    }
+    #endif
+
     @MainActor
     public func installReadyUpdate() {
         guard case .ready(let fileURL) = updateDownloadState else { return }
         #if os(macOS)
         do {
             updateDownloadState = .installing
+            flushAllBeforeTermination()
             try updateService.installAndRelaunch(
                 downloadedFile: fileURL,
                 currentBundlePath: Bundle.main.bundlePath,
                 parentPID: ProcessInfo.processInfo.processIdentifier
             )
+            // Dismiss the modal update sheet before terminating so AppKit never blocks `NSApp.terminate(nil)`.
+            isUpdateSheetPresented = false
             if terminationDelayMs == 0 {
                 terminateAppHandler()
             } else {

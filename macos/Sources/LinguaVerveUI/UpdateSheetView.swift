@@ -366,6 +366,7 @@ public struct UpdateSheetView: View {
                     #if os(macOS)
                     if case .ready = store.updateDownloadState {
                         Button {
+                            dismiss()
                             store.installReadyUpdate()
                         } label: {
                             Label("Close App & Install Now", systemImage: "arrow.triangle.2.circlepath")

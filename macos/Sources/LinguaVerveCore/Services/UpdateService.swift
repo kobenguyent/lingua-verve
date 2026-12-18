@@ -704,9 +704,9 @@ public struct UpdateService: UpdateServiceProtocol, Sendable {
           WAIT_STEPS=0
           while kill -0 "$APP_PID" 2>/dev/null; do
             WAIT_STEPS=$((WAIT_STEPS + 1))
-            if [ "$WAIT_STEPS" -eq 60 ]; then
+            if [ "$WAIT_STEPS" -eq 24 ]; then
               kill -TERM "$APP_PID" 2>/dev/null || true
-            elif [ "$WAIT_STEPS" -ge 80 ]; then
+            elif [ "$WAIT_STEPS" -ge 40 ]; then
               kill -KILL "$APP_PID" 2>/dev/null || true
               break
             fi
