@@ -174,16 +174,23 @@ public struct PlayStoryAndQuestView: View {
             store.recordLearningInteraction()
             return handleKeyboardShortcut(press)
         }
+        .onDisappear {
+            persistCurrentCheckpointIfNeeded()
+        }
         .trackLearningSession(store: store, activity: .playPath, languageId: topic.languageId, cefrLevel: topic.level)
         .playAdaptiveLessonSheetFrame()
+        .interactiveDismissDisabled(true)
     }
 
     // MARK: - Keyboard Shortcuts
 
     private func handleKeyboardShortcut(_ press: KeyPress) -> KeyPress.Result {
         if press.key == .escape {
-            dismiss()
-            return .handled
+            if isCompleted {
+                dismiss()
+                return .handled
+            }
+            return .ignored
         }
         guard isStory else {
             if press.key == .return && questRewarded && !isComposerFocused {
@@ -706,6 +713,71 @@ public struct PlayStoryAndQuestView: View {
         }
     }
 
+    private func loadOrResetStory() {
+        if let cp = store.playStoryCheckpoint(lessonId: lesson.id, subStep: activeSubStep),
+           cp.storyTitle == activeStory.title,
+           cp.storyCursor < activeStory.steps.count {
+            storyCursor = cp.storyCursor
+            storyBubbles = cp.bubbles.map {
+                RenderedBubble(speaker: $0.speaker, isLearner: $0.isLearner, line: $0.line, gloss: $0.gloss)
+            }
+            storyWrongHint = nil
+            storyWrongOptionId = nil
+            storyDone = false
+            earnedXP = 0
+            return
+        }
+        resetStory()
+    }
+
+    private func persistStoryCheckpoint() {
+        guard isStory, !storyDone else { return }
+        let cp = PlayStoryCheckpoint(
+            lessonId: lesson.id,
+            subStep: activeSubStep,
+            storyTitle: activeStory.title,
+            storyCursor: storyCursor,
+            bubbles: storyBubbles.map {
+                PlayStoryBubbleSnapshot(speaker: $0.speaker, isLearner: $0.isLearner, line: $0.line, gloss: $0.gloss)
+            }
+        )
+        if cp.hasMeaningfulProgress {
+            store.savePlayStoryCheckpoint(cp)
+        }
+    }
+
+    private func persistQuestCheckpoint() {
+        guard !isStory, !questRewarded else { return }
+        let cp = PlayQuestCheckpoint(
+            lessonId: lesson.id,
+            subStep: activeSubStep,
+            questTitle: activeBossQuest.title,
+            messages: questMessages.map {
+                PlayQuestMessageSnapshot(
+                    isUser: $0.isUser,
+                    text: $0.text,
+                    gloss: $0.gloss,
+                    microFeedback: $0.microFeedback,
+                    correctedInput: $0.correctedInput
+                )
+            },
+            questTurn: questTurn,
+            metObjectiveIds: Array(metObjectiveIds),
+            usedTacticChips: Array(usedTacticChips)
+        )
+        if cp.hasMeaningfulProgress {
+            store.savePlayQuestCheckpoint(cp)
+        }
+    }
+
+    private func persistCurrentCheckpointIfNeeded() {
+        if isStory {
+            persistStoryCheckpoint()
+        } else {
+            persistQuestCheckpoint()
+        }
+    }
+
     private func resetStory() {
         storyCursor = 0
         storyBubbles = []
@@ -734,6 +806,8 @@ public struct PlayStoryAndQuestView: View {
             let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .storyEpisode, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
             earnedXP = gained
             onEarnedXP(gained)
+        } else {
+            persistStoryCheckpoint()
         }
     }
 
@@ -1199,6 +1273,31 @@ public struct PlayStoryAndQuestView: View {
 
     // MARK: - Boss Quest Actions
 
+    private func loadOrResetQuest() {
+        if let cp = store.playQuestCheckpoint(lessonId: lesson.id, subStep: activeSubStep),
+           cp.questTitle == activeBossQuest.title,
+           !cp.messages.isEmpty {
+            questTurn = cp.questTurn
+            metObjectiveIds = Set(cp.metObjectiveIds)
+            usedTacticChips = Set(cp.usedTacticChips)
+            questInput = ""
+            questRewarded = false
+            isAwaitingBossAI = false
+            earnedXP = 0
+            questMessages = cp.messages.map {
+                QuestMessage(
+                    isUser: $0.isUser,
+                    text: $0.text,
+                    gloss: $0.gloss,
+                    microFeedback: $0.microFeedback,
+                    correctedInput: $0.correctedInput
+                )
+            }
+            return
+        }
+        resetQuest()
+    }
+
     private func resetQuest() {
         questTurn = 0
         metObjectiveIds = []
@@ -1281,6 +1380,8 @@ public struct PlayStoryAndQuestView: View {
                             let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .bossQuest, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
                             earnedXP = gained
                             onEarnedXP(gained)
+                        } else {
+                            persistQuestCheckpoint()
                         }
                     }
                 }
@@ -1313,6 +1414,8 @@ public struct PlayStoryAndQuestView: View {
                 let gained = store.completePlaySubLesson(lessonId: lesson.id, kind: .bossQuest, subStep: activeSubStep, baseXP: base, comboMultiplier: 1)
                 earnedXP = gained
                 onEarnedXP(gained)
+            } else {
+                persistQuestCheckpoint()
             }
         }
     }
@@ -1338,6 +1441,7 @@ public struct PlayStoryAndQuestView: View {
                         let isSelected = activeSubStep == item.num
                         let isDone = completedSteps >= item.num
                         Button {
+                            persistCurrentCheckpointIfNeeded()
                             activeSubStep = item.num
                             syncRoundSelectionForSubStep(item.num, autoGenerateIfNeeded: item.num >= 2)
                         } label: {
@@ -1396,6 +1500,11 @@ public struct PlayStoryAndQuestView: View {
                     Button {
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                             refreshSpinAngle += 360
+                        }
+                        if isStory {
+                            store.clearPlayStoryCheckpoint(lessonId: lesson.id, subStep: activeSubStep)
+                        } else {
+                            store.clearPlayQuestCheckpoint(lessonId: lesson.id, subStep: activeSubStep)
                         }
                         if activeSubStep < 2 { activeSubStep = 2 }
                         if aiReady {
@@ -1490,20 +1599,23 @@ public struct PlayStoryAndQuestView: View {
         if step <= 1 {
             aiRounds = []
             selectedAIRoundIndex = nil
-            if isStory { resetStory() } else { resetQuest() }
+            if isStory { loadOrResetStory() } else { loadOrResetQuest() }
             return
         }
         let targetStep = min(3, max(2, step))
         aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: targetStep)
+        let hasCheckpoint = isStory
+            ? (store.playStoryCheckpoint(lessonId: lesson.id, subStep: targetStep) != nil)
+            : (store.playQuestCheckpoint(lessonId: lesson.id, subStep: targetStep) != nil)
         if !aiRounds.isEmpty {
             selectedAIRoundIndex = aiRounds.count - 1
-            if isStory { resetStory() } else { resetQuest() }
-        } else if autoGenerateIfNeeded && store.isPlayAIReady(for: topic.languageId) {
+            if isStory { loadOrResetStory() } else { loadOrResetQuest() }
+        } else if !hasCheckpoint && autoGenerateIfNeeded && store.isPlayAIReady(for: topic.languageId) {
             selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: targetStep)
             generateAIRemix()
         } else {
             selectedAIRoundIndex = nil
-            if isStory { resetStory() } else { resetQuest() }
+            if isStory { loadOrResetStory() } else { loadOrResetQuest() }
         }
     }
 

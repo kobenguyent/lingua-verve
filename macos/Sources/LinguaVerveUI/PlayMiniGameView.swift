@@ -61,6 +61,7 @@ public struct PlayMiniGameView: View {
     @State private var sessionProgress: Double = 0.08
     @State private var sessionReloadNonce: Int = 0
     @State private var refreshSpinAngle: Double = 0
+    @State private var lockedSessionDeck: PlayLessonSessionDeck? = nil
 
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private let waveformHeights: [CGFloat] = [
@@ -104,13 +105,35 @@ public struct PlayMiniGameView: View {
     }
 
     private var activeSessionDeck: PlayLessonSessionDeck {
-        PlayLessonSessionBuilder.buildDeck(
+        if let lockedSessionDeck {
+            return lockedSessionDeck
+        }
+        return buildFreshSessionDeck(for: activeSubStep, useSavedCheckpoint: true)
+    }
+
+    private func buildFreshSessionDeck(for step: Int, useSavedCheckpoint: Bool) -> PlayLessonSessionDeck {
+        if useSavedCheckpoint,
+           let checkpoint = store.playSessionCheckpoint(lessonId: lesson.id, subStep: step) {
+            return checkpoint.deck
+        }
+        let levelTopics = store.playTopics(for: topic.level, languageId: topic.languageId)
+        let course = store.matchingIntensiveCourse(for: topic.languageId, level: topic.level)
+        let attempts = store.playSessionPlayCount(lessonId: lesson.id, subStep: step)
+        return PlayLessonSessionBuilder.buildDeck(
             topic: topic,
             kind: lesson.kind,
-            subStep: activeSubStep,
+            subStep: step,
             aiRound: activeAIRound,
-            variantOffset: sessionReloadNonce
+            variantOffset: sessionReloadNonce,
+            levelTopics: levelTopics,
+            course: course,
+            recentPromptKeys: store.playProfile.recentPlayPromptKeys,
+            sessionAttemptCount: attempts
         )
+    }
+
+    private func refreshLockedDeck(for step: Int, useSavedCheckpoint: Bool) {
+        lockedSessionDeck = buildFreshSessionDeck(for: step, useSavedCheckpoint: useSavedCheckpoint)
     }
 
     private var lessonProgress: Double {
@@ -211,6 +234,7 @@ public struct PlayMiniGameView: View {
         }
         .trackLearningSession(store: store, activity: .playPath, languageId: topic.languageId, cefrLevel: topic.level)
         .playAdaptiveLessonSheetFrame()
+        .interactiveDismissDisabled(true)
     }
 
     // MARK: - Subtle Celestial Ambient Backdrop
@@ -1600,14 +1624,17 @@ public struct PlayMiniGameView: View {
                         withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                             refreshSpinAngle += 360
                         }
+                        store.clearPlaySessionCheckpoint(lessonId: lesson.id, subStep: activeSubStep)
                         if activeSubStep == 1 {
                             sessionReloadNonce += 1
                             sessionProgress = 0.08
+                            refreshLockedDeck(for: activeSubStep, useSavedCheckpoint: false)
                         } else if aiReady {
                             generateAIRemixRound()
                         } else {
                             sessionReloadNonce += 1
                             sessionProgress = 0.08
+                            refreshLockedDeck(for: activeSubStep, useSavedCheckpoint: false)
                         }
                     } label: {
                         Group {
@@ -1684,23 +1711,37 @@ public struct PlayMiniGameView: View {
 
     private func syncRoundSelectionForSubStep(_ step: Int, autoGenerateIfNeeded: Bool) {
         remixError = nil
-        if step <= 1 {
-            aiRounds = []
-            selectedAIRoundIndex = nil
+        let targetStep = min(3, max(1, step))
+
+        // If the learner already has a saved mid-session checkpoint for this sub-step,
+        // preserve their exact deck instead of regenerating or overwriting it!
+        if let saved = store.playSessionCheckpoint(lessonId: lesson.id, subStep: targetStep) {
+            lockedSessionDeck = saved.deck
             setupGame()
             return
         }
-        let targetStep = min(3, max(2, step))
+
+        if targetStep <= 1 {
+            aiRounds = []
+            selectedAIRoundIndex = nil
+            setupGame()
+            refreshLockedDeck(for: 1, useSavedCheckpoint: false)
+            return
+        }
+
         aiRounds = store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: targetStep)
         if !aiRounds.isEmpty {
             selectedAIRoundIndex = aiRounds.count - 1
             setupGame()
+            refreshLockedDeck(for: targetStep, useSavedCheckpoint: false)
         } else if autoGenerateIfNeeded && store.isPlayAIReady(for: topic.languageId) {
             selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: targetStep)
+            refreshLockedDeck(for: targetStep, useSavedCheckpoint: false)
             generateAIRemixRound()
         } else {
             selectedAIRoundIndex = nil
             setupGame()
+            refreshLockedDeck(for: targetStep, useSavedCheckpoint: false)
         }
     }
 
@@ -1738,6 +1779,10 @@ public struct PlayMiniGameView: View {
                     selectedAIRoundIndex = max(0, aiRounds.count - 1)
                     isGeneratingRemix = false
                     setupGame()
+                    // Only swap the active deck if the user hasn't already progressed into the current session
+                    if store.playSessionCheckpoint(lessonId: lesson.id, subStep: targetStep) == nil {
+                        refreshLockedDeck(for: targetStep, useSavedCheckpoint: false)
+                    }
                 }
             } catch {
                 await MainActor.run {

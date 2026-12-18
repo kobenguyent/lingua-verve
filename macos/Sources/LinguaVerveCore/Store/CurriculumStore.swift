@@ -877,6 +877,12 @@ public final class CurriculumStore {
         today: Date = Date()
     ) -> Int {
         let clamped = min(3, max(1, subStep))
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: clamped)
+        learnerState.playProfile.activeSessionCheckpoints.removeValue(forKey: key)
+        learnerState.playProfile.activeStoryCheckpoints.removeValue(forKey: key)
+        learnerState.playProfile.activeQuestCheckpoints.removeValue(forKey: key)
+        learnerState.playProfile.lessonSessionPlayCounts[key, default: 0] += 1
+
         let existing = subLessonProgress(for: lessonId)
         if clamped > existing {
             learnerState.playProfile.lessonSubStepProgress[lessonId] = clamped
@@ -888,6 +894,154 @@ public final class CurriculumStore {
             comboMultiplier: comboMultiplier,
             today: today
         )
+    }
+
+    // MARK: - Mid-Session Checkpoints & Prompt Anti-Repetition History
+
+    public func playSessionCheckpoint(lessonId: String, subStep: Int) -> PlaySessionCheckpoint? {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: subStep)
+        guard let cp = learnerState.playProfile.activeSessionCheckpoints[key],
+              cp.hasMeaningfulProgress,
+              !cp.activeQueue.isEmpty else {
+            return nil
+        }
+        return cp
+    }
+
+    public func savePlaySessionCheckpoint(_ checkpoint: PlaySessionCheckpoint) {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
+        guard checkpoint.hasMeaningfulProgress, !checkpoint.activeQueue.isEmpty else {
+            clearPlaySessionCheckpoint(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
+            return
+        }
+        learnerState.playProfile.activeSessionCheckpoints[key] = checkpoint
+        pruneCheckpointsIfNeeded()
+        persistLearnerState(writeLocalBackup: false)
+    }
+
+    public func clearPlaySessionCheckpoint(lessonId: String, subStep: Int) {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: subStep)
+        if learnerState.playProfile.activeSessionCheckpoints.removeValue(forKey: key) != nil {
+            persistLearnerState(writeLocalBackup: false)
+        }
+    }
+
+    public func playStoryCheckpoint(lessonId: String, subStep: Int) -> PlayStoryCheckpoint? {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: subStep)
+        guard let cp = learnerState.playProfile.activeStoryCheckpoints[key],
+              cp.hasMeaningfulProgress else {
+            return nil
+        }
+        return cp
+    }
+
+    public func savePlayStoryCheckpoint(_ checkpoint: PlayStoryCheckpoint) {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
+        guard checkpoint.hasMeaningfulProgress else {
+            clearPlayStoryCheckpoint(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
+            return
+        }
+        learnerState.playProfile.activeStoryCheckpoints[key] = checkpoint
+        persistLearnerState(writeLocalBackup: false)
+    }
+
+    public func clearPlayStoryCheckpoint(lessonId: String, subStep: Int) {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: subStep)
+        if learnerState.playProfile.activeStoryCheckpoints.removeValue(forKey: key) != nil {
+            persistLearnerState(writeLocalBackup: false)
+        }
+    }
+
+    public func playQuestCheckpoint(lessonId: String, subStep: Int) -> PlayQuestCheckpoint? {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: subStep)
+        guard let cp = learnerState.playProfile.activeQuestCheckpoints[key],
+              cp.hasMeaningfulProgress else {
+            return nil
+        }
+        return cp
+    }
+
+    public func savePlayQuestCheckpoint(_ checkpoint: PlayQuestCheckpoint) {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
+        guard checkpoint.hasMeaningfulProgress else {
+            clearPlayQuestCheckpoint(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
+            return
+        }
+        learnerState.playProfile.activeQuestCheckpoints[key] = checkpoint
+        persistLearnerState(writeLocalBackup: false)
+    }
+
+    public func clearPlayQuestCheckpoint(lessonId: String, subStep: Int) {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: subStep)
+        if learnerState.playProfile.activeQuestCheckpoints.removeValue(forKey: key) != nil {
+            persistLearnerState(writeLocalBackup: false)
+        }
+    }
+
+    public func hasSavedCheckpoint(lessonId: String, subStep: Int) -> Bool {
+        savedCheckpointBadge(lessonId: lessonId, subStep: subStep) != nil
+    }
+
+    public func savedCheckpointBadge(lessonId: String, subStep: Int) -> String? {
+        if let cp = playSessionCheckpoint(lessonId: lessonId, subStep: subStep) {
+            if cp.isReviewingMistakes {
+                return "Resume Review (\(cp.currentIndex + 1)/\(max(1, cp.activeQueue.count)))"
+            }
+            let cardNum = min(max(1, cp.activeQueue.count), cp.currentIndex + 1)
+            return "Resume Card \(cardNum)/\(max(1, cp.activeQueue.count))"
+        }
+        if let story = playStoryCheckpoint(lessonId: lessonId, subStep: subStep) {
+            return "Resume Story (\(story.bubbles.count) lines)"
+        }
+        if let quest = playQuestCheckpoint(lessonId: lessonId, subStep: subStep) {
+            return "Resume Boss (\(quest.metObjectiveIds.count)/3 goals)"
+        }
+        return nil
+    }
+
+    public func playSessionPlayCount(lessonId: String, subStep: Int) -> Int {
+        let key = PlaySessionCheckpoint.storageKey(lessonId: lessonId, subStep: subStep)
+        return learnerState.playProfile.lessonSessionPlayCounts[key] ?? 0
+    }
+
+    public func recordSeenPlayPrompts(_ signatures: [String]) {
+        let cleaned = signatures
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !cleaned.isEmpty else { return }
+
+        var recent = learnerState.playProfile.recentPlayPromptKeys
+        for sig in cleaned {
+            recent.removeAll { $0 == sig }
+            recent.append(sig)
+        }
+        let maxRecent = 96
+        if recent.count > maxRecent {
+            recent = Array(recent.suffix(maxRecent))
+        }
+        if recent != learnerState.playProfile.recentPlayPromptKeys {
+            learnerState.playProfile.recentPlayPromptKeys = recent
+            persistLearnerState(writeLocalBackup: false)
+        }
+    }
+
+    public func matchingIntensiveCourse(for languageId: String, level: CEFRLevel) -> IntensiveCourse? {
+        let norm = LearningLanguage.normalize(languageId)
+        return bundle.intensiveCourses.first {
+            LearningLanguage.normalize($0.languageId) == norm && $0.level == level
+        }
+    }
+
+    private func pruneCheckpointsIfNeeded(maxCount: Int = 24) {
+        let sessions = learnerState.playProfile.activeSessionCheckpoints
+        if sessions.count > maxCount {
+            let sortedKeys = sessions
+                .sorted { $0.value.savedAt > $1.value.savedAt }
+                .prefix(maxCount)
+                .map(\.key)
+            let keep = Set(sortedKeys)
+            learnerState.playProfile.activeSessionCheckpoints = sessions.filter { keep.contains($0.key) }
+        }
     }
 
     /// Silently prefetches the next AI remix round for `subStep` (2 = Guided Practice, 3 = Mastery Challenge)

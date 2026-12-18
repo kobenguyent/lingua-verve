@@ -396,4 +396,174 @@ final class PlayfulLearningTests: XCTestCase {
             .ignored
         )
     }
+
+    @MainActor
+    func testPlaySessionStoryAndQuestCheckpointsPersistAcrossStoreReloadAndClearOnCompletion() throws {
+        let suiteName = "PlayfulLearningTests.Checkpoints.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = CurriculumStore(defaults: defaults, persistSynchronously: true)
+        let topics = store.playTopics(for: .A1, languageId: "german")
+        let topic = try XCTUnwrap(topics.first)
+        let lesson = try XCTUnwrap(topic.lessons.first { $0.kind == .audioCloze })
+        let storyLesson = try XCTUnwrap(topic.lessons.first { $0.kind == .storyEpisode })
+        let bossLesson = try XCTUnwrap(topic.lessons.first { $0.kind == .bossQuest })
+
+        let deck = PlayLessonSessionBuilder.buildDeck(
+            topic: topic,
+            kind: lesson.kind,
+            subStep: 1,
+            levelTopics: topics,
+            course: store.matchingIntensiveCourse(for: "german", level: .A1)
+        )
+
+        let sessionCP = PlaySessionCheckpoint(
+            lessonId: lesson.id,
+            subStep: 1,
+            deck: deck,
+            activeQueue: deck.cards,
+            currentIndex: 2,
+            mistakeQueue: [deck.cards[0]],
+            isReviewingMistakes: false,
+            firstTryCorrectCount: 1,
+            firstTryAttemptedIds: [deck.cards[0].id, deck.cards[1].id],
+            currentCombo: 1,
+            bestCombo: 1
+        )
+        store.savePlaySessionCheckpoint(sessionCP)
+
+        let storyCP = PlayStoryCheckpoint(
+            lessonId: storyLesson.id,
+            subStep: 1,
+            storyTitle: topic.story.title,
+            storyCursor: 2,
+            bubbles: [
+                PlayStoryBubbleSnapshot(speaker: "Host", isLearner: false, line: "Hallo!", gloss: "Hello!"),
+                PlayStoryBubbleSnapshot(speaker: "You", isLearner: true, line: "Guten Tag!", gloss: "Good day!")
+            ]
+        )
+        store.savePlayStoryCheckpoint(storyCP)
+
+        let questCP = PlayQuestCheckpoint(
+            lessonId: bossLesson.id,
+            subStep: 1,
+            questTitle: topic.bossQuest.title,
+            messages: [
+                PlayQuestMessageSnapshot(isUser: false, text: topic.bossQuest.openingLine),
+                PlayQuestMessageSnapshot(isUser: true, text: "Guten Tag, ich heiße Alex.")
+            ],
+            questTurn: 1,
+            metObjectiveIds: ["obj1", "obj2"],
+            usedTacticChips: []
+        )
+        store.savePlayQuestCheckpoint(questCP)
+
+        // Simulate closing & reopening the app with a fresh CurriculumStore backed by the same UserDefaults
+        let reloaded = CurriculumStore(defaults: defaults, persistSynchronously: true)
+        let restoredSession = try XCTUnwrap(reloaded.playSessionCheckpoint(lessonId: lesson.id, subStep: 1))
+        XCTAssertEqual(restoredSession.currentIndex, 2)
+        XCTAssertEqual(restoredSession.mistakeQueue.count, 1)
+        XCTAssertEqual(restoredSession.deck.id, deck.id)
+        XCTAssertEqual(reloaded.savedCheckpointBadge(lessonId: lesson.id, subStep: 1), "Resume Card 3/5")
+
+        let restoredStory = try XCTUnwrap(reloaded.playStoryCheckpoint(lessonId: storyLesson.id, subStep: 1))
+        XCTAssertEqual(restoredStory.storyCursor, 2)
+        XCTAssertEqual(restoredStory.bubbles.count, 2)
+        XCTAssertEqual(reloaded.savedCheckpointBadge(lessonId: storyLesson.id, subStep: 1), "Resume Story (2 lines)")
+
+        let restoredQuest = try XCTUnwrap(reloaded.playQuestCheckpoint(lessonId: bossLesson.id, subStep: 1))
+        XCTAssertEqual(restoredQuest.metObjectiveIds.count, 2)
+        XCTAssertEqual(reloaded.savedCheckpointBadge(lessonId: bossLesson.id, subStep: 1), "Resume Boss (2/3 goals)")
+
+        // Completing the sub-lesson clears its checkpoint and increments session play count
+        _ = reloaded.completePlaySubLesson(lessonId: lesson.id, kind: lesson.kind, subStep: 1)
+        XCTAssertNil(reloaded.playSessionCheckpoint(lessonId: lesson.id, subStep: 1))
+        XCTAssertEqual(reloaded.playSessionPlayCount(lessonId: lesson.id, subStep: 1), 1)
+    }
+
+    @MainActor
+    func testDeckBuilderGuaranteesUniqueCardsWithinDeckAndFreshVarietyAcrossLessons() throws {
+        let suiteName = "PlayfulLearningTests.Variety.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = CurriculumStore(defaults: defaults, persistSynchronously: true)
+        let topics = store.playTopics(for: .A1, languageId: "german")
+        let topic = try XCTUnwrap(topics.first)
+        let course = store.matchingIntensiveCourse(for: "german", level: .A1)
+
+        // 1. Verify every kind x step produces 5 cards with zero duplicate sentences or overlapping vocab match sets
+        for kind in [PlayLessonKind.audioCloze, .sentenceBuilder, .vocabBlitz] {
+            for step in 1...3 {
+                let deck = PlayLessonSessionBuilder.buildDeck(
+                    topic: topic,
+                    kind: kind,
+                    subStep: step,
+                    levelTopics: topics,
+                    course: course,
+                    recentPromptKeys: store.playProfile.recentPlayPromptKeys,
+                    sessionAttemptCount: 0
+                )
+                XCTAssertEqual(deck.cards.count, 5, "Expected 5 cards for \(kind.rawValue) step \(step)")
+
+                let sentenceSigs = deck.cards.compactMap(\.normalizedSentenceSignature)
+                XCTAssertEqual(
+                    Set(sentenceSigs).count,
+                    sentenceSigs.count,
+                    "Duplicate sentence inside single deck for \(kind.rawValue) step \(step): \(sentenceSigs)"
+                )
+
+                if kind == .vocabBlitz {
+                    let matchCards = deck.cards.compactMap { card -> [String]? in
+                        if case .vocabMatch(_, let pairs, _) = card {
+                            return pairs.map { $0.german.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
+                        }
+                        return nil
+                    }
+                    XCTAssertGreaterThanOrEqual(matchCards.count, 2)
+                    let overlap = Set(matchCards[0]).intersection(Set(matchCards[1]))
+                    XCTAssertTrue(overlap.isEmpty, "Vocab Blitz step \(step) reused identical vocab between Card 1 and Card 3: \(overlap)")
+                }
+            }
+        }
+
+        // 2. Verify cross-session anti-repetition: completing Lesson .1 and opening Lesson .2 yields fresh prompts
+        let deck1 = PlayLessonSessionBuilder.buildDeck(
+            topic: topic,
+            kind: .audioCloze,
+            subStep: 1,
+            levelTopics: topics,
+            course: course,
+            recentPromptKeys: [],
+            sessionAttemptCount: 0
+        )
+        store.recordSeenPlayPrompts(deck1.cards.map(\.promptSignature))
+
+        let deck2 = PlayLessonSessionBuilder.buildDeck(
+            topic: topic,
+            kind: .sentenceBuilder,
+            subStep: 1,
+            levelTopics: topics,
+            course: course,
+            recentPromptKeys: store.playProfile.recentPlayPromptKeys,
+            sessionAttemptCount: 0
+        )
+        let sigs1 = Set(deck1.cards.map(\.promptSignature))
+        let sigs2 = Set(deck2.cards.map(\.promptSignature))
+        XCTAssertTrue(sigs1.intersection(sigs2).isEmpty, "Lesson .2 repeated exact prompt signatures from Lesson .1")
+
+        // 3. Replaying the same Audio Cloze lesson after recording seen prompts surfaces fresh unseen prompts
+        let deck1Replay = PlayLessonSessionBuilder.buildDeck(
+            topic: topic,
+            kind: .audioCloze,
+            subStep: 1,
+            levelTopics: topics,
+            course: course,
+            recentPromptKeys: store.playProfile.recentPlayPromptKeys,
+            sessionAttemptCount: 1
+        )
+        let replaySigs = Set(deck1Replay.cards.map(\.promptSignature))
+        XCTAssertTrue(sigs1.intersection(replaySigs).isEmpty, "Replay of Lesson .1 repeated exact prompts from first run")
+    }
 }

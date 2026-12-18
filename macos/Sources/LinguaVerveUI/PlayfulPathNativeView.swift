@@ -147,6 +147,7 @@ public struct PlayfulPathNativeView: View {
         .sheet(item: $activeActivity) { selection in
             activityDestination(for: selection)
                 .applyAppFontScale(store)
+                .interactiveDismissDisabled(true)
         }
         .sheet(item: $jumpTestTarget) { target in
             PlayJumpTestSheetView(store: store, target: target) { gainedXP in
@@ -165,6 +166,7 @@ public struct PlayfulPathNativeView: View {
                 }
             }
             .applyAppFontScale(store)
+            .interactiveDismissDisabled(true)
         }
         .onAppear {
             if expandedTopicId == nil {
@@ -1702,7 +1704,10 @@ public struct PlayfulPathNativeView: View {
             ? BrandTheme.deepGold
             : (nextStep == 2 ? PlayPalette.readableEmerald(for: colorScheme) : BrandTheme.editorialBlue)
         let currentNumber = isGoldMastered ? 3 : nextStep
+        let launchStep = isGoldMastered ? 1 : nextStep
         let completedCount = store.subLessonProgress(for: lesson.id)
+        let savedResumeBadge = store.savedCheckpointBadge(lessonId: lesson.id, subStep: launchStep)
+        let emerald = PlayPalette.readableEmerald(for: colorScheme)
 
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
@@ -1723,9 +1728,19 @@ public struct PlayfulPathNativeView: View {
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Lesson \(currentNumber) of 3")
-                    .scaledFont(size: 13, weight: .medium, design: .rounded)
-                    .foregroundStyle(.secondary)
+                if let savedResumeBadge {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 10.5, weight: .bold))
+                        Text(savedResumeBadge)
+                            .scaledFont(size: 11.5, weight: .bold, design: .rounded)
+                    }
+                    .foregroundStyle(emerald)
+                } else {
+                    Text("Lesson \(currentNumber) of 3")
+                        .scaledFont(size: 13, weight: .medium, design: .rounded)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             // Subtle 3-step concentric progress rail
@@ -1743,11 +1758,11 @@ public struct PlayfulPathNativeView: View {
                 activeActivity = PlayActivitySelection(
                     topic: topic,
                     lesson: lesson,
-                    initialSubStep: isGoldMastered ? 1 : nextStep
+                    initialSubStep: launchStep
                 )
             } label: {
                 HStack(spacing: 6) {
-                    Text(isGoldMastered ? "Practice Again" : "Start Lesson")
+                    Text(savedResumeBadge != nil ? "Resume Lesson" : (isGoldMastered ? "Practice Again" : "Start Lesson"))
                     Spacer(minLength: 4)
                     Text("+\(xp) XP")
                         .scaledFont(size: 12, weight: .bold, design: .monospaced)

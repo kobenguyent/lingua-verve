@@ -94,6 +94,7 @@ public struct PlayJumpTestSheetView: View {
             }()
         )
         .playAdaptiveLessonSheetFrame()
+        .interactiveDismissDisabled(true)
         .onAppear {
             if questions.isEmpty {
                 questions = PlayJumpTestGenerator.questions(

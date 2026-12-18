@@ -69,11 +69,13 @@ public struct PlayLessonSessionView: View {
     private let audio = NativeAudioEngine.shared
 
     // Session flow state
+    @State private var activeDeck: PlayLessonSessionDeck? = nil
     @State private var activeQueue: [PlayActivityCard] = []
     @State private var currentIndex: Int = 0
     @State private var mistakeQueue: [PlayActivityCard] = []
     @State private var isReviewingMistakes: Bool = false
     @State private var sessionFinished: Bool = false
+    @State private var resumedFromCheckpoint: Bool = false
 
     // Stats & Combo
     @State private var firstTryCorrectCount: Int = 0
@@ -135,6 +137,20 @@ public struct PlayLessonSessionView: View {
         self.onClose = onClose
     }
 
+    private var resolvedDeck: PlayLessonSessionDeck {
+        activeDeck ?? deck
+    }
+
+    private var hasMidSessionProgress: Bool {
+        !sessionFinished && (
+            currentIndex > 0 ||
+            isReviewingMistakes ||
+            !firstTryAttemptedIds.isEmpty ||
+            !mistakeQueue.isEmpty ||
+            cardSolvedCorrectly != nil
+        )
+    }
+
     private var currentCard: PlayActivityCard? {
         guard activeQueue.indices.contains(currentIndex) else { return nil }
         return activeQueue[currentIndex]
@@ -180,10 +196,21 @@ public struct PlayLessonSessionView: View {
             return handleKeyboardShortcut(press)
         }
         .onAppear {
-            resetSession()
+            loadOrResumeSession()
         }
         .onChange(of: deck.id) { _, _ in
-            resetSession()
+            let currentStep = activeDeck?.subStep ?? deck.subStep
+            if deck.subStep != currentStep {
+                persistMidSessionCheckpoint(advancingPastSolvedCard: cardSolvedCorrectly != nil)
+                loadOrResumeSession()
+            } else if !hasMidSessionProgress || store.playSessionCheckpoint(lessonId: lesson.id, subStep: deck.subStep) == nil {
+                resetSession(clearSavedCheckpoint: false)
+            }
+        }
+        .onDisappear {
+            if !sessionFinished {
+                persistMidSessionCheckpoint(advancingPastSolvedCard: cardSolvedCorrectly != nil)
+            }
         }
     }
 
@@ -253,7 +280,26 @@ public struct PlayLessonSessionView: View {
                     .transition(.scale.combined(with: .opacity))
                 }
 
-                Text("\(deck.cefrLevel.rawValue) · \(deck.sourceLabel)")
+                if resumedFromCheckpoint {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("Resumed")
+                            .scaledFont(size: 10.5, weight: .bold, design: .rounded)
+                        Button("Restart") {
+                            resetSession(clearSavedCheckpoint: true)
+                        }
+                        .buttonStyle(.plain)
+                        .scaledFont(size: 10.5, weight: .bold, design: .rounded)
+                        .underline()
+                    }
+                    .foregroundStyle(emerald)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(emerald.opacity(isDark ? 0.16 : 0.11)))
+                }
+
+                Text("\(resolvedDeck.cefrLevel.rawValue) · \(resolvedDeck.sourceLabel)")
                     .scaledFont(size: 11, weight: .medium, design: .rounded)
                     .foregroundStyle(.secondary)
             }
@@ -1009,14 +1055,41 @@ public struct PlayLessonSessionView: View {
         )
     }
 
-    // MARK: - State Machine Helpers
+    // MARK: - State Machine & Checkpoint Persistence Helpers
 
-    private func resetSession() {
+    private func loadOrResumeSession() {
+        if let checkpoint = store.playSessionCheckpoint(lessonId: lesson.id, subStep: deck.subStep),
+           !checkpoint.activeQueue.isEmpty {
+            activeDeck = checkpoint.deck
+            activeQueue = checkpoint.activeQueue
+            currentIndex = min(max(0, checkpoint.currentIndex), checkpoint.activeQueue.count - 1)
+            mistakeQueue = checkpoint.mistakeQueue
+            isReviewingMistakes = checkpoint.isReviewingMistakes
+            sessionFinished = false
+            firstTryCorrectCount = checkpoint.firstTryCorrectCount
+            firstTryAttemptedIds = Set(checkpoint.firstTryAttemptedIds)
+            currentCombo = checkpoint.currentCombo
+            bestCombo = checkpoint.bestCombo
+            earnedXP = 0
+            resumedFromCheckpoint = true
+            prepareCurrentCard()
+            updateTopProgress()
+            return
+        }
+        resetSession(clearSavedCheckpoint: false)
+    }
+
+    private func resetSession(clearSavedCheckpoint: Bool = false) {
+        if clearSavedCheckpoint {
+            store.clearPlaySessionCheckpoint(lessonId: lesson.id, subStep: deck.subStep)
+        }
+        activeDeck = deck
         activeQueue = deck.cards
         currentIndex = 0
         mistakeQueue = []
         isReviewingMistakes = false
         sessionFinished = false
+        resumedFromCheckpoint = false
         firstTryCorrectCount = 0
         firstTryAttemptedIds = []
         currentCombo = 0
@@ -1024,6 +1097,42 @@ public struct PlayLessonSessionView: View {
         earnedXP = 0
         prepareCurrentCard()
         updateTopProgress()
+    }
+
+    private func persistMidSessionCheckpoint(advancingPastSolvedCard: Bool) {
+        guard !sessionFinished, !activeQueue.isEmpty else { return }
+
+        var savedQueue = activeQueue
+        var savedIndex = currentIndex
+        var savedMistakes = mistakeQueue
+        var savedReviewing = isReviewingMistakes
+
+        if advancingPastSolvedCard {
+            if savedIndex + 1 < savedQueue.count {
+                savedIndex += 1
+            } else if !savedMistakes.isEmpty {
+                savedQueue = savedMistakes
+                savedMistakes = []
+                savedIndex = 0
+                savedReviewing = true
+            }
+        }
+
+        let checkpoint = PlaySessionCheckpoint(
+            lessonId: lesson.id,
+            subStep: resolvedDeck.subStep,
+            deck: resolvedDeck,
+            activeQueue: savedQueue,
+            currentIndex: savedIndex,
+            mistakeQueue: savedMistakes,
+            isReviewingMistakes: savedReviewing,
+            firstTryCorrectCount: firstTryCorrectCount,
+            firstTryAttemptedIds: Array(firstTryAttemptedIds),
+            currentCombo: currentCombo,
+            bestCombo: bestCombo
+        )
+        guard checkpoint.hasMeaningfulProgress else { return }
+        store.savePlaySessionCheckpoint(checkpoint)
     }
 
     private func prepareCurrentCard() {
@@ -1105,13 +1214,17 @@ public struct PlayLessonSessionView: View {
                 mistakeQueue.append(card)
             }
         }
+        store.recordSeenPlayPrompts([card.promptSignature])
+        persistMidSessionCheckpoint(advancingPastSolvedCard: true)
         updateTopProgress()
     }
 
     private func advanceToNextCard() {
+        resumedFromCheckpoint = false
         if currentIndex + 1 < activeQueue.count {
             currentIndex += 1
             prepareCurrentCard()
+            persistMidSessionCheckpoint(advancingPastSolvedCard: false)
             updateTopProgress()
             return
         }
@@ -1122,11 +1235,13 @@ public struct PlayLessonSessionView: View {
             currentIndex = 0
             isReviewingMistakes = true
             prepareCurrentCard()
+            persistMidSessionCheckpoint(advancingPastSolvedCard: false)
             updateTopProgress()
             return
         }
 
-        // Session finished! Award XP & record sub-lesson completion
+        // Session finished! Record seen prompts, award XP & record sub-lesson completion
+        store.recordSeenPlayPrompts(resolvedDeck.cards.map(\.promptSignature))
         let baseXP: Int = {
             switch lesson.kind {
             case .audioCloze: return 25
@@ -1135,11 +1250,11 @@ public struct PlayLessonSessionView: View {
             default: return 25
             }
         }()
-        let perfectBonus = (firstTryCorrectCount == deck.cards.count) ? 10 : 0
+        let perfectBonus = (firstTryCorrectCount == resolvedDeck.cards.count) ? 10 : 0
         let gained = store.completePlaySubLesson(
             lessonId: lesson.id,
             kind: lesson.kind,
-            subStep: deck.subStep,
+            subStep: resolvedDeck.subStep,
             baseXP: baseXP + perfectBonus
         )
         earnedXP = gained

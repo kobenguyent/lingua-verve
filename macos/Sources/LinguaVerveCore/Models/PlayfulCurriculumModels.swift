@@ -573,6 +573,11 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     public var hearts: Int
     public var completedLessonIds: [String]
     public var lessonSubStepProgress: [String: Int]
+    public var activeSessionCheckpoints: [String: PlaySessionCheckpoint]
+    public var activeStoryCheckpoints: [String: PlayStoryCheckpoint]
+    public var activeQuestCheckpoints: [String: PlayQuestCheckpoint]
+    public var recentPlayPromptKeys: [String]
+    public var lessonSessionPlayCounts: [String: Int]
     public var claimedChestTopicIds: [String]
     public var claimedLevelFinaleRawValues: [String]
     public var unlockedLevelRawValues: [String]
@@ -603,6 +608,11 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         hearts: Int = 5,
         completedLessonIds: [String] = [],
         lessonSubStepProgress: [String: Int] = [:],
+        activeSessionCheckpoints: [String: PlaySessionCheckpoint] = [:],
+        activeStoryCheckpoints: [String: PlayStoryCheckpoint] = [:],
+        activeQuestCheckpoints: [String: PlayQuestCheckpoint] = [:],
+        recentPlayPromptKeys: [String] = [],
+        lessonSessionPlayCounts: [String: Int] = [:],
         claimedChestTopicIds: [String] = [],
         claimedLevelFinaleRawValues: [String] = [],
         unlockedLevelRawValues: [String] = [CEFRLevel.A1.rawValue],
@@ -626,6 +636,11 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.hearts = hearts
         self.completedLessonIds = completedLessonIds
         self.lessonSubStepProgress = lessonSubStepProgress
+        self.activeSessionCheckpoints = activeSessionCheckpoints
+        self.activeStoryCheckpoints = activeStoryCheckpoints
+        self.activeQuestCheckpoints = activeQuestCheckpoints
+        self.recentPlayPromptKeys = recentPlayPromptKeys
+        self.lessonSessionPlayCounts = lessonSessionPlayCounts
         self.claimedChestTopicIds = claimedChestTopicIds
         self.claimedLevelFinaleRawValues = claimedLevelFinaleRawValues
         self.unlockedLevelRawValues = unlockedLevelRawValues
@@ -644,6 +659,8 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         case avatarId, dailyXPGoal, dailyXPEarned, lastPlayDateISO
         case weeklyXP, totalXP, currentStreak, hearts
         case completedLessonIds, lessonSubStepProgress, claimedChestTopicIds, claimedLevelFinaleRawValues
+        case activeSessionCheckpoints, activeStoryCheckpoints, activeQuestCheckpoints
+        case recentPlayPromptKeys, lessonSessionPlayCounts
         case unlockedLevelRawValues, unlockedTopicIds
         case dailyQuests, leagueTier, leagueRivals, soundEffectsEnabled
         case cloudLearnerId, cloudWriteToken, cloudRoomCode, cloudSyncEnabled
@@ -661,6 +678,11 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.hearts = try c.decodeIfPresent(Int.self, forKey: .hearts) ?? 5
         self.completedLessonIds = try c.decodeIfPresent([String].self, forKey: .completedLessonIds) ?? []
         self.lessonSubStepProgress = try c.decodeIfPresent([String: Int].self, forKey: .lessonSubStepProgress) ?? [:]
+        self.activeSessionCheckpoints = try c.decodeIfPresent([String: PlaySessionCheckpoint].self, forKey: .activeSessionCheckpoints) ?? [:]
+        self.activeStoryCheckpoints = try c.decodeIfPresent([String: PlayStoryCheckpoint].self, forKey: .activeStoryCheckpoints) ?? [:]
+        self.activeQuestCheckpoints = try c.decodeIfPresent([String: PlayQuestCheckpoint].self, forKey: .activeQuestCheckpoints) ?? [:]
+        self.recentPlayPromptKeys = try c.decodeIfPresent([String].self, forKey: .recentPlayPromptKeys) ?? []
+        self.lessonSessionPlayCounts = try c.decodeIfPresent([String: Int].self, forKey: .lessonSessionPlayCounts) ?? [:]
         self.claimedChestTopicIds = try c.decodeIfPresent([String].self, forKey: .claimedChestTopicIds) ?? []
         self.claimedLevelFinaleRawValues = try c.decodeIfPresent([String].self, forKey: .claimedLevelFinaleRawValues) ?? []
         self.unlockedLevelRawValues = try c.decodeIfPresent([String].self, forKey: .unlockedLevelRawValues) ?? [CEFRLevel.A1.rawValue]
@@ -1294,7 +1316,7 @@ public struct ActiveTypeItExercise: Codable, Equatable, Sendable, Hashable {
     }
 }
 
-public enum PlayActivityCard: Equatable, Sendable, Identifiable, Hashable {
+public enum PlayActivityCard: Codable, Equatable, Sendable, Identifiable, Hashable {
     case listenPickMeaning(id: String, exercise: ListenPickMeaningExercise)
     case audioCloze(id: String, exercise: AudioClozeExercise)
     case spotTheTrap(id: String, exercise: SpotTheTrapExercise)
@@ -1334,9 +1356,51 @@ public enum PlayActivityCard: Equatable, Sendable, Identifiable, Hashable {
         case .activeTypeIt: return "keyboard.fill"
         }
     }
+
+    /// Stable normalized content key used to avoid repeating the same exercise across sessions.
+    public var promptSignature: String {
+        func norm(_ raw: String) -> String {
+            raw.lowercased()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        }
+        switch self {
+        case .listenPickMeaning(_, let ex):
+            return "listen::\(norm(ex.spokenTarget))"
+        case .audioCloze(_, let ex):
+            return "cloze::\(norm(ex.spokenGerman))"
+        case .spotTheTrap(_, let ex):
+            return "trap::\(norm(ex.naturalSentence))"
+        case .sentenceBuilder(_, let ex, _):
+            return "builder::\(norm(ex.spokenGerman))"
+        case .vocabMatch(_, let pairs, _):
+            let joined = pairs.map { norm($0.german) }.sorted().joined(separator: "|")
+            return "vocab::\(joined)"
+        case .activeTypeIt(_, let ex):
+            return "type::\(norm(ex.expectedTarget))"
+        }
+    }
+
+    /// Underlying target-language sentence normalized for within-deck deduplication.
+    public var normalizedSentenceSignature: String? {
+        func norm(_ raw: String) -> String {
+            raw.lowercased()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: .punctuationCharacters)
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        }
+        switch self {
+        case .listenPickMeaning(_, let ex): return norm(ex.spokenTarget)
+        case .audioCloze(_, let ex): return norm(ex.spokenGerman)
+        case .spotTheTrap(_, let ex): return norm(ex.naturalSentence)
+        case .sentenceBuilder(_, let ex, _): return norm(ex.spokenGerman)
+        case .activeTypeIt(_, let ex): return norm(ex.expectedTarget)
+        case .vocabMatch: return nil
+        }
+    }
 }
 
-public struct PlayLessonSessionDeck: Equatable, Sendable, Identifiable {
+public struct PlayLessonSessionDeck: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let topicId: String
     public let languageId: String
@@ -1364,5 +1428,158 @@ public struct PlayLessonSessionDeck: Equatable, Sendable, Identifiable {
         self.subStep = min(3, max(1, subStep))
         self.sourceLabel = sourceLabel
         self.cards = cards
+    }
+}
+
+// MARK: - Persistent Mid-Session PlayPath Checkpoints
+
+public struct PlaySessionCheckpoint: Codable, Equatable, Sendable {
+    public let lessonId: String
+    public let subStep: Int
+    public let deck: PlayLessonSessionDeck
+    public let activeQueue: [PlayActivityCard]
+    public let currentIndex: Int
+    public let mistakeQueue: [PlayActivityCard]
+    public let isReviewingMistakes: Bool
+    public let firstTryCorrectCount: Int
+    public let firstTryAttemptedIds: [String]
+    public let currentCombo: Int
+    public let bestCombo: Int
+    public let savedAt: Date
+
+    public static func storageKey(lessonId: String, subStep: Int) -> String {
+        "\(lessonId)::s\(min(3, max(1, subStep)))"
+    }
+
+    public var hasMeaningfulProgress: Bool {
+        currentIndex > 0 || isReviewingMistakes || !firstTryAttemptedIds.isEmpty || !mistakeQueue.isEmpty
+    }
+
+    public init(
+        lessonId: String,
+        subStep: Int,
+        deck: PlayLessonSessionDeck,
+        activeQueue: [PlayActivityCard],
+        currentIndex: Int,
+        mistakeQueue: [PlayActivityCard],
+        isReviewingMistakes: Bool,
+        firstTryCorrectCount: Int,
+        firstTryAttemptedIds: [String],
+        currentCombo: Int,
+        bestCombo: Int,
+        savedAt: Date = Date()
+    ) {
+        self.lessonId = lessonId
+        self.subStep = min(3, max(1, subStep))
+        self.deck = deck
+        self.activeQueue = activeQueue
+        self.currentIndex = max(0, currentIndex)
+        self.mistakeQueue = mistakeQueue
+        self.isReviewingMistakes = isReviewingMistakes
+        self.firstTryCorrectCount = max(0, firstTryCorrectCount)
+        self.firstTryAttemptedIds = firstTryAttemptedIds
+        self.currentCombo = max(0, currentCombo)
+        self.bestCombo = max(0, bestCombo)
+        self.savedAt = savedAt
+    }
+}
+
+public struct PlayStoryBubbleSnapshot: Codable, Equatable, Sendable {
+    public let speaker: String
+    public let isLearner: Bool
+    public let line: String
+    public let gloss: String
+
+    public init(speaker: String, isLearner: Bool, line: String, gloss: String) {
+        self.speaker = speaker
+        self.isLearner = isLearner
+        self.line = line
+        self.gloss = gloss
+    }
+}
+
+public struct PlayStoryCheckpoint: Codable, Equatable, Sendable {
+    public let lessonId: String
+    public let subStep: Int
+    public let storyTitle: String
+    public let storyCursor: Int
+    public let bubbles: [PlayStoryBubbleSnapshot]
+    public let savedAt: Date
+
+    public var hasMeaningfulProgress: Bool {
+        storyCursor > 1 || bubbles.count > 1
+    }
+
+    public init(
+        lessonId: String,
+        subStep: Int,
+        storyTitle: String,
+        storyCursor: Int,
+        bubbles: [PlayStoryBubbleSnapshot],
+        savedAt: Date = Date()
+    ) {
+        self.lessonId = lessonId
+        self.subStep = min(3, max(1, subStep))
+        self.storyTitle = storyTitle
+        self.storyCursor = max(0, storyCursor)
+        self.bubbles = bubbles
+        self.savedAt = savedAt
+    }
+}
+
+public struct PlayQuestMessageSnapshot: Codable, Equatable, Sendable {
+    public let isUser: Bool
+    public let text: String
+    public let gloss: String?
+    public let microFeedback: String?
+    public let correctedInput: String?
+
+    public init(
+        isUser: Bool,
+        text: String,
+        gloss: String? = nil,
+        microFeedback: String? = nil,
+        correctedInput: String? = nil
+    ) {
+        self.isUser = isUser
+        self.text = text
+        self.gloss = gloss
+        self.microFeedback = microFeedback
+        self.correctedInput = correctedInput
+    }
+}
+
+public struct PlayQuestCheckpoint: Codable, Equatable, Sendable {
+    public let lessonId: String
+    public let subStep: Int
+    public let questTitle: String
+    public let messages: [PlayQuestMessageSnapshot]
+    public let questTurn: Int
+    public let metObjectiveIds: [String]
+    public let usedTacticChips: [String]
+    public let savedAt: Date
+
+    public var hasMeaningfulProgress: Bool {
+        questTurn > 0 || !metObjectiveIds.isEmpty || messages.count > 1
+    }
+
+    public init(
+        lessonId: String,
+        subStep: Int,
+        questTitle: String,
+        messages: [PlayQuestMessageSnapshot],
+        questTurn: Int,
+        metObjectiveIds: [String],
+        usedTacticChips: [String],
+        savedAt: Date = Date()
+    ) {
+        self.lessonId = lessonId
+        self.subStep = min(3, max(1, subStep))
+        self.questTitle = questTitle
+        self.messages = messages
+        self.questTurn = max(0, questTurn)
+        self.metObjectiveIds = metObjectiveIds
+        self.usedTacticChips = usedTacticChips
+        self.savedAt = savedAt
     }
 }
