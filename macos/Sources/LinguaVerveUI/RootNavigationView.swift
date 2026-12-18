@@ -62,6 +62,8 @@ public struct RootNavigationView: View {
             return "\(languageName) · \(store.aiCoachLevel.rawValue) \(store.aiCoachSkill.displayName)"
         case .progress:
             return "\(store.learnerState.completedModuleIds.count) units · \(store.learnerState.examHistory.count) exams"
+        case .resources:
+            return "German · Videos & Study Materials"
         case .manual:
             return "Field Tactics & Grammar Reference"
         }
@@ -415,6 +417,16 @@ public struct RootNavigationView: View {
             .tag(WorkspaceSection.progress)
 
             NavigationStack {
+                withDetailUpdateBanner(LearningResourcesNativeView(store: store))
+                    .navigationTitle("Resources")
+                    .toolbar { sharedToolbarItems }
+            }
+            .tabItem {
+                Label("Resources", systemImage: WorkspaceSection.resources.systemImage)
+            }
+            .tag(WorkspaceSection.resources)
+
+            NavigationStack {
                 withDetailUpdateBanner(FieldManualView(store: store))
                     .navigationTitle("Manual")
                     .toolbar { sharedToolbarItems }
@@ -443,6 +455,9 @@ public struct RootNavigationView: View {
                 .trackLearningSession(store: store, activity: .aiCoach, languageId: store.courseLanguageId, cefrLevel: store.aiCoachLevel)
         case .progress:
             ProgressDashboardNativeView(store: store)
+        case .resources:
+            LearningResourcesNativeView(store: store)
+                .trackLearningSession(store: store, activity: .resources, languageId: "german", cefrLevel: store.courseLevel)
         case .manual:
             FieldManualView(store: store)
                 .trackLearningSession(store: store, activity: .fieldManual, languageId: store.activeLanguageId == "all" ? store.courseLanguageId : store.activeLanguageId)

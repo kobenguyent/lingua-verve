@@ -70,6 +70,7 @@ public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
     case simulator
     case aiCoach
     case progress
+    case resources
     case manual
 
     public var id: String { rawValue }
@@ -81,6 +82,7 @@ public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
         case .simulator: return "Exam Arena"
         case .aiCoach: return "AI 4-Skill Coach"
         case .progress: return "Progress"
+        case .resources: return "Resources"
         case .manual: return "Field Manual"
         }
     }
@@ -92,6 +94,7 @@ public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
         case .simulator: return "Exam"
         case .aiCoach: return "AI Coach"
         case .progress: return "Progress"
+        case .resources: return "Resources"
         case .manual: return "Manual"
         }
     }
@@ -103,6 +106,7 @@ public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
         case .simulator: return "timer"
         case .aiCoach: return "sparkles"
         case .progress: return "chart.bar.fill"
+        case .resources: return "play.square.stack.fill"
         case .manual: return "book.pages.fill"
         }
     }
@@ -2016,11 +2020,14 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
     public var studyTimeSessions: [StudyTimeSession]
     public var dailyStudyRollups: [DailyStudyRollup]
     public var dailyLearningGoalMinutes: Int
+    public var customResources: [LearningResourceItem]
+    public var resourceRecords: [String: ResourceUserRecord]
 
     enum CodingKeys: String, CodingKey {
         case version, learnerName, completedModuleIds, enrolledCourseIds, preTestHistory, examHistory
         case aiSessionHistory, activityLog, studyDays, unitProgress, latestReadinessReport, playProfile
         case studyTimeSessions, dailyStudyRollups, dailyLearningGoalMinutes
+        case customResources, resourceRecords
     }
 
     public init(
@@ -2038,7 +2045,9 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         playProfile: PlayProfileState = PlayProfileState(),
         studyTimeSessions: [StudyTimeSession] = [],
         dailyStudyRollups: [DailyStudyRollup] = [],
-        dailyLearningGoalMinutes: Int = 30
+        dailyLearningGoalMinutes: Int = 30,
+        customResources: [LearningResourceItem] = [],
+        resourceRecords: [String: ResourceUserRecord] = [:]
     ) {
         self.version = version
         self.learnerName = learnerName
@@ -2055,6 +2064,8 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         self.studyTimeSessions = studyTimeSessions
         self.dailyStudyRollups = dailyStudyRollups
         self.dailyLearningGoalMinutes = max(5, min(240, dailyLearningGoalMinutes))
+        self.customResources = customResources
+        self.resourceRecords = resourceRecords
     }
 
     public init(from decoder: Decoder) throws {
@@ -2076,6 +2087,8 @@ public struct LearnerProgressState: Codable, Equatable, Sendable {
         self.dailyStudyRollups = try c.decodeIfPresent([DailyStudyRollup].self, forKey: .dailyStudyRollups) ?? []
         let decodedGoal = try c.decodeIfPresent(Int.self, forKey: .dailyLearningGoalMinutes) ?? 30
         self.dailyLearningGoalMinutes = max(5, min(240, decodedGoal))
+        self.customResources = try c.decodeIfPresent([LearningResourceItem].self, forKey: .customResources) ?? []
+        self.resourceRecords = try c.decodeIfPresent([String: ResourceUserRecord].self, forKey: .resourceRecords) ?? [:]
     }
 }
 

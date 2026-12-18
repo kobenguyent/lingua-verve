@@ -293,6 +293,8 @@ final class TypographyAndHeaderTests: XCTestCase {
                 XCTAssertTrue(subtitle.contains("German") && subtitle.contains("A2") && subtitle.contains("Speaking"))
             case .progress:
                 XCTAssertTrue(subtitle.contains("units") && subtitle.contains("exams"))
+            case .resources:
+                XCTAssertTrue(subtitle.contains("German") && subtitle.contains("Videos"))
             case .manual:
                 XCTAssertTrue(subtitle.contains("Reference") || subtitle.contains("Field"))
             }

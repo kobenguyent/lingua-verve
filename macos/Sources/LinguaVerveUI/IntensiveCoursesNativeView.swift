@@ -30,12 +30,14 @@ public struct IntensiveCoursesNativeView: View {
 
     @Bindable var store: CurriculumStore
     @Environment(\.appFontScale) private var fontScale
+    @Environment(\.colorScheme) private var colorScheme
     @State private var activeTab: EditorialSectionTab = .syllabus
     @State private var expandedModuleId: String? = nil
     @State private var showAllReferences: Bool = false
     @State private var activePlayingPhrase: String? = nil
     @State private var waveResetTask: Task<Void, Never>? = nil
-    @State private var usePlayfulPath: Bool = true
+    @State private var workspaceMode: CourseWorkspaceMode = .playPath
+    @State private var isPracticeFocusActive: Bool = false
     @State private var showProfileSheet: Bool = false
     @State private var showLeagueSheet: Bool = false
 
@@ -135,43 +137,36 @@ public struct IntensiveCoursesNativeView: View {
         zeroToHero: (done: Int, total: Int, percent: Int)
     ) -> some View {
         Group {
-            if usePlayfulPath {
-                // Full-height Play Path workspace: pinned Command Bar + continuous scrollable Celestial Constellation Stream
-                VStack(alignment: .leading, spacing: 14) {
-                    PlayStudyCommandBar(
-                        usePlayfulPath: $usePlayfulPath,
-                        streak: max(store.studyStreak(), store.playProfile.currentStreak),
-                        totalXP: store.playProfile.totalXP,
-                        hearts: store.playProfile.hearts,
-                        leagueRank: store.currentLeagueRank,
-                        rankProgress: store.currentRankProgress,
-                        avatarId: store.playProfile.avatarId,
-                        learnerName: store.displayLearnerName,
-                        onOpenLeague: { showLeagueSheet = true },
-                        onOpenProfile: { showProfileSheet = true }
-                    )
-
-                    PlayfulPathNativeView(
-                        store: store,
-                        showEmbeddedHud: false,
-                        onOpenProfile: { showProfileSheet = true },
-                        onOpenLeague: { showLeagueSheet = true }
-                    )
-                    .frame(maxHeight: .infinity)
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 18)
-                .padding(.bottom, 16)
-                .frame(maxWidth: 1160, maxHeight: .infinity, alignment: .topLeading)
+            switch workspaceMode {
+            case .playPath:
+                // Shell B — Immersive HUD: Full-bleed Celestial Play Path with floating Liquid Glass HUD overlays
+                PlayfulPathNativeView(
+                    store: store,
+                    workspaceMode: $workspaceMode,
+                    showEmbeddedHud: false,
+                    onOpenProfile: { showProfileSheet = true },
+                    onOpenLeague: { showLeagueSheet = true }
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
+
+            case .practice:
+                let langCode: String = {
+                    switch LearningLanguage.normalize(store.courseLanguageId) {
+                    case "german": return "DE"
+                    case "french": return "FR"
+                    case "japanese": return "JA"
+                    default: return "EN"
+                    }
+                }()
+                VStack(spacing: 0) {
+                    if !isPracticeFocusActive {
                         PlayStudyCommandBar(
-                            usePlayfulPath: $usePlayfulPath,
+                            workspaceMode: $workspaceMode,
+                            languageCode: langCode,
+                            cefrLabel: store.courseLevel.rawValue,
                             streak: max(store.studyStreak(), store.playProfile.currentStreak),
                             totalXP: store.playProfile.totalXP,
-                            hearts: store.playProfile.hearts,
+                            mistakesCount: store.playMistakes(for: store.courseLanguageId).count,
                             leagueRank: store.currentLeagueRank,
                             rankProgress: store.currentRankProgress,
                             avatarId: store.playProfile.avatarId,
@@ -179,6 +174,74 @@ public struct IntensiveCoursesNativeView: View {
                             onOpenLeague: { showLeagueSheet = true },
                             onOpenProfile: { showProfileSheet = true }
                         )
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background {
+                            ZStack {
+                                Rectangle().fill(.ultraThinMaterial)
+                                Rectangle().fill(
+                                    colorScheme == .dark
+                                        ? Color.white.opacity(0.025)
+                                        : Color.white.opacity(0.40)
+                                )
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            Rectangle()
+                                .fill(LVPalette.hairline(for: colorScheme))
+                                .frame(height: 1)
+                        }
+                    }
+
+                    PlayPracticeHubView(store: store, isFocusSessionActive: $isPracticeFocusActive)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            case .classic:
+                let langCode: String = {
+                    switch LearningLanguage.normalize(store.courseLanguageId) {
+                    case "german": return "DE"
+                    case "french": return "FR"
+                    case "japanese": return "JA"
+                    default: return "EN"
+                    }
+                }()
+                VStack(spacing: 0) {
+                    PlayStudyCommandBar(
+                        workspaceMode: $workspaceMode,
+                        languageCode: langCode,
+                        cefrLabel: store.courseLevel.rawValue,
+                        streak: max(store.studyStreak(), store.playProfile.currentStreak),
+                        totalXP: store.playProfile.totalXP,
+                        mistakesCount: store.playMistakes(for: store.courseLanguageId).count,
+                        leagueRank: store.currentLeagueRank,
+                        rankProgress: store.currentRankProgress,
+                        avatarId: store.playProfile.avatarId,
+                        learnerName: store.displayLearnerName,
+                        onOpenLeague: { showLeagueSheet = true },
+                        onOpenProfile: { showProfileSheet = true }
+                    )
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background {
+                        ZStack {
+                            Rectangle().fill(.ultraThinMaterial)
+                            Rectangle().fill(
+                                colorScheme == .dark
+                                    ? Color.white.opacity(0.025)
+                                    : Color.white.opacity(0.40)
+                            )
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(LVPalette.hairline(for: colorScheme))
+                            .frame(height: 1)
+                    }
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
 
                         masteryRail(courses: courses, zeroToHero: zeroToHero)
 
@@ -207,6 +270,7 @@ public struct IntensiveCoursesNativeView: View {
                     .padding(.vertical, 24)
                     .frame(maxWidth: GoldenGateMetrics.editorialMaxWidth, alignment: .leading)
                     .frame(maxWidth: .infinity)
+                    }
                 }
             }
         }

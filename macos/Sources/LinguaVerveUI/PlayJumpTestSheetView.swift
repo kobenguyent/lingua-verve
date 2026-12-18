@@ -6,6 +6,7 @@ public struct PlayJumpTestSheetView: View {
     @Bindable var store: CurriculumStore
     public let target: PlayJumpTestTarget
     public var onUnlocked: (Int) -> Void
+    public var onDismiss: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -35,11 +36,21 @@ public struct PlayJumpTestSheetView: View {
     public init(
         store: CurriculumStore,
         target: PlayJumpTestTarget,
-        onUnlocked: @escaping (Int) -> Void
+        onUnlocked: @escaping (Int) -> Void,
+        onDismiss: (() -> Void)? = nil
     ) {
         self.store = store
         self.target = target
         self.onUnlocked = onUnlocked
+        self.onDismiss = onDismiss
+    }
+
+    private func closeSheet() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
+        }
     }
 
     private var activeLanguageId: String {
@@ -57,8 +68,19 @@ public struct PlayJumpTestSheetView: View {
         return questions[currentIndex]
     }
 
+    private var jumpTestBackdropColor: Color {
+        if colorScheme == .dark {
+            return Color(red: 0.11, green: 0.115, blue: 0.125)
+        }
+        #if os(macOS)
+        return Color(nsColor: .windowBackgroundColor)
+        #else
+        return Color(uiColor: .systemGroupedBackground)
+        #endif
+    }
+
     public var body: some View {
-        VStack(spacing: 0) {
+        let content = VStack(spacing: 0) {
             headerBar
             Divider().opacity(0.4)
 
@@ -77,11 +99,19 @@ public struct PlayJumpTestSheetView: View {
                         resultSummaryCard(didPass: false)
                     }
                 }
-                .padding(28)
-                .frame(maxWidth: 760, alignment: .leading)
+                .padding(32)
+                .frame(maxWidth: 960, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
+            .clipped()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(jumpTestBackdropColor)
+        #if os(macOS)
+        .onExitCommand {
+            closeSheet()
+        }
+        #endif
         .trackLearningSession(
             store: store,
             activity: .playPath,
@@ -93,8 +123,6 @@ public struct PlayJumpTestSheetView: View {
                 }
             }()
         )
-        .playAdaptiveLessonSheetFrame()
-        .interactiveDismissDisabled(true)
         .onAppear {
             if questions.isEmpty {
                 questions = PlayJumpTestGenerator.questions(
@@ -103,6 +131,14 @@ public struct PlayJumpTestSheetView: View {
                     courses: store.bundle.intensiveCourses
                 )
             }
+        }
+
+        if onDismiss != nil {
+            content
+        } else {
+            content
+                .playAdaptiveLessonSheetFrame()
+                .interactiveDismissDisabled(true)
         }
     }
 
@@ -147,7 +183,7 @@ public struct PlayJumpTestSheetView: View {
             }
 
             Button("Close") {
-                dismiss()
+                closeSheet()
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -184,7 +220,7 @@ public struct PlayJumpTestSheetView: View {
                     icon: "checkmark.seal.fill",
                     color: PlayPalette.readableEmerald(for: colorScheme),
                     title: "Pass Mark: \(Int(target.passingScoreRatio * 100))% · \(maxLives) Test Shields",
-                    detail: "Main path hearts are safe — you can retry anytime without penalty."
+                    detail: "No hearts or penalties — you can retry anytime."
                 )
                 ruleRow(
                     icon: "bolt.fill",
@@ -488,7 +524,7 @@ public struct PlayJumpTestSheetView: View {
                 if didPass {
                     Button {
                         onUnlocked(unlockedXP)
-                        dismiss()
+                        closeSheet()
                     } label: {
                         Text("Enter Unlocked Section")
                             .scaledFont(size: 15, weight: .bold, design: .rounded)
@@ -504,7 +540,7 @@ public struct PlayJumpTestSheetView: View {
                     .buttonStyle(.plain)
                 } else {
                     Button("Back to Path") {
-                        dismiss()
+                        closeSheet()
                     }
                     .buttonStyle(.bordered)
 

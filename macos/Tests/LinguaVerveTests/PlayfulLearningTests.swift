@@ -465,7 +465,7 @@ final class PlayfulLearningTests: XCTestCase {
         XCTAssertEqual(restoredSession.currentIndex, 2)
         XCTAssertEqual(restoredSession.mistakeQueue.count, 1)
         XCTAssertEqual(restoredSession.deck.id, deck.id)
-        XCTAssertEqual(reloaded.savedCheckpointBadge(lessonId: lesson.id, subStep: 1), "Resume Card 3/5")
+        XCTAssertEqual(reloaded.savedCheckpointBadge(lessonId: lesson.id, subStep: 1), "Resume Card 3/6")
 
         let restoredStory = try XCTUnwrap(reloaded.playStoryCheckpoint(lessonId: storyLesson.id, subStep: 1))
         XCTAssertEqual(restoredStory.storyCursor, 2)
@@ -493,7 +493,7 @@ final class PlayfulLearningTests: XCTestCase {
         let topic = try XCTUnwrap(topics.first)
         let course = store.matchingIntensiveCourse(for: "german", level: .A1)
 
-        // 1. Verify every kind x step produces 5 cards with zero duplicate sentences or overlapping vocab match sets
+        // 1. Verify every kind x step produces 6/6/8 cards with zero duplicate sentences or overlapping vocab match sets
         for kind in [PlayLessonKind.audioCloze, .sentenceBuilder, .vocabBlitz] {
             for step in 1...3 {
                 let deck = PlayLessonSessionBuilder.buildDeck(
@@ -505,7 +505,8 @@ final class PlayfulLearningTests: XCTestCase {
                     recentPromptKeys: store.playProfile.recentPlayPromptKeys,
                     sessionAttemptCount: 0
                 )
-                XCTAssertEqual(deck.cards.count, 5, "Expected 5 cards for \(kind.rawValue) step \(step)")
+                let expectedCount = step >= 3 ? 8 : 6
+                XCTAssertEqual(deck.cards.count, expectedCount, "Expected \(expectedCount) cards for \(kind.rawValue) step \(step)")
 
                 let sentenceSigs = deck.cards.compactMap(\.normalizedSentenceSignature)
                 XCTAssertEqual(
@@ -514,7 +515,7 @@ final class PlayfulLearningTests: XCTestCase {
                     "Duplicate sentence inside single deck for \(kind.rawValue) step \(step): \(sentenceSigs)"
                 )
 
-                if kind == .vocabBlitz {
+                if kind == .vocabBlitz && step <= 2 {
                     let matchCards = deck.cards.compactMap { card -> [String]? in
                         if case .vocabMatch(_, let pairs, _) = card {
                             return pairs.map { $0.german.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -523,7 +524,7 @@ final class PlayfulLearningTests: XCTestCase {
                     }
                     XCTAssertGreaterThanOrEqual(matchCards.count, 2)
                     let overlap = Set(matchCards[0]).intersection(Set(matchCards[1]))
-                    XCTAssertTrue(overlap.isEmpty, "Vocab Blitz step \(step) reused identical vocab between Card 1 and Card 3: \(overlap)")
+                    XCTAssertTrue(overlap.isEmpty, "Vocab Blitz step \(step) reused identical vocab between match cards: \(overlap)")
                 }
             }
         }

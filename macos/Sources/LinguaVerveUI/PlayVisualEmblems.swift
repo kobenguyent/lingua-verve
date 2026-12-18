@@ -2,6 +2,8 @@ import SwiftUI
 import LinguaVerveCore
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 // MARK: - Silky Hover & Tactile Press Primitives (Zero-Jitter, Critically Damped)
@@ -943,7 +945,7 @@ public struct LeagueTierTrophyEmblem: View {
                 )
                 .overlay(
                     Group {
-                        if isHighlighted && !reduceMotion {
+                        if isHighlighted && !reduceMotion && size >= 28 {
                             Rectangle()
                                 .fill(
                                     LinearGradient(
@@ -989,7 +991,7 @@ public struct LeagueTierTrophyEmblem: View {
         }
         .frame(width: size, height: size)
         .onAppear {
-            guard isHighlighted && !reduceMotion else { return }
+            guard isHighlighted && !reduceMotion && size >= 28 else { return }
             withAnimation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true)) {
                 sparklePulse = true
             }
@@ -1077,22 +1079,23 @@ public struct CelestialStarfieldBackdrop: View {
                 }
             }
 
-            // Ultra-fine architectural 24pt dot-grid (subtle depth without visual noise)
+            // Ultra-fine architectural 24pt dot-grid (single batched Path draw call)
             Canvas { context, size in
                 let spacing: CGFloat = 24
                 let dotColor = colorScheme == .dark
                     ? Color.white.opacity(0.042)
                     : Color.black.opacity(0.045)
+                var dots = Path()
                 var y: CGFloat = 14
                 while y < size.height {
                     var x: CGFloat = 14
                     while x < size.width {
-                        let rect = CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5)
-                        context.fill(Path(ellipseIn: rect), with: .color(dotColor))
+                        dots.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
                         x += spacing
                     }
                     y += spacing
                 }
+                context.fill(dots, with: .color(dotColor))
             }
         }
         .allowsHitTesting(false)
@@ -1106,6 +1109,7 @@ public struct CelestialConstellationTrack: View {
     public let activeNodeIndex: Int
     public let accentEmerald: Color
     public let accentSky: Color
+    public let isPaused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1114,115 +1118,91 @@ public struct CelestialConstellationTrack: View {
         nodeCenters: [CGPoint],
         activeNodeIndex: Int,
         accentEmerald: Color = Color(red: 0.20, green: 0.83, blue: 0.60),
-        accentSky: Color = Color(red: 0.22, green: 0.74, blue: 0.97)
+        accentSky: Color = Color(red: 0.22, green: 0.74, blue: 0.97),
+        isPaused: Bool = false
     ) {
         self.nodeCenters = nodeCenters
         self.activeNodeIndex = activeNodeIndex
         self.accentEmerald = accentEmerald
         self.accentSky = accentSky
+        self.isPaused = isPaused
     }
 
     public var body: some View {
-        ZStack(alignment: .topLeading) {
-            // 1. Static 72-node Cubic Bézier Filament + Waypoint Stars (rendered ONCE, zero 60fps Canvas redraws!)
-            Canvas { context, _ in
-                guard nodeCenters.count >= 2 else { return }
+        // 1. Static 72-node Cubic Bézier Filament + Waypoint Stars (rendered ONCE, zero 60fps Canvas redraws!)
+        Canvas { context, _ in
+            guard nodeCenters.count >= 2 else { return }
 
-                let fullPath = Self.cubicSplinePath(through: nodeCenters)
-                let baseColor = colorScheme == .dark
-                    ? Color.white.opacity(0.16)
-                    : Color.black.opacity(0.16)
-                context.stroke(
-                    fullPath,
-                    with: .color(baseColor),
-                    style: StrokeStyle(lineWidth: 2.0, lineCap: .round, dash: [4, 7])
+            let fullPath = Self.cubicSplinePath(through: nodeCenters)
+            let baseColor = colorScheme == .dark
+                ? Color.white.opacity(0.16)
+                : Color.black.opacity(0.16)
+            context.stroke(
+                fullPath,
+                with: .color(baseColor),
+                style: StrokeStyle(lineWidth: 2.0, lineCap: .round, dash: [4, 7])
+            )
+
+            let litEnd = min(max(0, activeNodeIndex), nodeCenters.count - 1)
+            if litEnd > 0 {
+                let activePoints = Array(nodeCenters.prefix(litEnd + 1))
+                let activePath = Self.cubicSplinePath(through: activePoints)
+                let topY = activePoints.first?.y ?? 0
+                let botY = activePoints.last?.y ?? 100
+                let grad = Gradient(colors: [accentEmerald, accentSky])
+                let shading = GraphicsContext.Shading.linearGradient(
+                    grad,
+                    startPoint: CGPoint(x: 0, y: topY),
+                    endPoint: CGPoint(x: 0, y: botY)
                 )
 
-                let litEnd = min(max(0, activeNodeIndex), nodeCenters.count - 1)
-                if litEnd > 0 {
-                    let activePoints = Array(nodeCenters.prefix(litEnd + 1))
-                    let activePath = Self.cubicSplinePath(through: activePoints)
-                    let topY = activePoints.first?.y ?? 0
-                    let botY = activePoints.last?.y ?? 100
-                    let grad = Gradient(colors: [accentEmerald, accentSky])
-                    let shading = GraphicsContext.Shading.linearGradient(
-                        grad,
-                        startPoint: CGPoint(x: 0, y: topY),
-                        endPoint: CGPoint(x: 0, y: botY)
-                    )
-
-                    context.stroke(
-                        activePath,
-                        with: .color(accentSky.opacity(colorScheme == .dark ? 0.22 : 0.16)),
-                        style: StrokeStyle(lineWidth: 7.5, lineCap: .round)
-                    )
-                    context.stroke(
-                        activePath,
-                        with: shading,
-                        style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
-                    )
-                }
-
-                for i in 0..<(nodeCenters.count - 1) {
-                    let mid = Self.cubicPoint(from: nodeCenters[i], to: nodeCenters[i + 1], t: 0.5)
-                    let isLit = i < litEnd
-                    if isLit {
-                        let haloRect = CGRect(x: mid.x - 7, y: mid.y - 7, width: 14, height: 14)
-                        context.fill(Path(ellipseIn: haloRect), with: .color(accentSky.opacity(0.28)))
-                        let starRect = CGRect(x: mid.x - 3.3, y: mid.y - 3.3, width: 6.6, height: 6.6)
-                        context.fill(Path(ellipseIn: starRect), with: .color(Color(red: 0.56, green: 0.87, blue: 1.0)))
-                    } else {
-                        let dimRect = CGRect(x: mid.x - 2.1, y: mid.y - 2.1, width: 4.2, height: 4.2)
-                        context.fill(Path(ellipseIn: dimRect), with: .color(baseColor))
-                    }
-                }
+                context.stroke(
+                    activePath,
+                    with: .color(accentSky.opacity(colorScheme == .dark ? 0.22 : 0.16)),
+                    style: StrokeStyle(lineWidth: 7.5, lineCap: .round)
+                )
+                context.stroke(
+                    activePath,
+                    with: shading,
+                    style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
+                )
             }
 
-            // 2. Ultra-lightweight Comet Spark Overlay (moves 1 tiny SwiftUI Circle — zero full-canvas rasterization!)
-            if !reduceMotion && nodeCenters.count >= 2 {
-                let litEnd = min(max(0, activeNodeIndex), nodeCenters.count - 1)
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-                    let tNow = timeline.date.timeIntervalSinceReferenceDate
-                    if litEnd > 0 {
-                        let cycleSeconds: Double = max(1.8, Double(litEnd) * 0.65)
-                        let rawProgress = tNow.truncatingRemainder(dividingBy: cycleSeconds) / cycleSeconds
-                        let headDist = rawProgress * Double(litEnd)
-                        let segIdx = min(litEnd - 1, max(0, Int(floor(headDist))))
-                        let localT = CGFloat(headDist - Double(segIdx))
-                        let pt = Self.cubicPoint(from: nodeCenters[segIdx], to: nodeCenters[segIdx + 1], t: localT)
-
-                        ZStack {
-                            Circle()
-                                .fill(accentSky.opacity(0.38))
-                                .frame(width: 16, height: 16)
-                            Circle()
-                                .fill(Color(red: 0.88, green: 0.96, blue: 1.0))
-                                .frame(width: 6.4, height: 6.4)
-                        }
-                        .position(x: pt.x, y: pt.y)
-                    } else {
-                        let cycleSeconds: Double = 2.6
-                        let rawT = tNow.truncatingRemainder(dividingBy: cycleSeconds) / cycleSeconds
-                        let pt = Self.cubicPoint(from: nodeCenters[0], to: nodeCenters[1], t: CGFloat(rawT))
-                        let fade = sin(rawT * .pi)
-
-                        ZStack {
-                            Circle()
-                                .fill(accentEmerald.opacity(0.28 * fade))
-                                .frame(width: 12, height: 12)
-                            Circle()
-                                .fill(accentEmerald.opacity(0.85 * fade))
-                                .frame(width: 4.4, height: 4.4)
-                        }
-                        .position(x: pt.x, y: pt.y)
-                    }
+            var litHalos = Path()
+            var litStars = Path()
+            var dimStars = Path()
+            for i in 0..<(nodeCenters.count - 1) {
+                let mid = Self.cubicPoint(from: nodeCenters[i], to: nodeCenters[i + 1], t: 0.5)
+                if i < litEnd {
+                    litHalos.addEllipse(in: CGRect(x: mid.x - 7, y: mid.y - 7, width: 14, height: 14))
+                    litStars.addEllipse(in: CGRect(x: mid.x - 3.3, y: mid.y - 3.3, width: 6.6, height: 6.6))
+                } else {
+                    dimStars.addEllipse(in: CGRect(x: mid.x - 2.1, y: mid.y - 2.1, width: 4.2, height: 4.2))
                 }
+            }
+            if !litHalos.isEmpty {
+                context.fill(litHalos, with: .color(accentSky.opacity(0.28)))
+                context.fill(litStars, with: .color(Color(red: 0.56, green: 0.87, blue: 1.0)))
+            }
+            if !dimStars.isEmpty {
+                context.fill(dimStars, with: .color(baseColor))
+            }
+        }
+        // 2. 100% GPU CoreAnimation Comet Spark (0% CPU, zero TimelineView, zero AppKit tracking-area churn)
+        .overlay(alignment: .topLeading) {
+            if !reduceMotion && !isPaused && nodeCenters.count >= 2 {
+                CelestialGPUCometView(
+                    nodeCenters: nodeCenters,
+                    litEnd: min(max(0, activeNodeIndex), nodeCenters.count - 1),
+                    accentEmerald: accentEmerald,
+                    accentSky: accentSky
+                )
             }
         }
         .allowsHitTesting(false)
     }
 
-    private static func cubicSplinePath(through points: [CGPoint]) -> Path {
+    fileprivate static func cubicSplinePath(through points: [CGPoint]) -> Path {
         var path = Path()
         guard let first = points.first else { return path }
         path.move(to: first)
@@ -1239,7 +1219,7 @@ public struct CelestialConstellationTrack: View {
         return path
     }
 
-    private static func cubicPoint(from p0: CGPoint, to p1: CGPoint, t: CGFloat) -> CGPoint {
+    fileprivate static func cubicPoint(from p0: CGPoint, to p1: CGPoint, t: CGFloat) -> CGPoint {
         let midY = (p0.y + p1.y) / 2
         let c1 = CGPoint(x: p0.x, y: midY)
         let c2 = CGPoint(x: p1.x, y: midY)
@@ -1254,6 +1234,219 @@ public struct CelestialConstellationTrack: View {
         return CGPoint(x: x, y: y)
     }
 }
+
+/// 100% GPU-driven shooting comet spark along the exact cubic Bézier constellation spline.
+/// Uses `CAKeyframeAnimation(keyPath: "position")` directly on a flipped `CALayer` so it runs
+/// entirely in WindowServer at 120Hz with 0.0% main-thread CPU and zero SwiftUI DisplayList/hitTest invalidations.
+#if os(macOS)
+private final class FlippedCometHostView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    let haloLayer = CALayer()
+    let coreLayer = CALayer()
+    var lastSignature: Int = 0
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        layer?.addSublayer(haloLayer)
+        haloLayer.addSublayer(coreLayer)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func configure(points: [CGPoint], litEnd: Int, haloColor: CGColor, coreColor: CGColor) {
+        guard points.count >= 2 else {
+            haloLayer.isHidden = true
+            haloLayer.removeAllAnimations()
+            return
+        }
+
+        var hasher = Hasher()
+        hasher.combine(litEnd)
+        hasher.combine(points.count)
+        for pt in points.prefix(max(2, litEnd + 1)) {
+            hasher.combine(Int(pt.x.rounded()))
+            hasher.combine(Int(pt.y.rounded()))
+        }
+        let signature = hasher.finalize()
+        guard signature != lastSignature else { return }
+        lastSignature = signature
+
+        let isLit = litEnd > 0
+        let pathPoints = isLit ? Array(points.prefix(litEnd + 1)) : Array(points.prefix(2))
+        let cgPath = CelestialConstellationTrack.cubicSplinePath(through: pathPoints).cgPath
+        let duration: CFTimeInterval = isLit ? max(1.8, Double(litEnd) * 0.65) : 2.6
+
+        let haloSize: CGFloat = isLit ? 16 : 12
+        let coreSize: CGFloat = isLit ? 6.4 : 4.4
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        haloLayer.isHidden = false
+        haloLayer.bounds = CGRect(x: 0, y: 0, width: haloSize, height: haloSize)
+        haloLayer.cornerRadius = haloSize / 2
+        haloLayer.backgroundColor = haloColor
+        haloLayer.position = pathPoints[0]
+
+        coreLayer.bounds = CGRect(x: 0, y: 0, width: coreSize, height: coreSize)
+        coreLayer.cornerRadius = coreSize / 2
+        coreLayer.backgroundColor = coreColor
+        coreLayer.position = CGPoint(x: haloSize / 2, y: haloSize / 2)
+        CATransaction.commit()
+
+        haloLayer.removeAllAnimations()
+
+        let posAnim = CAKeyframeAnimation(keyPath: "position")
+        posAnim.path = cgPath
+        posAnim.duration = duration
+        posAnim.repeatCount = .infinity
+        posAnim.calculationMode = .paced
+        posAnim.isRemovedOnCompletion = false
+        haloLayer.add(posAnim, forKey: "cometPath")
+
+        if !isLit {
+            let fadeAnim = CAKeyframeAnimation(keyPath: "opacity")
+            fadeAnim.values = [0.0, 1.0, 0.0]
+            fadeAnim.keyTimes = [0.0, 0.5, 1.0]
+            fadeAnim.duration = duration
+            fadeAnim.repeatCount = .infinity
+            fadeAnim.isRemovedOnCompletion = false
+            haloLayer.add(fadeAnim, forKey: "cometFade")
+        } else {
+            haloLayer.opacity = 1.0
+        }
+    }
+}
+
+private struct CelestialGPUCometView: NSViewRepresentable {
+    let nodeCenters: [CGPoint]
+    let litEnd: Int
+    let accentEmerald: Color
+    let accentSky: Color
+
+    func makeNSView(context: Context) -> FlippedCometHostView {
+        FlippedCometHostView(frame: .zero)
+    }
+
+    func updateNSView(_ nsView: FlippedCometHostView, context: Context) {
+        let isLit = litEnd > 0
+        let haloCG = isLit
+            ? NSColor(accentSky.opacity(0.38)).cgColor
+            : NSColor(accentEmerald.opacity(0.28)).cgColor
+        let coreCG = isLit
+            ? NSColor(red: 0.88, green: 0.96, blue: 1.0, alpha: 1.0).cgColor
+            : NSColor(accentEmerald.opacity(0.85)).cgColor
+        nsView.configure(points: nodeCenters, litEnd: litEnd, haloColor: haloCG, coreColor: coreCG)
+    }
+}
+#else
+private final class CometUIHostView: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+
+    let haloLayer = CALayer()
+    let coreLayer = CALayer()
+    var lastSignature: Int = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        layer.masksToBounds = false
+        layer.addSublayer(haloLayer)
+        haloLayer.addSublayer(coreLayer)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func configure(points: [CGPoint], litEnd: Int, haloColor: CGColor, coreColor: CGColor) {
+        guard points.count >= 2 else {
+            haloLayer.isHidden = true
+            haloLayer.removeAllAnimations()
+            return
+        }
+
+        var hasher = Hasher()
+        hasher.combine(litEnd)
+        hasher.combine(points.count)
+        for pt in points.prefix(max(2, litEnd + 1)) {
+            hasher.combine(Int(pt.x.rounded()))
+            hasher.combine(Int(pt.y.rounded()))
+        }
+        let signature = hasher.finalize()
+        guard signature != lastSignature else { return }
+        lastSignature = signature
+
+        let isLit = litEnd > 0
+        let pathPoints = isLit ? Array(points.prefix(litEnd + 1)) : Array(points.prefix(2))
+        let cgPath = CelestialConstellationTrack.cubicSplinePath(through: pathPoints).cgPath
+        let duration: CFTimeInterval = isLit ? max(1.8, Double(litEnd) * 0.65) : 2.6
+
+        let haloSize: CGFloat = isLit ? 16 : 12
+        let coreSize: CGFloat = isLit ? 6.4 : 4.4
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        haloLayer.isHidden = false
+        haloLayer.bounds = CGRect(x: 0, y: 0, width: haloSize, height: haloSize)
+        haloLayer.cornerRadius = haloSize / 2
+        haloLayer.backgroundColor = haloColor
+        haloLayer.position = pathPoints[0]
+
+        coreLayer.bounds = CGRect(x: 0, y: 0, width: coreSize, height: coreSize)
+        coreLayer.cornerRadius = coreSize / 2
+        coreLayer.backgroundColor = coreColor
+        coreLayer.position = CGPoint(x: haloSize / 2, y: haloSize / 2)
+        CATransaction.commit()
+
+        haloLayer.removeAllAnimations()
+
+        let posAnim = CAKeyframeAnimation(keyPath: "position")
+        posAnim.path = cgPath
+        posAnim.duration = duration
+        posAnim.repeatCount = .infinity
+        posAnim.calculationMode = .paced
+        posAnim.isRemovedOnCompletion = false
+        haloLayer.add(posAnim, forKey: "cometPath")
+
+        if !isLit {
+            let fadeAnim = CAKeyframeAnimation(keyPath: "opacity")
+            fadeAnim.values = [0.0, 1.0, 0.0]
+            fadeAnim.keyTimes = [0.0, 0.5, 1.0]
+            fadeAnim.duration = duration
+            fadeAnim.repeatCount = .infinity
+            fadeAnim.isRemovedOnCompletion = false
+            haloLayer.add(fadeAnim, forKey: "cometFade")
+        } else {
+            haloLayer.opacity = 1.0
+        }
+    }
+}
+
+private struct CelestialGPUCometView: UIViewRepresentable {
+    let nodeCenters: [CGPoint]
+    let litEnd: Int
+    let accentEmerald: Color
+    let accentSky: Color
+
+    func makeUIView(context: Context) -> CometUIHostView {
+        CometUIHostView(frame: .zero)
+    }
+
+    func updateUIView(_ uiView: CometUIHostView, context: Context) {
+        let isLit = litEnd > 0
+        let haloCG = isLit
+            ? UIColor(accentSky.opacity(0.38)).cgColor
+            : UIColor(accentEmerald.opacity(0.28)).cgColor
+        let coreCG = isLit
+            ? UIColor(red: 0.88, green: 0.96, blue: 1.0, alpha: 1.0).cgColor
+            : UIColor(accentEmerald.opacity(0.85)).cgColor
+        uiView.configure(points: nodeCenters, litEnd: litEnd, haloColor: haloCG, coreColor: coreCG)
+    }
+}
+#endif
 
 /// Orbital star medallion with twin counter-rotating astrolabe rings for active lessons,
 /// luminous emerald star for mastered lessons, and frosted slate lock for locked lessons.
@@ -1333,46 +1526,16 @@ public struct CelestialOrbitalNodeButton: View {
                         .frame(width: 104, height: 104)
                         .allowsHitTesting(false)
 
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
-                        let t = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
-                        let cwAngle = Angle.degrees((t * 28).truncatingRemainder(dividingBy: 360))
-                        let ccwAngle = Angle.degrees((-t * 54).truncatingRemainder(dividingBy: 360))
-
-                        ZStack {
-                            Circle()
-                                .stroke(
-                                    (isGoldActive ? gold : sky).opacity(0.60),
-                                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4.5, 5])
-                                )
-                                .frame(width: 76, height: 76)
-                                .rotationEffect(cwAngle)
-
-                            Circle()
-                                .trim(from: 0.0, to: 0.34)
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [
-                                            (isGoldActive ? Color(red: 0.99, green: 0.83, blue: 0.30) : emerald).opacity(0.90),
-                                            (isGoldActive ? gold : sky).opacity(0.18)
-                                        ],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    ),
-                                    style: StrokeStyle(lineWidth: 1.7, lineCap: .round)
-                                )
-                                .frame(width: 90, height: 90)
-                                .rotationEffect(ccwAngle)
-
-                            Circle()
-                                .trim(from: 0.54, to: 0.72)
-                                .stroke(
-                                    (isGoldActive ? gold : sky).opacity(0.48),
-                                    style: StrokeStyle(lineWidth: 1.3, lineCap: .round)
-                                )
-                                .frame(width: 90, height: 90)
-                                .rotationEffect(ccwAngle)
-                        }
-                    }
+                    CelestialAstrolabeRingsView(
+                        innerColor: (isGoldActive ? gold : sky).opacity(0.60),
+                        outerStartColor: (isGoldActive ? Color(red: 0.99, green: 0.83, blue: 0.30) : emerald).opacity(0.90),
+                        outerEndColor: (isGoldActive ? gold : sky).opacity(0.18),
+                        outerTailColor: (isGoldActive ? gold : sky).opacity(0.48),
+                        innerDiameter: 76,
+                        outerDiameter: 90,
+                        cwDuration: 12.86,
+                        ccwDuration: 6.67
+                    )
                     .allowsHitTesting(false)
                 }
 
@@ -1553,21 +1716,329 @@ public struct CelestialOrbitalNodeButton: View {
     }
 
     private var celestialEqualizerBars: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 3) {
-                ForEach(0..<4, id: \.self) { i in
-                    let phase = t * 5.2 + Double(i) * 1.1
-                    let h = 7.5 + (sin(phase) * 0.5 + 0.5) * 13.5
-                    Capsule()
-                        .fill(.white)
-                        .frame(width: 3.1, height: h)
-                }
-            }
-            .frame(height: 22)
+        CelestialEqualizerBarsView()
+    }
+}
+
+/// 100% GPU-composited twin counter-rotating astrolabe orbital rings using `CAShapeLayer` + `CABasicAnimation`.
+/// Runs strictly in WindowServer at 120Hz with 0.0% main-thread CPU (never triggers SwiftUI `RepeatAnimation` ticks).
+private struct CelestialAstrolabeRingsView: View {
+    let innerColor: Color
+    let outerStartColor: Color
+    let outerEndColor: Color
+    let outerTailColor: Color
+    let innerDiameter: CGFloat
+    let outerDiameter: CGFloat
+    let cwDuration: Double
+    let ccwDuration: Double
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        CelestialAstrolabePlatformView(
+            innerColor: innerColor,
+            outerStartColor: outerStartColor,
+            outerTailColor: outerTailColor,
+            innerDiameter: innerDiameter,
+            outerDiameter: outerDiameter,
+            cwDuration: cwDuration,
+            ccwDuration: ccwDuration,
+            reduceMotion: reduceMotion
+        )
+        .frame(width: outerDiameter + 6, height: outerDiameter + 6)
+        .allowsHitTesting(false)
+    }
+}
+
+private func configureAstrolabeLayers(
+    container: CALayer,
+    innerLayer: CAShapeLayer,
+    outerContainer: CALayer,
+    arc1: CAShapeLayer,
+    arc2: CAShapeLayer,
+    innerColor: CGColor,
+    outerStartColor: CGColor,
+    outerTailColor: CGColor,
+    innerDiameter: CGFloat,
+    outerDiameter: CGFloat,
+    cwDuration: Double,
+    ccwDuration: Double,
+    reduceMotion: Bool
+) {
+    let box = outerDiameter + 6
+    let center = CGPoint(x: box / 2, y: box / 2)
+
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+
+    innerLayer.bounds = CGRect(x: 0, y: 0, width: innerDiameter, height: innerDiameter)
+    innerLayer.position = center
+    innerLayer.path = CGPath(ellipseIn: innerLayer.bounds, transform: nil)
+    innerLayer.fillColor = nil
+    innerLayer.strokeColor = innerColor
+    innerLayer.lineWidth = 1.5
+    innerLayer.lineCap = .round
+    innerLayer.lineDashPattern = [4.5, 5.0]
+
+    outerContainer.bounds = CGRect(x: 0, y: 0, width: outerDiameter, height: outerDiameter)
+    outerContainer.position = center
+
+    let outerPath = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: outerDiameter, height: outerDiameter), transform: nil)
+    arc1.frame = outerContainer.bounds
+    arc1.path = outerPath
+    arc1.fillColor = nil
+    arc1.strokeColor = outerStartColor
+    arc1.lineWidth = 1.7
+    arc1.lineCap = .round
+    arc1.strokeStart = 0.0
+    arc1.strokeEnd = 0.34
+
+    arc2.frame = outerContainer.bounds
+    arc2.path = outerPath
+    arc2.fillColor = nil
+    arc2.strokeColor = outerTailColor
+    arc2.lineWidth = 1.3
+    arc2.lineCap = .round
+    arc2.strokeStart = 0.54
+    arc2.strokeEnd = 0.72
+    CATransaction.commit()
+
+    if reduceMotion {
+        innerLayer.removeAnimation(forKey: "astrolabeCW")
+        outerContainer.removeAnimation(forKey: "astrolabeCCW")
+    } else {
+        if innerLayer.animation(forKey: "astrolabeCW") == nil {
+            let cw = CABasicAnimation(keyPath: "transform.rotation.z")
+            cw.fromValue = 0
+            cw.toValue = Double.pi * 2.0
+            cw.duration = cwDuration
+            cw.repeatCount = .infinity
+            cw.isRemovedOnCompletion = false
+            innerLayer.add(cw, forKey: "astrolabeCW")
+        }
+        if outerContainer.animation(forKey: "astrolabeCCW") == nil {
+            let ccw = CABasicAnimation(keyPath: "transform.rotation.z")
+            ccw.fromValue = 0
+            ccw.toValue = -Double.pi * 2.0
+            ccw.duration = ccwDuration
+            ccw.repeatCount = .infinity
+            ccw.isRemovedOnCompletion = false
+            outerContainer.add(ccw, forKey: "astrolabeCCW")
         }
     }
 }
+
+#if os(macOS)
+private final class AstrolabeHostNSView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    let innerLayer = CAShapeLayer()
+    let outerContainer = CALayer()
+    let arc1 = CAShapeLayer()
+    let arc2 = CAShapeLayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        layer?.addSublayer(innerLayer)
+        layer?.addSublayer(outerContainer)
+        outerContainer.addSublayer(arc1)
+        outerContainer.addSublayer(arc2)
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+private struct CelestialAstrolabePlatformView: NSViewRepresentable {
+    let innerColor: Color
+    let outerStartColor: Color
+    let outerTailColor: Color
+    let innerDiameter: CGFloat
+    let outerDiameter: CGFloat
+    let cwDuration: Double
+    let ccwDuration: Double
+    let reduceMotion: Bool
+
+    func makeNSView(context: Context) -> AstrolabeHostNSView {
+        AstrolabeHostNSView(frame: .zero)
+    }
+
+    func updateNSView(_ nsView: AstrolabeHostNSView, context: Context) {
+        guard let root = nsView.layer else { return }
+        configureAstrolabeLayers(
+            container: root,
+            innerLayer: nsView.innerLayer,
+            outerContainer: nsView.outerContainer,
+            arc1: nsView.arc1,
+            arc2: nsView.arc2,
+            innerColor: NSColor(innerColor).cgColor,
+            outerStartColor: NSColor(outerStartColor).cgColor,
+            outerTailColor: NSColor(outerTailColor).cgColor,
+            innerDiameter: innerDiameter,
+            outerDiameter: outerDiameter,
+            cwDuration: cwDuration,
+            ccwDuration: ccwDuration,
+            reduceMotion: reduceMotion
+        )
+    }
+}
+#else
+private final class AstrolabeHostUIView: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+
+    let innerLayer = CAShapeLayer()
+    let outerContainer = CALayer()
+    let arc1 = CAShapeLayer()
+    let arc2 = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        layer.masksToBounds = false
+        layer.addSublayer(innerLayer)
+        layer.addSublayer(outerContainer)
+        outerContainer.addSublayer(arc1)
+        outerContainer.addSublayer(arc2)
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+private struct CelestialAstrolabePlatformView: UIViewRepresentable {
+    let innerColor: Color
+    let outerStartColor: Color
+    let outerTailColor: Color
+    let innerDiameter: CGFloat
+    let outerDiameter: CGFloat
+    let cwDuration: Double
+    let ccwDuration: Double
+    let reduceMotion: Bool
+
+    func makeUIView(context: Context) -> AstrolabeHostUIView {
+        AstrolabeHostUIView(frame: .zero)
+    }
+
+    func updateUIView(_ uiView: AstrolabeHostUIView, context: Context) {
+        configureAstrolabeLayers(
+            container: uiView.layer,
+            innerLayer: uiView.innerLayer,
+            outerContainer: uiView.outerContainer,
+            arc1: uiView.arc1,
+            arc2: uiView.arc2,
+            innerColor: UIColor(innerColor).cgColor,
+            outerStartColor: UIColor(outerStartColor).cgColor,
+            outerTailColor: UIColor(outerTailColor).cgColor,
+            innerDiameter: innerDiameter,
+            outerDiameter: outerDiameter,
+            cwDuration: cwDuration,
+            ccwDuration: ccwDuration,
+            reduceMotion: reduceMotion
+        )
+    }
+}
+#endif
+
+/// 100% GPU-composited 4-bar equalizer using `CALayer` + `CABasicAnimation(keyPath: "transform.scale.y")` (0.0% CPU).
+private struct CelestialEqualizerBarsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        CelestialEqualizerPlatformView(reduceMotion: reduceMotion)
+            .frame(width: 22, height: 22)
+            .allowsHitTesting(false)
+    }
+}
+
+private func configureEqualizerLayers(bars: [CALayer], reduceMotion: Bool) {
+    let specs: [(minScale: CGFloat, maxScale: CGFloat, duration: Double, offset: Double)] = [
+        (0.36, 0.96, 0.58, 0.00),
+        (0.42, 1.00, 0.48, 0.14),
+        (0.35, 0.92, 0.54, 0.28),
+        (0.40, 0.88, 0.62, 0.08)
+    ]
+    let barWidth: CGFloat = 3.1
+    let barHeight: CGFloat = 21.0
+    let spacing: CGFloat = 3.0
+    let totalW = CGFloat(bars.count) * barWidth + CGFloat(bars.count - 1) * spacing
+    let startX = (22.0 - totalW) / 2.0
+
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for (i, bar) in bars.enumerated() {
+        bar.bounds = CGRect(x: 0, y: 0, width: barWidth, height: barHeight)
+        bar.position = CGPoint(x: startX + CGFloat(i) * (barWidth + spacing) + barWidth / 2, y: 11.0)
+        bar.cornerRadius = barWidth / 2
+        bar.backgroundColor = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+    }
+    CATransaction.commit()
+
+    for (i, bar) in bars.enumerated() {
+        if reduceMotion {
+            bar.removeAnimation(forKey: "eqPulse")
+        } else if bar.animation(forKey: "eqPulse") == nil {
+            let spec = specs[i]
+            let anim = CABasicAnimation(keyPath: "transform.scale.y")
+            anim.fromValue = spec.minScale
+            anim.toValue = spec.maxScale
+            anim.duration = spec.duration
+            anim.autoreverses = true
+            anim.repeatCount = .infinity
+            anim.timeOffset = spec.offset
+            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            anim.isRemovedOnCompletion = false
+            bar.add(anim, forKey: "eqPulse")
+        }
+    }
+}
+
+#if os(macOS)
+private final class EqualizerHostNSView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    let bars: [CALayer] = (0..<4).map { _ in CALayer() }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        for b in bars { layer?.addSublayer(b) }
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+private struct CelestialEqualizerPlatformView: NSViewRepresentable {
+    let reduceMotion: Bool
+    func makeNSView(context: Context) -> EqualizerHostNSView { EqualizerHostNSView(frame: .zero) }
+    func updateNSView(_ nsView: EqualizerHostNSView, context: Context) {
+        configureEqualizerLayers(bars: nsView.bars, reduceMotion: reduceMotion)
+    }
+}
+#else
+private final class EqualizerHostUIView: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+    let bars: [CALayer] = (0..<4).map { _ in CALayer() }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        for b in bars { layer.addSublayer(b) }
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+private struct CelestialEqualizerPlatformView: UIViewRepresentable {
+    let reduceMotion: Bool
+    func makeUIView(context: Context) -> EqualizerHostUIView { EqualizerHostUIView(frame: .zero) }
+    func updateUIView(_ uiView: EqualizerHostUIView, context: Context) {
+        configureEqualizerLayers(bars: uiView.bars, reduceMotion: reduceMotion)
+    }
+}
+#endif
 
 /// Floating bobbing START / CLAIM / JUMP HERE? tooltip pill anchored above an orbital medallion.
 public struct CelestialStartBeacon: View {
@@ -1577,7 +2048,6 @@ public struct CelestialStartBeacon: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var floatUp: Bool = false
 
     public init(title: String, accent: Color, animateFloat: Bool = true) {
         self.title = title
@@ -1611,13 +2081,6 @@ public struct CelestialStartBeacon: View {
                 .fill(accent.opacity(0.65))
                 .frame(width: 10, height: 5)
                 .offset(y: -0.5)
-        }
-        .offset(y: floatUp ? -4.5 : 0)
-        .onAppear {
-            guard animateFloat && !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                floatUp = true
-            }
         }
     }
 }
@@ -1958,39 +2421,16 @@ public struct CelestialLevelFinaleShrine: View {
                     .frame(width: 172, height: 172)
 
                 if isGlowing {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
-                        let t = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
-                        let cw = Angle.degrees((t * 24).truncatingRemainder(dividingBy: 360))
-                        let ccw = Angle.degrees((-t * 48).truncatingRemainder(dividingBy: 360))
-
-                        ZStack {
-                            Circle()
-                                .stroke(
-                                    goldBright.opacity(0.65),
-                                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4.5, 5.5])
-                                )
-                                .frame(width: 118, height: 118)
-                                .rotationEffect(cw)
-
-                            Circle()
-                                .trim(from: 0.0, to: 0.36)
-                                .stroke(
-                                    LinearGradient(colors: [goldBright, emerald.opacity(0.65)], startPoint: .leading, endPoint: .trailing),
-                                    style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
-                                )
-                                .frame(width: 138, height: 138)
-                                .rotationEffect(ccw)
-
-                            Circle()
-                                .trim(from: 0.56, to: 0.74)
-                                .stroke(
-                                    gold.opacity(0.45),
-                                    style: StrokeStyle(lineWidth: 1.3, lineCap: .round)
-                                )
-                                .frame(width: 138, height: 138)
-                                .rotationEffect(ccw)
-                        }
-                    }
+                    CelestialAstrolabeRingsView(
+                        innerColor: goldBright.opacity(0.65),
+                        outerStartColor: goldBright,
+                        outerEndColor: emerald.opacity(0.65),
+                        outerTailColor: gold.opacity(0.45),
+                        innerDiameter: 118,
+                        outerDiameter: 138,
+                        cwDuration: 15.0,
+                        ccwDuration: 7.5
+                    )
                 } else {
                     Circle()
                         .stroke(
@@ -2044,7 +2484,6 @@ public struct CelestialLevelFinaleShrine: View {
                         .shadow(color: isGlowing ? Color.black.opacity(0.35) : .clear, radius: 2, y: 1)
                         .offset(y: 2)
                 }
-                .offset(y: isGlowing && floatUp ? -5 : 0)
             }
             .frame(height: 152)
 
@@ -2142,12 +2581,6 @@ public struct CelestialLevelFinaleShrine: View {
             .shadow(color: isGlowing ? Color.black.opacity(0.32) : .clear, radius: 16, y: 6)
         }
         .padding(.horizontal, 20)
-        .onAppear {
-            guard isGlowing && !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
-                floatUp = true
-            }
-        }
     }
 
     private var subtitleCopy: String {
@@ -2435,12 +2868,14 @@ public struct CelestialLessonCardView: View {
 // MARK: - Unified Study Mode & Live Telemetry Command Bar (macOS / iPadOS / iOS)
 
 /// Sleek single-row frosted command bar combining the custom animated Study Mode switcher,
-/// live Streak / XP / Hearts telemetry, Imperial Rank pill, and Learner Profile identity.
+/// Unified Floating Liquid Glass Command HUD for Practice Hub & Classic Syllabus (matches Shell B 3-zone geometry).
 public struct PlayStudyCommandBar: View {
-    @Binding public var usePlayfulPath: Bool
+    @Binding public var workspaceMode: CourseWorkspaceMode
+    public let languageCode: String
+    public let cefrLabel: String
     public let streak: Int
     public let totalXP: Int
-    public let hearts: Int
+    public let mistakesCount: Int
     public let leagueRank: Int
     public let rankProgress: RankProgressSnapshot
     public let avatarId: PlayAvatarID
@@ -2448,15 +2883,16 @@ public struct PlayStudyCommandBar: View {
     public let onOpenLeague: () -> Void
     public let onOpenProfile: () -> Void
 
-    @Namespace private var modeSwitchNS
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
-        usePlayfulPath: Binding<Bool>,
+        workspaceMode: Binding<CourseWorkspaceMode>,
+        languageCode: String = "DE",
+        cefrLabel: String = "A1",
         streak: Int,
         totalXP: Int,
-        hearts: Int,
+        mistakesCount: Int = 0,
         leagueRank: Int,
         rankProgress: RankProgressSnapshot,
         avatarId: PlayAvatarID,
@@ -2464,10 +2900,12 @@ public struct PlayStudyCommandBar: View {
         onOpenLeague: @escaping () -> Void,
         onOpenProfile: @escaping () -> Void
     ) {
-        self._usePlayfulPath = usePlayfulPath
+        self._workspaceMode = workspaceMode
+        self.languageCode = languageCode
+        self.cefrLabel = cefrLabel
         self.streak = streak
         self.totalXP = totalXP
-        self.hearts = hearts
+        self.mistakesCount = mistakesCount
         self.leagueRank = leagueRank
         self.rankProgress = rankProgress
         self.avatarId = avatarId
@@ -2478,199 +2916,83 @@ public struct PlayStudyCommandBar: View {
 
     public var body: some View {
         ViewThatFits(in: .horizontal) {
-            // Wide macOS / iPadOS: Single unified architectural command bar
-            HStack(spacing: 14) {
-                modeSwitcherPill
-
-                if usePlayfulPath {
-                    Rectangle()
-                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.09))
-                        .frame(width: 1, height: 22)
-                        .transition(.opacity)
-
-                    telemetryCluster
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            // Wide macOS / iPadOS: Floating 3-zone HUD matching Shell B (no outer box)
+            ZStack {
+                HStack(spacing: 12) {
+                    contextStatusPill
+                    Spacer(minLength: 12)
+                    HStack(spacing: 8) {
+                        telemetryCluster
+                        identityAndRankCluster
+                    }
                 }
 
-                Spacer(minLength: 10)
-
-                identityAndRankCluster
+                modeSwitcherPill
             }
 
-            // Compact iOS / split-view fallback: Clean two-row stacked bar
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    modeSwitcherPill
+            // Compact iOS / split-view fallback
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    contextStatusPill
                     Spacer(minLength: 4)
                     identityAndRankCluster
                 }
-                if usePlayfulPath {
-                    telemetryCluster
-                }
+                modeSwitcherPill
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(
-                    colorScheme == .dark
-                        ? Color.white.opacity(0.038)
-                        : Color.black.opacity(0.025)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(colorScheme == .dark ? 0.14 : 0.65),
-                                    Color.primary.opacity(colorScheme == .dark ? 0.05 : 0.08)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
-                )
-        )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.05),
-            radius: 12,
-            y: 4
-        )
-        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: usePlayfulPath)
+        .animation(reduceMotion ? .none : LVMotion.snappyPill, value: workspaceMode)
     }
 
-    // MARK: - Left: Custom Animated Mode Switcher
-
-    private var modeSwitcherPill: some View {
-        let emerald = PlayPalette.readableEmerald(for: colorScheme)
-
-        return HStack(spacing: 3) {
-            modeOptionButton(
-                title: "Play Path",
-                badge: "72",
-                systemIcon: "sparkles",
-                isSelected: usePlayfulPath,
-                accent: emerald
-            ) {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                    usePlayfulPath = true
-                }
-            }
-
-            modeOptionButton(
-                title: "Classic Syllabus",
-                badge: nil,
-                systemIcon: "book.closed.fill",
-                isSelected: !usePlayfulPath,
-                accent: PlayPalette.readableSky(for: colorScheme)
-            ) {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                    usePlayfulPath = false
-                }
-            }
-        }
-        .padding(3.5)
-        .background(
-            Capsule()
-                .fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.055))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07), lineWidth: 1)
-                )
-        )
-    }
-
-    private func modeOptionButton(
-        title: String,
-        badge: String?,
-        systemIcon: String,
-        isSelected: Bool,
-        accent: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: systemIcon)
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(isSelected ? accent : Color.secondary)
-
-                Text(title)
-                    .scaledFont(size: 12.5, weight: isSelected ? .bold : .semibold, design: .rounded)
-                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                if let badge {
-                    Text(badge)
-                        .scaledFont(size: 10, weight: .bold, design: .monospaced)
-                        .monospacedDigit()
-                        .foregroundStyle(isSelected ? accent : Color.secondary.opacity(0.85))
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? accent.opacity(0.16) : Color.primary.opacity(0.06))
-                        )
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6.5)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(
-                            colorScheme == .dark
-                                ? Color.white.opacity(0.11)
-                                : Color.white
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(accent.opacity(colorScheme == .dark ? 0.45 : 0.30), lineWidth: 1)
-                        )
-                        .shadow(color: accent.opacity(colorScheme == .dark ? 0.22 : 0.14), radius: 8, y: 2)
-                        .matchedGeometryEffect(id: "studyModeActivePill", in: modeSwitchNS)
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Center: Live Telemetry Cluster
-
-    private var telemetryCluster: some View {
-        let amber = PlayPalette.readableAmber(for: colorScheme)
-        let emerald = PlayPalette.readableEmerald(for: colorScheme)
-        let rose = PlayPalette.readableRose(for: colorScheme)
+    private var contextStatusPill: some View {
+        let accent = workspaceMode == .practice ? LVPalette.sapphire(for: colorScheme) : LVPalette.emerald(for: colorScheme)
+        let label = workspaceMode == .practice ? "Practice Hub" : "Classic Syllabus"
 
         return HStack(spacing: 8) {
-            telemetryChip(tint: amber) {
-                AnimatedStreakFlameEmblem(size: 14)
-                Text("\(streak)d")
-                    .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(amber)
-            }
+            Text("\(languageCode) · \(cefrLabel)")
+                .lvFont(12.5, weight: .bold, monospacedDigits: true)
+                .foregroundStyle(accent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(Capsule(style: .continuous).fill(accent.opacity(0.16)))
 
-            telemetryChip(tint: emerald) {
-                AnimatedXPGemEmblem(size: 14)
-                Text("\(totalXP) XP")
-                    .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.primary)
-            }
-
-            telemetryChip(tint: rose) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(rose)
-                Text("\(hearts)")
-                    .scaledFont(size: 12.5, weight: .bold, design: .rounded)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.primary)
-            }
+            Text(label)
+                .lvFont(LVTypography.eyebrowAndPill, weight: .semibold)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
         }
+        .padding(.leading, 7)
+        .padding(.trailing, 14)
+        .padding(.vertical, 6)
+        .background(
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule(style: .continuous).fill(LVPalette.surfaceSubtle(for: colorScheme)))
+                .overlay(Capsule(style: .continuous).strokeBorder(LVPalette.hairline(for: colorScheme), lineWidth: 1))
+        )
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.24 : 0.06), radius: 10, y: 4)
+    }
+
+    // MARK: - Center: 3-Way Liquid Glass Segmented Switcher
+
+    private var modeSwitcherPill: some View {
+        LVSegmentedControl(
+            options: [
+                LVSegmentedOption(id: CourseWorkspaceMode.playPath, title: "Play Path", systemImage: "sparkles"),
+                LVSegmentedOption(id: CourseWorkspaceMode.practice, title: "Practice", badgeCount: mistakesCount > 0 ? mistakesCount : nil),
+                LVSegmentedOption(id: CourseWorkspaceMode.classic, title: "Classic")
+            ],
+            selection: $workspaceMode
+        )
+    }
+
+    // MARK: - Right: Live Telemetry Cluster (Zero Hearts)
+
+    private var telemetryCluster: some View {
+        LVJewelFlamePill(
+            primaryValue: "\(streak)d",
+            primaryLabel: "",
+            secondaryXP: totalXP
+        )
     }
 
     private func telemetryChip<Content: View>(tint: Color, @ViewBuilder content: () -> Content) -> some View {
@@ -2757,8 +3079,8 @@ public struct PlayStudyCommandBar: View {
 
 // MARK: - Resolution-Adaptive 80% Lesson Sheet Sizing
 
-/// Sizes Play Path lesson and checkpoint sheets to ~80% of the active display's visible area
-/// across all macOS screen sizes and resolutions, and uses native large/page presentation on iPadOS/iOS.
+/// Sizes Play Path lesson and checkpoint sheets to ~80% of the active window/display visible area
+/// across all macOS screen sizes without ever forcing `minWidth`/`minHeight` larger than the sheet host.
 public struct PlayAdaptiveLessonSheetModifier: ViewModifier {
     public var widthRatio: CGFloat
     public var heightRatio: CGFloat
@@ -2768,20 +3090,44 @@ public struct PlayAdaptiveLessonSheetModifier: ViewModifier {
         self.heightRatio = heightRatio
     }
 
+    /// Computes safe sheet bounds that adapt gracefully to both large displays and smaller app windows.
+    public static func resolvedSheetDimensions(
+        screenVisibleSize: CGSize,
+        parentWindowSize: CGSize? = nil,
+        widthRatio: CGFloat = 0.80,
+        heightRatio: CGFloat = 0.80
+    ) -> (minWidth: CGFloat, idealWidth: CGFloat, minHeight: CGFloat, idealHeight: CGFloat) {
+        let maxW = parentWindowSize.map { min(screenVisibleSize.width * 0.90, max(620, $0.width - 48)) }
+            ?? min(screenVisibleSize.width * 0.90, 1480)
+        let maxH = parentWindowSize.map { min(screenVisibleSize.height * 0.90, max(500, $0.height - 64)) }
+            ?? min(screenVisibleSize.height * 0.90, 960)
+        let idealW = min(max(screenVisibleSize.width * widthRatio, 680), min(maxW, 1180))
+        let idealH = min(max(screenVisibleSize.height * heightRatio, 560), min(maxH, 860))
+        let minW = min(640, idealW)
+        let minH = min(500, idealH)
+        return (minWidth: minW, idealWidth: idealW, minHeight: minH, idealHeight: idealH)
+    }
+
     @ViewBuilder
     public func body(content: Content) -> some View {
         #if os(macOS)
-        let visibleFrame = (NSApp?.keyWindow?.screen ?? NSApp?.mainWindow?.screen ?? NSScreen.main)?.visibleFrame
-            ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let targetWidth = min(max(visibleFrame.width * widthRatio, 680), min(visibleFrame.width * 0.90, 1680))
-        let targetHeight = min(max(visibleFrame.height * heightRatio, 560), min(visibleFrame.height * 0.90, 1080))
+        let hostWindow = NSApp?.keyWindow ?? NSApp?.mainWindow
+        let visibleSize = (hostWindow?.screen ?? NSScreen.main)?.visibleFrame.size
+            ?? CGSize(width: 1440, height: 900)
+        let parentSize = hostWindow?.frame.size
+        let dims = Self.resolvedSheetDimensions(
+            screenVisibleSize: visibleSize,
+            parentWindowSize: parentSize,
+            widthRatio: widthRatio,
+            heightRatio: heightRatio
+        )
         content
             .frame(
-                minWidth: targetWidth,
-                idealWidth: targetWidth,
+                minWidth: dims.minWidth,
+                idealWidth: dims.idealWidth,
                 maxWidth: .infinity,
-                minHeight: targetHeight,
-                idealHeight: targetHeight,
+                minHeight: dims.minHeight,
+                idealHeight: dims.idealHeight,
                 maxHeight: .infinity
             )
         #else

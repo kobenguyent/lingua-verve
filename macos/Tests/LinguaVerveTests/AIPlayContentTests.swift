@@ -771,7 +771,7 @@ final class AIPlayContentTests: XCTestCase {
         XCTAssertNotEqual(step2Words, step3Words, "2/3 and 3/3 Vocab Blitz must present distinct word sets")
     }
 
-    func testPlayLessonSessionBuilderBuilds5CardMultimodalDecksAcrossAll288TopicsAnd3Steps() {
+    func testPlayLessonSessionBuilderBuilds6_6_8MultimodalDecksAcrossAll288TopicsAnd3Steps() {
         let store = makeIsolatedStore()
         var totalTopics = 0
 
@@ -781,13 +781,14 @@ final class AIPlayContentTests: XCTestCase {
                     totalTopics += 1
                     for kind in [PlayLessonKind.audioCloze, .sentenceBuilder, .vocabBlitz] {
                         for step in 1...3 {
+                            let expectedCount = step == 3 ? 8 : 6
                             let deck = PlayLessonSessionBuilder.buildDeck(topic: topic, kind: kind, subStep: step)
-                            XCTAssertEqual(deck.cards.count, 5, "Expected 5 cards for \(topic.id) \(kind.rawValue) step \(step)")
-                            XCTAssertEqual(Set(deck.cards.map(\.id)).count, 5, "All 5 card IDs must be unique")
+                            XCTAssertEqual(deck.cards.count, expectedCount, "Expected \(expectedCount) cards for \(topic.id) \(kind.rawValue) step \(step)")
+                            XCTAssertEqual(Set(deck.cards.map(\.id)).count, expectedCount, "All \(expectedCount) card IDs must be unique")
 
-                            // Step 3 Master must include Active Type-It production on Card 5
+                            // Step 3 Master must end with Active Type-It production capstone
                             if step == 3 {
-                                if case .activeTypeIt = deck.cards[4] {
+                                if case .activeTypeIt = deck.cards.last {
                                     // expected
                                 } else {
                                     XCTFail("Step 3 Master must end with Active Type-It production card for \(topic.id) \(kind.rawValue)")

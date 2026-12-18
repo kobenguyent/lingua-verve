@@ -703,6 +703,7 @@ public struct LearningHoursDashboardView: View {
         case .examSimulator: return PlayPalette.readableFocusLilac(for: colorScheme)
         case .aiCoach: return PlayPalette.readableAmber(for: colorScheme)
         case .preTest: return Color.indigo
+        case .resources: return PlayPalette.readableRose(for: colorScheme)
         case .fieldManual: return Color.secondary
         }
     }
