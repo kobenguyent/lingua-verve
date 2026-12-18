@@ -26,30 +26,33 @@ public enum LVTypography {
     public static let microChip: CGFloat = 12
 }
 
-/// 120Hz GPU-composited Liquid Morph spring curves and bidirectional anchored transitions.
+/// 120Hz ProMotion GPU-composited Liquid Morph spring curves and bidirectional anchored transitions.
 public enum LVMotion {
-    public static let liquidMorph: Animation = .spring(response: 0.44, dampingFraction: 0.86)
-    public static let snappyPill: Animation = .spring(response: 0.28, dampingFraction: 0.82)
-    public static let tilePop: Animation = .spring(response: 0.30, dampingFraction: 0.84)
-    public static let popoverOpen: Animation = .spring(response: 0.34, dampingFraction: 0.85)
-    public static let popoverClose: Animation = .easeIn(duration: 0.20)
+    public static let liquidMorph: Animation = .spring(response: 0.28, dampingFraction: 0.88)
+    public static let snappyPill: Animation = .spring(response: 0.20, dampingFraction: 0.86)
+    public static let tilePop: Animation = .spring(response: 0.22, dampingFraction: 0.86)
+    public static let popoverOpen: Animation = .spring(response: 0.24, dampingFraction: 0.88)
+    public static let popoverClose: Animation = .easeOut(duration: 0.16)
+    public static let stageTransition: Animation = .easeOut(duration: 0.18)
 
     public static func cardTransition(reduceMotion: Bool) -> AnyTransition {
         guard !reduceMotion else { return .opacity }
         return .asymmetric(
-            insertion: .opacity
-                .combined(with: .scale(scale: 0.985))
-                .combined(with: .offset(y: 10)),
-            removal: .opacity
-                .combined(with: .offset(x: -10))
+            insertion: .opacity.combined(with: .offset(x: 16)),
+            removal: .opacity.combined(with: .offset(x: -16))
         )
+    }
+
+    public static func stageOverlayTransition(reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .opacity.combined(with: .scale(scale: 0.988))
     }
 
     public static func popoverTransition(anchor: UnitPoint, reduceMotion: Bool) -> AnyTransition {
         guard !reduceMotion else { return .opacity }
-        return .scale(scale: 0.93, anchor: anchor)
+        return .scale(scale: 0.94, anchor: anchor)
             .combined(with: .opacity)
-            .combined(with: .offset(y: -6))
+            .combined(with: .offset(y: -4))
     }
 }
 

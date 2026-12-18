@@ -132,6 +132,8 @@ public final class CurriculumStore {
     @ObservationIgnored private var inFlightPlayPrefetches: Set<String> = []
     @ObservationIgnored private let persistSynchronously: Bool
     @ObservationIgnored private let persistQueue = DispatchQueue(label: "com.linguaverve.store.persistence", qos: .utility)
+    @ObservationIgnored private var pendingPersistWorkItem: DispatchWorkItem?
+    @ObservationIgnored private var pendingPersistSnapshot: LearnerProgressState?
 
     // Pre-indexed O(1) lookup tables (rebuilt when bundle or learnerState changes)
     @ObservationIgnored private var coursesByLanguage: [String: [IntensiveCourse]] = [:]
@@ -302,12 +304,27 @@ public final class CurriculumStore {
         }
     }
 
-    /// Blocks until any queued background persistence writes finish flushing to UserDefaults.
+    /// Blocks until any queued or debounced background persistence writes finish flushing to UserDefaults.
     public func flushPersistence() {
+        if let pending = pendingPersistWorkItem {
+            pending.cancel()
+            pendingPersistWorkItem = nil
+            if let snapshot = pendingPersistSnapshot {
+                pendingPersistSnapshot = nil
+                let storage = defaults
+                let key = learnerStateKey
+                persistQueue.sync {
+                    if let encoded = try? JSONEncoder().encode(snapshot) {
+                        storage.set(encoded, forKey: key)
+                    }
+                }
+                return
+            }
+        }
         persistQueue.sync {}
     }
 
-    private func persistLearnerState(writeLocalBackup: Bool = true) {
+    private func persistLearnerState(writeLocalBackup: Bool = true, debounced: Bool = false) {
         let snapshot = learnerState
         let storage = defaults
         let key = learnerStateKey
@@ -319,7 +336,25 @@ public final class CurriculumStore {
             if writeLocalBackup {
                 try? manager.writeSnapshot(snapshot)
             }
+        } else if debounced && !writeLocalBackup {
+            pendingPersistWorkItem?.cancel()
+            pendingPersistSnapshot = snapshot
+            let work = DispatchWorkItem { [weak self] in
+                if let encoded = try? JSONEncoder().encode(snapshot) {
+                    storage.set(encoded, forKey: key)
+                }
+                DispatchQueue.main.async {
+                    if self?.pendingPersistSnapshot == snapshot {
+                        self?.pendingPersistSnapshot = nil
+                    }
+                }
+            }
+            pendingPersistWorkItem = work
+            persistQueue.asyncAfter(deadline: .now() + 0.14, execute: work)
         } else {
+            pendingPersistWorkItem?.cancel()
+            pendingPersistWorkItem = nil
+            pendingPersistSnapshot = nil
             persistQueue.async {
                 if let encoded = try? JSONEncoder().encode(snapshot) {
                     storage.set(encoded, forKey: key)
@@ -913,15 +948,64 @@ public final class CurriculumStore {
         return cp
     }
 
+    private static func isSameCheckpointProgress(_ lhs: PlaySessionCheckpoint?, _ rhs: PlaySessionCheckpoint) -> Bool {
+        guard let lhs else { return false }
+        return lhs.lessonId == rhs.lessonId &&
+            lhs.subStep == rhs.subStep &&
+            lhs.deck.id == rhs.deck.id &&
+            lhs.currentIndex == rhs.currentIndex &&
+            lhs.isReviewingMistakes == rhs.isReviewingMistakes &&
+            lhs.activeQueue.count == rhs.activeQueue.count &&
+            lhs.mistakeQueue.count == rhs.mistakeQueue.count &&
+            lhs.firstTryCorrectCount == rhs.firstTryCorrectCount &&
+            lhs.firstTryAttemptedIds == rhs.firstTryAttemptedIds &&
+            lhs.currentCombo == rhs.currentCombo &&
+            lhs.bestCombo == rhs.bestCombo
+    }
+
+    /// Batches mid-session checkpoint saving and seen-prompt history into a single state update + coalesced write,
+    /// avoiding redundant SwiftUI invalidations during lesson card transitions.
+    public func recordPlayCardProgress(checkpoint: PlaySessionCheckpoint?, seenPrompt: String?) {
+        var didMutate = false
+
+        if let checkpoint, checkpoint.hasMeaningfulProgress, !checkpoint.activeQueue.isEmpty {
+            let key = PlaySessionCheckpoint.storageKey(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
+            if !Self.isSameCheckpointProgress(learnerState.playProfile.activeSessionCheckpoints[key], checkpoint) {
+                learnerState.playProfile.activeSessionCheckpoints[key] = checkpoint
+                pruneCheckpointsIfNeeded()
+                didMutate = true
+            }
+        }
+
+        if let rawSig = seenPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !rawSig.isEmpty {
+            var recent = learnerState.playProfile.recentPlayPromptKeys
+            if recent.last != rawSig {
+                recent.removeAll { $0 == rawSig }
+                recent.append(rawSig)
+                let maxRecent = 96
+                if recent.count > maxRecent {
+                    recent = Array(recent.suffix(maxRecent))
+                }
+                learnerState.playProfile.recentPlayPromptKeys = recent
+                didMutate = true
+            }
+        }
+
+        if didMutate {
+            persistLearnerState(writeLocalBackup: false, debounced: true)
+        }
+    }
+
     public func savePlaySessionCheckpoint(_ checkpoint: PlaySessionCheckpoint) {
         let key = PlaySessionCheckpoint.storageKey(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
         guard checkpoint.hasMeaningfulProgress, !checkpoint.activeQueue.isEmpty else {
             clearPlaySessionCheckpoint(lessonId: checkpoint.lessonId, subStep: checkpoint.subStep)
             return
         }
+        guard !Self.isSameCheckpointProgress(learnerState.playProfile.activeSessionCheckpoints[key], checkpoint) else { return }
         learnerState.playProfile.activeSessionCheckpoints[key] = checkpoint
         pruneCheckpointsIfNeeded()
-        persistLearnerState(writeLocalBackup: false)
+        persistLearnerState(writeLocalBackup: false, debounced: true)
     }
 
     public func clearPlaySessionCheckpoint(lessonId: String, subStep: Int) {
@@ -947,7 +1031,7 @@ public final class CurriculumStore {
             return
         }
         learnerState.playProfile.activeStoryCheckpoints[key] = checkpoint
-        persistLearnerState(writeLocalBackup: false)
+        persistLearnerState(writeLocalBackup: false, debounced: true)
     }
 
     public func clearPlayStoryCheckpoint(lessonId: String, subStep: Int) {
@@ -973,7 +1057,7 @@ public final class CurriculumStore {
             return
         }
         learnerState.playProfile.activeQuestCheckpoints[key] = checkpoint
-        persistLearnerState(writeLocalBackup: false)
+        persistLearnerState(writeLocalBackup: false, debounced: true)
     }
 
     public func clearPlayQuestCheckpoint(lessonId: String, subStep: Int) {

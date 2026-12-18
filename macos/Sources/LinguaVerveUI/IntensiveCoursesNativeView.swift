@@ -274,6 +274,7 @@ public struct IntensiveCoursesNativeView: View {
                 }
             }
         }
+        .animation(GoldenGateMetrics.contentFade, value: workspaceMode)
         .sheet(isPresented: $showProfileSheet) {
             LearnerProfileSheetView(store: store)
                 .applyAppFontScale(store)

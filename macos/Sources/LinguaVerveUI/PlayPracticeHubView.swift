@@ -465,7 +465,7 @@ public struct PlayPracticeHubView: View {
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(spacing: 0) {
-                    LVGlassCard(cornerRadius: LVRadius.card, contentPadding: 0) {
+                    LVGlassCard(cornerRadius: LVRadius.card, contentPadding: 0, useMaterial: false) {
                         PlayLessonSessionView(
                             store: store,
                             topic: launch.topic,

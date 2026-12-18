@@ -39,6 +39,12 @@ public struct PlayfulPathNativeView: View {
     private final class StreamScrollTracker {
         var currentOffset: CGFloat = 0
         var popoverOpenOffset: CGFloat = 0
+        var cachedTopicCount: Int = -1
+        var cachedLevelUnlocked: Bool? = nil
+        var cachedAnchors: [(topicNumber: Int, y: CGFloat)] = []
+        var cachedActiveTopicNum: Int = 1
+        var cachedCompletedCount: Int = -1
+        var cachedCourseLevel: CEFRLevel? = nil
     }
     @State private var popoverLessonId: String? = nil
     @State private var scrollTracker = StreamScrollTracker()
@@ -62,6 +68,10 @@ public struct PlayfulPathNativeView: View {
 
     private var isAnySheetPresented: Bool {
         activeActivity != nil || guidebookTopic != nil || jumpTestTarget != nil || showAISettingsSheet
+    }
+
+    private var isFocusOverlayActive: Bool {
+        activeActivity != nil || jumpTestTarget != nil
     }
 
     private var levelTopics: [PlayTopicUnit] {
@@ -168,6 +178,8 @@ public struct PlayfulPathNativeView: View {
                     .frame(maxWidth: 1240, maxHeight: .infinity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .opacity(isFocusOverlayActive ? 0 : 1)
+                .allowsHitTesting(!isFocusOverlayActive)
 
                 // Tap-outside scrim to smoothly close anchored HUD popovers
                 if showCourseMenuPopover || (!showDockedGoalsRail && showGoalsPopover) {
@@ -207,14 +219,14 @@ public struct PlayfulPathNativeView: View {
                     }
                     .id(selection.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
+                    .transition(LVMotion.stageOverlayTransition(reduceMotion: reduceMotion))
                     .zIndex(100)
                 }
 
                 // Full-bleed Focus Mode Checkpoint / Placement Test Stage
                 if let target = jumpTestTarget {
                     PlayJumpTestSheetView(store: store, target: target) { gainedXP in
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        withAnimation(reduceMotion ? .none : LVMotion.liquidMorph) {
                             switch target {
                             case .level(let level):
                                 store.courseLevel = level
@@ -234,7 +246,7 @@ public struct PlayfulPathNativeView: View {
                     }
                     .id(target.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
+                    .transition(LVMotion.stageOverlayTransition(reduceMotion: reduceMotion))
                     .zIndex(110)
                 }
             }
@@ -1570,7 +1582,7 @@ public struct PlayfulPathNativeView: View {
             return "\(doneCount)/\(totalCount) DONE"
         }()
 
-        return LVGlassCard(cornerRadius: LVRadius.panel, contentPadding: 0) {
+        return LVGlassCard(cornerRadius: LVRadius.panel, contentPadding: 0, useMaterial: false) {
             VStack(spacing: 0) {
                 // Layout 2 Pinned Topic Header Bar (completely above ScrollView — zero scroll overlap!)
                 if let topic = currentTopic {
@@ -1874,19 +1886,23 @@ public struct PlayfulPathNativeView: View {
 
                     if d.isJumpNode {
                         CelestialJumpAheadNodeButton(accentColor: topicAccent) {
-                            if isCurrentLevelUnlocked {
-                                jumpTestTarget = .topic(d.topic)
-                            } else {
-                                jumpTestTarget = .level(d.topic.level)
+                            withAnimation(reduceMotion ? .none : LVMotion.stageTransition) {
+                                if isCurrentLevelUnlocked {
+                                    jumpTestTarget = .topic(d.topic)
+                                } else {
+                                    jumpTestTarget = .level(d.topic.level)
+                                }
                             }
                         }
                         .position(x: pt.x, y: pt.y)
 
                         Button {
-                            if isCurrentLevelUnlocked {
-                                jumpTestTarget = .topic(d.topic)
-                            } else {
-                                jumpTestTarget = .level(d.topic.level)
+                            withAnimation(reduceMotion ? .none : LVMotion.stageTransition) {
+                                if isCurrentLevelUnlocked {
+                                    jumpTestTarget = .topic(d.topic)
+                                } else {
+                                    jumpTestTarget = .level(d.topic.level)
+                                }
                             }
                         } label: {
                             VStack(alignment: labelOnRight ? .leading : .trailing, spacing: 2.5) {
@@ -1919,7 +1935,8 @@ public struct PlayfulPathNativeView: View {
                             isChest: d.isChest,
                             isClaimedChest: d.isClaimed,
                             completedSubSteps: subStepsDone,
-                            totalSubSteps: 3
+                            totalSubSteps: 3,
+                            isPaused: isAnySheetPresented
                         ) {
                             handleNodeTap(topic: d.topic, lesson: d.lesson, isUnlocked: d.isLessonUnlocked)
                         }
@@ -2655,11 +2672,13 @@ public struct PlayfulPathNativeView: View {
             Button {
                 popoverLessonId = nil
                 store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind)
-                activeActivity = PlayActivitySelection(
-                    topic: topic,
-                    lesson: lesson,
-                    initialSubStep: launchStep
-                )
+                withAnimation(reduceMotion ? .none : LVMotion.stageTransition) {
+                    activeActivity = PlayActivitySelection(
+                        topic: topic,
+                        lesson: lesson,
+                        initialSubStep: launchStep
+                    )
+                }
             } label: {
                 HStack(spacing: 8) {
                     Text(savedResumeBadge != nil ? "Resume Lesson" : ctaLabel)
@@ -2737,7 +2756,7 @@ public struct PlayfulPathNativeView: View {
             }
             return
         }
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+        withAnimation(reduceMotion ? .none : LVMotion.popoverOpen) {
             if popoverLessonId == lesson.id {
                 popoverLessonId = nil
             } else {
@@ -3090,15 +3109,22 @@ private extension PlayfulPathNativeView {
     private func handleStreamScrollOffset(_ scrollOffset: CGFloat) {
         scrollTracker.currentOffset = scrollOffset
         if popoverLessonId != nil && abs(scrollOffset - scrollTracker.popoverOpenOffset) > 140 {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+            withAnimation(reduceMotion ? .none : LVMotion.popoverClose) {
                 popoverLessonId = nil
             }
         }
-        let topicAnchors = Self.computeTopicAnchorYs(
-            topicCount: levelTopics.count,
-            lessonsPerTopic: 6,
-            isLevelUnlocked: isCurrentLevelUnlocked
-        )
+        let topicCount = levelTopics.count
+        let unlocked = isCurrentLevelUnlocked
+        if scrollTracker.cachedTopicCount != topicCount || scrollTracker.cachedLevelUnlocked != unlocked {
+            scrollTracker.cachedTopicCount = topicCount
+            scrollTracker.cachedLevelUnlocked = unlocked
+            scrollTracker.cachedAnchors = Self.computeTopicAnchorYs(
+                topicCount: topicCount,
+                lessonsPerTopic: 6,
+                isLevelUnlocked: unlocked
+            )
+        }
+        let topicAnchors = scrollTracker.cachedAnchors
         var resolved = 1
         for (topicNum, anchorY) in topicAnchors {
             if scrollOffset + 135 >= anchorY {
@@ -3108,11 +3134,17 @@ private extension PlayfulPathNativeView {
         if resolved != visibleTopicNumber {
             visibleTopicNumber = resolved
         }
-        let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
+        let completedCount = store.playProfile.completedLessonIds.count
+        if scrollTracker.cachedCompletedCount != completedCount || scrollTracker.cachedCourseLevel != store.courseLevel {
+            scrollTracker.cachedCompletedCount = completedCount
+            scrollTracker.cachedCourseLevel = store.courseLevel
+            scrollTracker.cachedActiveTopicNum = store.activePlayTopicNumber(for: store.courseLevel)
+        }
+        let activeNum = scrollTracker.cachedActiveTopicNum
         let activeAnchorY = topicAnchors.first(where: { $0.topicNumber == activeNum })?.y ?? 0
         let shouldShow = abs(scrollOffset - activeAnchorY) > 320
         if shouldShow != showScrollToActiveButton {
-            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+            withAnimation(reduceMotion ? .none : LVMotion.snappyPill) {
                 showScrollToActiveButton = shouldShow
             }
         }

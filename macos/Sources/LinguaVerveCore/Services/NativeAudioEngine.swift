@@ -272,26 +272,55 @@ public struct DialogueTurn: Equatable, Sendable {
 }
 
 private final class SpeechTurnDelegate: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
-    var speakerByUtteranceId: [ObjectIdentifier: String] = [:]
-    var onSpeakerChange: (@Sendable (String?) -> Void)?
-    var onFinishAll: (@Sendable () -> Void)?
+    private let lock = NSLock()
+    private var entriesByUtteranceId: [ObjectIdentifier: (speaker: String, generation: UInt64)] = [:]
+    var onSpeakerChange: (@Sendable (String?, UInt64) -> Void)?
+    var onFinishAll: (@Sendable (UInt64) -> Void)?
+
+    func register(utterance: AVSpeechUtterance, speaker: String, generation: UInt64) {
+        lock.lock()
+        entriesByUtteranceId[ObjectIdentifier(utterance)] = (speaker, generation)
+        lock.unlock()
+    }
+
+    func clearAll() {
+        lock.lock()
+        entriesByUtteranceId.removeAll()
+        lock.unlock()
+    }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-        let name = speakerByUtteranceId[ObjectIdentifier(utterance)]
-        onSpeakerChange?(name)
+        lock.lock()
+        let entry = entriesByUtteranceId[ObjectIdentifier(utterance)]
+        lock.unlock()
+        if let entry {
+            onSpeakerChange?(entry.speaker.isEmpty ? nil : entry.speaker, entry.generation)
+        }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        speakerByUtteranceId.removeValue(forKey: ObjectIdentifier(utterance))
-        if speakerByUtteranceId.isEmpty {
-            onSpeakerChange?(nil)
-            onFinishAll?()
+        lock.lock()
+        let entry = entriesByUtteranceId.removeValue(forKey: ObjectIdentifier(utterance))
+        let remainingForGen = entry.map { gen in
+            entriesByUtteranceId.values.contains { $0.generation == gen.generation }
+        } ?? false
+        lock.unlock()
+        if let entry, !remainingForGen {
+            onSpeakerChange?(nil, entry.generation)
+            onFinishAll?(entry.generation)
         }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        speakerByUtteranceId.removeAll()
-        onSpeakerChange?(nil)
+        lock.lock()
+        let entry = entriesByUtteranceId.removeValue(forKey: ObjectIdentifier(utterance))
+        if let entry {
+            entriesByUtteranceId = entriesByUtteranceId.filter { $0.value.generation != entry.generation }
+        }
+        lock.unlock()
+        if let entry {
+            onSpeakerChange?(nil, entry.generation)
+        }
     }
 }
 
@@ -595,15 +624,18 @@ public final class NativeAudioEngine {
         options: []
     )
 
-    private var synthesizer = AVSpeechSynthesizer()
-    private let speechDelegate = SpeechTurnDelegate()
-    private let playbackDelegate = AudioPlaybackDelegate()
-    private var audioPlayer: AVAudioPlayer?
-    private var neuralTask: Task<Void, Never>?
-    private var neuralCache: [String: Data] = [:]
-    private var neuralCacheOrder: [String] = []
-    private let cacheDirectory: URL?
-    private let defaults: UserDefaults
+    @ObservationIgnored private var synthesizer = AVSpeechSynthesizer()
+    @ObservationIgnored private let speechDelegate = SpeechTurnDelegate()
+    @ObservationIgnored private let speechQueue = DispatchQueue(label: "com.linguaverve.audio.speech", qos: .userInteractive)
+    @ObservationIgnored private let generationLock = NSLock()
+    @ObservationIgnored private var speechGeneration: UInt64 = 0
+    @ObservationIgnored private let playbackDelegate = AudioPlaybackDelegate()
+    @ObservationIgnored private var audioPlayer: AVAudioPlayer?
+    @ObservationIgnored private var neuralTask: Task<Void, Never>?
+    @ObservationIgnored private var neuralCache: [String: Data] = [:]
+    @ObservationIgnored private var neuralCacheOrder: [String] = []
+    @ObservationIgnored private let cacheDirectory: URL?
+    @ObservationIgnored private let defaults: UserDefaults
     #if os(macOS)
     @ObservationIgnored private var cachedTinkSound: NSSound?
     @ObservationIgnored private var didLoadTinkSound: Bool = false
@@ -639,17 +671,40 @@ public final class NativeAudioEngine {
             self.voiceSettings = VoiceSettings()
         }
         self.synthesizer.delegate = self.speechDelegate
-        self.speechDelegate.onSpeakerChange = { [weak self] name in
+        self.speechDelegate.onSpeakerChange = { [weak self] name, generation in
             Task { @MainActor in
-                self?.activeSpeakerName = name
+                guard let self, self.currentSpeechGeneration() == generation else { return }
+                if self.activeSpeakerName != name {
+                    self.activeSpeakerName = name
+                }
             }
         }
-        self.speechDelegate.onFinishAll = { [weak self] in
+        self.speechDelegate.onFinishAll = { [weak self] generation in
             Task { @MainActor in
-                self?.currentlySpeakingText = nil
-                self?.activeSpeakerName = nil
+                guard let self, self.currentSpeechGeneration() == generation else { return }
+                if self.currentlySpeakingText != nil {
+                    self.currentlySpeakingText = nil
+                }
+                if self.activeSpeakerName != nil {
+                    self.activeSpeakerName = nil
+                }
             }
         }
+    }
+
+    private func nextSpeechGeneration() -> UInt64 {
+        generationLock.lock()
+        speechGeneration &+= 1
+        let next = speechGeneration
+        generationLock.unlock()
+        return next
+    }
+
+    private func currentSpeechGeneration() -> UInt64 {
+        generationLock.lock()
+        let current = speechGeneration
+        generationLock.unlock()
+        return current
     }
 
     /// Populates the cached voice descriptor catalog if not yet loaded.
@@ -885,12 +940,14 @@ public final class NativeAudioEngine {
         let useSlow = slow ?? slowPace
         let bcp47 = accentOverride?.replacingOccurrences(of: "_", with: "-")
             ?? activeAccentCode(for: languageId)
+        let cfg = voiceSettings
 
-        stopSpeech()
-        currentlySpeakingText = trimmed
+        let generation = stopSpeechInternal(clearDisplayState: false)
+        if currentlySpeakingText != trimmed {
+            currentlySpeakingText = trimmed
+        }
 
-        if isNeuralProviderReady(for: voiceSettings) {
-            let cfg = voiceSettings
+        if isNeuralProviderReady(for: cfg) {
             neuralTask = Task { [weak self] in
                 guard let self else { return }
                 await self.speakWithNeuralProvider(text: trimmed, bcp47: bcp47, slow: useSlow, cfg: cfg)
@@ -898,7 +955,31 @@ public final class NativeAudioEngine {
             return
         }
 
-        speakWithSystemVoice(text: trimmed, bcp47: bcp47, slow: useSlow, cfg: voiceSettings)
+        dispatchSystemSpeech(text: trimmed, bcp47: bcp47, slow: useSlow, cfg: cfg, generation: generation)
+    }
+
+    private func dispatchSystemSpeech(
+        text: String,
+        bcp47: String,
+        slow: Bool,
+        cfg: VoiceSettings,
+        generation: UInt64,
+        completion: (@Sendable (AVSpeechSynthesisVoice?) -> Void)? = nil
+    ) {
+        speechQueue.async { [weak self] in
+            guard let self, self.currentSpeechGeneration() == generation else {
+                completion?(nil)
+                return
+            }
+            let picked = self.speakWithSystemVoice(
+                text: text,
+                bcp47: bcp47,
+                slow: slow,
+                cfg: cfg,
+                generation: generation
+            )
+            completion?(picked)
+        }
     }
 
     public func previewVoice(
@@ -907,14 +988,26 @@ public final class NativeAudioEngine {
         overrideSettings: VoiceSettings? = nil
     ) async -> (ok: Bool, summary: String) {
         let cfg = overrideSettings ?? voiceSettings
-        stopSpeech()
-        currentlySpeakingText = text
+        let generation = stopSpeechInternal(clearDisplayState: false)
+        if currentlySpeakingText != text {
+            currentlySpeakingText = text
+        }
 
         if isNeuralProviderReady(for: cfg) {
             return await speakWithNeuralProvider(text: text, bcp47: accentCode, slow: false, cfg: cfg)
         }
 
-        let voice = speakWithSystemVoice(text: text, bcp47: accentCode, slow: false, cfg: cfg)
+        let voice: AVSpeechSynthesisVoice? = await withCheckedContinuation { continuation in
+            dispatchSystemSpeech(
+                text: text,
+                bcp47: accentCode,
+                slow: false,
+                cfg: cfg,
+                generation: generation
+            ) { picked in
+                continuation.resume(returning: picked)
+            }
+        }
         if let voice {
             return (true, "On-Device · \(Self.friendlyDisplayName(for: voice)) (\(voice.language))")
         }
@@ -922,18 +1015,34 @@ public final class NativeAudioEngine {
     }
 
     public func stopSpeech() {
+        _ = stopSpeechInternal(clearDisplayState: true)
+    }
+
+    @discardableResult
+    private func stopSpeechInternal(clearDisplayState: Bool) -> UInt64 {
+        let generation = nextSpeechGeneration()
         neuralTask?.cancel()
         neuralTask = nil
         audioPlayer?.stop()
         audioPlayer = nil
         playbackDelegate.resumeOnce()
-        speechDelegate.speakerByUtteranceId.removeAll()
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
+        speechDelegate.clearAll()
+        speechQueue.async { [weak self] in
+            guard let self else { return }
+            if self.synthesizer.isSpeaking {
+                self.synthesizer.stopSpeaking(at: .immediate)
+            }
         }
-        isLoadingNeuralAudio = false
-        currentlySpeakingText = nil
-        activeSpeakerName = nil
+        if isLoadingNeuralAudio {
+            isLoadingNeuralAudio = false
+        }
+        if clearDisplayState {
+            if currentlySpeakingText != nil { currentlySpeakingText = nil }
+            if activeSpeakerName != nil { activeSpeakerName = nil }
+        } else if activeSpeakerName != nil {
+            activeSpeakerName = nil
+        }
+        return generation
     }
 
     // MARK: - Human Neural Voice Ranking & Robotic Filtering
@@ -1660,8 +1769,10 @@ public final class NativeAudioEngine {
         text: String,
         bcp47: String,
         slow: Bool,
-        cfg: VoiceSettings
+        cfg: VoiceSettings,
+        generation: UInt64
     ) -> AVSpeechSynthesisVoice? {
+        guard currentSpeechGeneration() == generation else { return nil }
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
@@ -1675,7 +1786,7 @@ public final class NativeAudioEngine {
             synthesizer = AVSpeechSynthesizer()
             synthesizer.delegate = speechDelegate
         }
-        speechDelegate.speakerByUtteranceId.removeAll()
+        speechDelegate.clearAll()
 
         let catalog = Self.systemVoiceCatalog()
         let voices = catalog.voices
@@ -1754,7 +1865,7 @@ public final class NativeAudioEngine {
                 } else {
                     utterance.postUtteranceDelay = 0.04
                 }
-                speechDelegate.speakerByUtteranceId[ObjectIdentifier(utterance)] = turn.speaker
+                speechDelegate.register(utterance: utterance, speaker: turn.speaker, generation: generation)
                 synthesizer.speak(utterance)
             }
 
@@ -1777,7 +1888,7 @@ public final class NativeAudioEngine {
             }
             utterance.pitchMultiplier = 1.0
             utterance.prefersAssistiveTechnologySettings = false
-            speechDelegate.speakerByUtteranceId[ObjectIdentifier(utterance)] = ""
+            speechDelegate.register(utterance: utterance, speaker: "", generation: generation)
             synthesizer.speak(utterance)
         } else {
             // Compact fallback voices benefit from gentle phrase pacing
@@ -1795,7 +1906,7 @@ public final class NativeAudioEngine {
                 utterance.prefersAssistiveTechnologySettings = false
                 utterance.preUtteranceDelay = idx == 0 ? 0.02 : 0.04
                 utterance.postUtteranceDelay = idx < phrases.count - 1 ? 0.12 : 0.04
-                speechDelegate.speakerByUtteranceId[ObjectIdentifier(utterance)] = ""
+                speechDelegate.register(utterance: utterance, speaker: "", generation: generation)
                 synthesizer.speak(utterance)
             }
         }
@@ -1958,9 +2069,10 @@ public final class NativeAudioEngine {
             if Task.isCancelled { return (false, "Cancelled") }
             let notice = "Neural dialogue unavailable (\(error.localizedDescription)) — fell back to on-device multi-speaker voice."
             let fullReconstructed = turns.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
+            let gen = currentSpeechGeneration()
             await MainActor.run {
                 self.lastVoiceNotice = notice
-                _ = self.speakWithSystemVoice(text: fullReconstructed, bcp47: bcp47, slow: slow, cfg: cfg)
+                self.dispatchSystemSpeech(text: fullReconstructed, bcp47: bcp47, slow: slow, cfg: cfg, generation: gen)
             }
             return (false, notice)
         }
@@ -2137,9 +2249,10 @@ public final class NativeAudioEngine {
         } catch {
             if Task.isCancelled { return (false, "Cancelled") }
             let notice = "Neural TTS unavailable (\(error.localizedDescription)) — fell back to on-device Siri/Neural voice."
+            let gen = currentSpeechGeneration()
             await MainActor.run {
                 self.lastVoiceNotice = notice
-                _ = self.speakWithSystemVoice(text: fallbackFullText, bcp47: bcp47, slow: slow, cfg: cfg)
+                self.dispatchSystemSpeech(text: fallbackFullText, bcp47: bcp47, slow: slow, cfg: cfg, generation: gen)
             }
             return (false, notice)
         }

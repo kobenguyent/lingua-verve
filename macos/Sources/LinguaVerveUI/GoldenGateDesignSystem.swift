@@ -8,10 +8,10 @@ public enum GoldenGateMetrics {
     public static let pillCornerRadius: CGFloat = 999
     public static let editorialMaxWidth: CGFloat = 980
 
-    public static let springTransition: Animation = .spring(response: 0.34, dampingFraction: 0.84)
-    public static let snappySpring: Animation = .spring(response: 0.26, dampingFraction: 0.82)
-    public static let panelAnimation: Animation = .smooth(duration: 0.28, extraBounce: 0)
-    public static let contentFade: Animation = .easeInOut(duration: 0.20)
+    public static let springTransition: Animation = .spring(response: 0.26, dampingFraction: 0.88)
+    public static let snappySpring: Animation = .spring(response: 0.20, dampingFraction: 0.86)
+    public static let panelAnimation: Animation = .smooth(duration: 0.22, extraBounce: 0)
+    public static let contentFade: Animation = .easeOut(duration: 0.16)
 }
 
 // MARK: - Smooth Height-Masked Collapsible Containers
@@ -146,7 +146,7 @@ public struct GoldenGateCollapsiblePanel<Content: View>: View {
                     animProgress = 0.0
                 }
                 unmountTask = Task {
-                    try? await Task.sleep(nanoseconds: 310_000_000)
+                    try? await Task.sleep(nanoseconds: 240_000_000)
                     guard !Task.isCancelled else { return }
                     await MainActor.run {
                         if !isExpanded {

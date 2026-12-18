@@ -20,7 +20,7 @@ public struct SilkyTactileButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? pressedScale : 1.0)
             .brightness(configuration.isPressed ? -0.025 : 0)
-            .animation(.spring(response: 0.24, dampingFraction: 0.84), value: configuration.isPressed)
+            .animation(.spring(response: 0.18, dampingFraction: 0.86), value: configuration.isPressed)
     }
 }
 
@@ -92,12 +92,7 @@ public struct SilkyHoverModifier: ViewModifier {
                     .allowsHitTesting(false)
             )
             .scaleEffect(active && !reduceMotion ? hoverScale : 1.0)
-            .shadow(
-                color: active ? glowColor.opacity(colorScheme == .dark ? 0.24 : 0.16) : .clear,
-                radius: active ? 12 : 0,
-                y: active ? 4 : 0
-            )
-            .animation(.spring(response: 0.36, dampingFraction: 0.86), value: active)
+            .animation(.easeOut(duration: 0.14), value: active)
             .contentShape(shape)
             .onHover { hovering in
                 guard isEnabled else { return }
@@ -1098,6 +1093,80 @@ public struct CelestialStarfieldBackdrop: View {
                 context.fill(dots, with: .color(dotColor))
             }
         }
+        .drawingGroup()
+        .allowsHitTesting(false)
+    }
+}
+
+/// GPU-rasterized ambient stage backdrop (dot matrix + twin radial glows) cached as a single Metal texture
+/// so lesson card animations never trigger per-frame Canvas redraws.
+public struct PlayStageAmbientBackdrop: View, Equatable {
+    public let accentColor: Color
+    public let colorScheme: ColorScheme
+
+    public init(accentColor: Color, colorScheme: ColorScheme) {
+        self.accentColor = accentColor
+        self.colorScheme = colorScheme
+    }
+
+    public static func == (lhs: PlayStageAmbientBackdrop, rhs: PlayStageAmbientBackdrop) -> Bool {
+        lhs.colorScheme == rhs.colorScheme && lhs.accentColor == rhs.accentColor
+    }
+
+    public var body: some View {
+        let isDark = colorScheme == .dark
+        let baseBG: Color = {
+            if isDark {
+                return Color(red: 0.11, green: 0.115, blue: 0.125)
+            }
+            #if os(macOS)
+            return Color(nsColor: .windowBackgroundColor)
+            #else
+            return Color(uiColor: .systemGroupedBackground)
+            #endif
+        }()
+
+        ZStack {
+            baseBG
+
+            RadialGradient(
+                colors: [
+                    accentColor.opacity(isDark ? 0.09 : 0.06),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.5, y: 0.18),
+                startRadius: 20,
+                endRadius: 520
+            )
+
+            RadialGradient(
+                colors: [
+                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.045 : 0.03),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.5, y: 0.88),
+                startRadius: 20,
+                endRadius: 420
+            )
+
+            Canvas { ctx, size in
+                let step: CGFloat = 28
+                let dotColor = Color.primary.opacity(isDark ? 0.045 : 0.04)
+                var dots = Path()
+                var y: CGFloat = 14
+                while y < size.height {
+                    var x: CGFloat = 14
+                    while x < size.width {
+                        dots.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
+                        x += step
+                    }
+                    y += step
+                }
+                ctx.fill(dots, with: .color(dotColor))
+            }
+        }
+        .drawingGroup()
+        .ignoresSafeArea()
         .allowsHitTesting(false)
     }
 }
@@ -1460,6 +1529,7 @@ public struct CelestialOrbitalNodeButton: View {
     public let isClaimedChest: Bool
     public let completedSubSteps: Int
     public let totalSubSteps: Int
+    public let isPaused: Bool
     public let action: () -> Void
 
     @State private var isHovered: Bool = false
@@ -1476,6 +1546,7 @@ public struct CelestialOrbitalNodeButton: View {
         isClaimedChest: Bool = false,
         completedSubSteps: Int = 0,
         totalSubSteps: Int = 3,
+        isPaused: Bool = false,
         action: @escaping () -> Void
     ) {
         self.systemIcon = systemIcon
@@ -1487,6 +1558,7 @@ public struct CelestialOrbitalNodeButton: View {
         self.isClaimedChest = isClaimedChest
         self.completedSubSteps = completedSubSteps
         self.totalSubSteps = max(1, totalSubSteps)
+        self.isPaused = isPaused
         self.action = action
     }
 
@@ -1499,7 +1571,7 @@ public struct CelestialOrbitalNodeButton: View {
         Button(action: action) {
             ZStack {
                 // Floating bobbing START / CLAIM beacon above the active orb
-                if isActive || isGoldActive {
+                if (isActive || isGoldActive) && !isPaused {
                     CelestialStartBeacon(
                         title: isGoldActive ? "CLAIM" : "START",
                         accent: isGoldActive ? gold : emerald
@@ -1526,17 +1598,19 @@ public struct CelestialOrbitalNodeButton: View {
                         .frame(width: 104, height: 104)
                         .allowsHitTesting(false)
 
-                    CelestialAstrolabeRingsView(
-                        innerColor: (isGoldActive ? gold : sky).opacity(0.60),
-                        outerStartColor: (isGoldActive ? Color(red: 0.99, green: 0.83, blue: 0.30) : emerald).opacity(0.90),
-                        outerEndColor: (isGoldActive ? gold : sky).opacity(0.18),
-                        outerTailColor: (isGoldActive ? gold : sky).opacity(0.48),
-                        innerDiameter: 76,
-                        outerDiameter: 90,
-                        cwDuration: 12.86,
-                        ccwDuration: 6.67
-                    )
-                    .allowsHitTesting(false)
+                    if !isPaused {
+                        CelestialAstrolabeRingsView(
+                            innerColor: (isGoldActive ? gold : sky).opacity(0.60),
+                            outerStartColor: (isGoldActive ? Color(red: 0.99, green: 0.83, blue: 0.30) : emerald).opacity(0.90),
+                            outerEndColor: (isGoldActive ? gold : sky).opacity(0.18),
+                            outerTailColor: (isGoldActive ? gold : sky).opacity(0.48),
+                            innerDiameter: 76,
+                            outerDiameter: 90,
+                            cwDuration: 12.86,
+                            ccwDuration: 6.67
+                        )
+                        .allowsHitTesting(false)
+                    }
                 }
 
                 // Concentric outer sub-lesson progress ring surrounding every unlocked playable medallion (1/3 -> 2/3 -> 3/3 Gold)
@@ -1577,8 +1651,8 @@ public struct CelestialOrbitalNodeButton: View {
 
                 // Core orb
                 orbBody(isGoldActive: isGoldActive, sky: sky, emerald: emerald, gold: gold)
-                    .scaleEffect(isHovered ? 1.09 : 1.0)
-                    .animation(.spring(response: 0.30, dampingFraction: 0.78), value: isHovered)
+                    .scaleEffect(isHovered ? 1.07 : 1.0)
+                    .animation(.easeOut(duration: 0.15), value: isHovered)
             }
             .frame(width: 74, height: 74)
             .contentShape(Circle())

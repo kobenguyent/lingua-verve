@@ -19,7 +19,8 @@ public final class PlaySoundFXEngine {
     public static let shared = PlaySoundFXEngine()
 
     private var cachedWAVData: [PlaySoundEffect: Data] = [:]
-    private var activePlayers: [AVAudioPlayer] = []
+    private var playerPools: [PlaySoundEffect: [AVAudioPlayer]] = [:]
+    private let maxConcurrentPlayersPerEffect = 3
 
     private init() {}
 
@@ -31,16 +32,27 @@ public final class PlaySoundFXEngine {
         triggerHaptic(for: effect)
         #endif
 
+        if let idle = playerPools[effect]?.first(where: { !$0.isPlaying }) {
+            idle.currentTime = 0
+            idle.play()
+            return
+        }
+
         let data = wavData(for: effect)
         do {
             let player = try AVAudioPlayer(data: data)
             player.volume = volume(for: effect)
-            player.prepareToPlay()
             player.play()
 
-            // Keep alive until playback finishes, pruning finished players
-            activePlayers.removeAll { !$0.isPlaying }
-            activePlayers.append(player)
+            var pool = playerPools[effect] ?? []
+            if pool.count < maxConcurrentPlayersPerEffect {
+                pool.append(player)
+                playerPools[effect] = pool
+            } else {
+                pool[0].stop()
+                pool[0] = player
+                playerPools[effect] = pool
+            }
         } catch {
             // Silently ignore audio device unavailability (e.g., headless CI)
         }

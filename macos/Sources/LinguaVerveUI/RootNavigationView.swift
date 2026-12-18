@@ -182,7 +182,6 @@ public struct RootNavigationView: View {
                             }
                         }
                     }
-                    .animation(GoldenGateMetrics.snappySpring, value: store.activeWorkspace)
                 }
 
                 Section("Tools") {
@@ -325,7 +324,7 @@ public struct RootNavigationView: View {
                     activeWorkspaceView
                         .id(store.activeWorkspace)
                         .transition(.opacity)
-                        .animation(GoldenGateMetrics.snappySpring, value: store.activeWorkspace)
+                        .animation(GoldenGateMetrics.contentFade, value: store.activeWorkspace)
                 )
                 .navigationTitle(store.activeWorkspace.title)
                 #if os(macOS)

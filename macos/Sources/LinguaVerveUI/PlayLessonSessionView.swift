@@ -208,6 +208,10 @@ public struct PlayLessonSessionView: View {
         reduceMotion ? .default : LVMotion.liquidMorph
     }
 
+    private var snappySpring: Animation {
+        reduceMotion ? .default : LVMotion.snappyPill
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             LVEdgeProgressBeam(progress: sessionProgress, isGold: isGoldSession)
@@ -765,7 +769,7 @@ public struct PlayLessonSessionView: View {
                         .lvFont(LVTypography.directive, weight: .medium)
                         .foregroundStyle(.secondary)
                     Button {
-                        withAnimation(liquidSpring) {
+                        withAnimation(snappySpring) {
                             useKeyboardForTranslate.toggle()
                         }
                         if useKeyboardForTranslate {
@@ -958,7 +962,7 @@ public struct PlayLessonSessionView: View {
                     state: state
                 ) {
                     guard cardSolvedCorrectly == nil else { return }
-                    withAnimation(liquidSpring) {
+                    withAnimation(snappySpring) {
                         selectedChoiceIndex = idx
                     }
                     if speakOnTap {
@@ -1010,12 +1014,12 @@ public struct PlayLessonSessionView: View {
                 ForEach(bankTiles) { tile in
                     LVWordTile(text: tile.text, isSelected: false) {
                         guard cardSolvedCorrectly == nil else { return }
-                        audio.speak(tile.text, languageId: topic.languageId)
                         withAnimation(reduceMotion ? .default : LVMotion.tilePop) {
                             bankTiles.removeAll { $0.id == tile.id }
                             selectedTiles.append(tile)
                             lastAppendedTileID = tile.id
                         }
+                        audio.speak(tile.text, languageId: topic.languageId)
                     }
                     .disabled(cardSolvedCorrectly != nil)
                 }
@@ -1063,7 +1067,7 @@ public struct PlayLessonSessionView: View {
             if cardSolvedCorrectly == nil, let prefix = hintPrefix, !prefix.isEmpty {
                 HStack {
                     Button {
-                        withAnimation(liquidSpring) {
+                        withAnimation(snappySpring) {
                             showTypeHint = true
                             if typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 typedAnswer = prefix + (isJapanese ? "" : " ")
@@ -1374,7 +1378,7 @@ public struct PlayLessonSessionView: View {
             bestCombo = checkpoint.bestCombo
             earnedXP = 0
             listeningMutedNotice = false
-            prepareCurrentCardState()
+            prepareCurrentCardState(autoSpeak: true)
             onProgressChanged(sessionProgress)
             return
         }
@@ -1399,12 +1403,12 @@ public struct PlayLessonSessionView: View {
         bestCombo = 0
         earnedXP = 0
         listeningMutedNotice = false
-        prepareCurrentCardState()
+        prepareCurrentCardState(autoSpeak: true)
         onProgressChanged(sessionProgress)
     }
 
-    private func persistMidSessionCheckpoint(advancingPastSolvedCard: Bool) {
-        guard !isPracticeMode, !sessionFinished, !activeQueue.isEmpty else { return }
+    private func makeCheckpointSnapshot(advancingPastSolvedCard: Bool) -> PlaySessionCheckpoint? {
+        guard !isPracticeMode, !sessionFinished, !activeQueue.isEmpty else { return nil }
 
         var savedQueue = activeQueue
         var savedIndex = currentIndex
@@ -1435,11 +1439,35 @@ public struct PlayLessonSessionView: View {
             currentCombo: currentCombo,
             bestCombo: bestCombo
         )
-        guard checkpoint.hasMeaningfulProgress else { return }
+        return checkpoint.hasMeaningfulProgress ? checkpoint : nil
+    }
+
+    private func persistMidSessionCheckpoint(advancingPastSolvedCard: Bool) {
+        guard let checkpoint = makeCheckpointSnapshot(advancingPastSolvedCard: advancingPastSolvedCard) else { return }
         store.savePlaySessionCheckpoint(checkpoint)
     }
 
-    private func prepareCurrentCardState() {
+    private func autoSpeakText(for card: PlayActivityCard) -> String? {
+        switch card {
+        case .newWordIntro(_, let ex): return ex.spokenTarget
+        case .completeChat(_, let ex): return ex.incomingLine
+        case .tapWhatYouHear(_, let ex): return ex.spokenTarget
+        case .audioCloze(_, let ex): return ex.spokenGerman
+        case .listenPickMeaning(_, let ex): return ex.spokenTarget
+        case .storyContinuation(_, let ex): return ex.openingTurns.last?.targetText
+        default: return nil
+        }
+    }
+
+    private func scheduleAutoSpeakIfNeeded(for card: PlayActivityCard?) {
+        guard let card, let spoken = autoSpeakText(for: card), !spoken.isEmpty else { return }
+        let lang = topic.languageId
+        DispatchQueue.main.async {
+            audio.speak(spoken, languageId: lang)
+        }
+    }
+
+    private func prepareCurrentCardState(autoSpeak: Bool = false) {
         cardSolvedCorrectly = nil
         cardFeedbackTitle = ""
         cardFeedbackDetail = ""
@@ -1466,17 +1494,15 @@ public struct PlayLessonSessionView: View {
         switch card {
         case .newWordIntro(_, let ex):
             bankTiles = ex.wordBank.enumerated().map { IndexedWordTile(id: "nw\($0.offset)-\($0.element)", text: $0.element) }
-            audio.speak(ex.spokenTarget, languageId: topic.languageId)
-        case .completeChat(_, let ex):
-            audio.speak(ex.incomingLine, languageId: topic.languageId)
+        case .completeChat:
+            break
         case .tapWhatYouHear(_, let ex):
             bankTiles = ex.wordBank.enumerated().map { IndexedWordTile(id: "t\($0.offset)-\($0.element)", text: $0.element) }
-            audio.speak(ex.spokenTarget, languageId: topic.languageId)
         case .translateToTarget(_, let ex, let preferKeyboard):
             bankTiles = ex.wordBank.enumerated().map { IndexedWordTile(id: "tr\($0.offset)-\($0.element)", text: $0.element) }
             useKeyboardForTranslate = preferKeyboard
             if preferKeyboard {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
                     isTypeFieldFocused = true
                 }
             }
@@ -1491,19 +1517,16 @@ public struct PlayLessonSessionView: View {
             }
         case .audioCloze(_, let ex):
             clozeSlots = Array(repeating: nil, count: ex.answers.count)
-            audio.speak(ex.spokenGerman, languageId: topic.languageId)
-        case .listenPickMeaning(_, let ex):
-            audio.speak(ex.spokenTarget, languageId: topic.languageId)
-        case .storyContinuation(_, let ex):
-            if let last = ex.openingTurns.last {
-                audio.speak(last.targetText, languageId: topic.languageId)
-            }
+        case .listenPickMeaning, .storyContinuation, .fillInTheBlank, .spotTheTrap:
+            break
         case .activeTypeIt:
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
                 isTypeFieldFocused = true
             }
-        case .fillInTheBlank, .spotTheTrap:
-            break
+        }
+
+        if autoSpeak {
+            scheduleAutoSpeakIfNeeded(for: card)
         }
     }
 
@@ -1529,7 +1552,7 @@ public struct PlayLessonSessionView: View {
     private func evaluateMatchPair() {
         guard let leftId = selectedLeftId, let rightId = selectedRightId else { return }
         if leftId == rightId {
-            withAnimation(liquidSpring) {
+            withAnimation(snappySpring) {
                 matchedIds.insert(leftId)
                 selectedLeftId = nil
                 selectedRightId = nil
@@ -1547,11 +1570,11 @@ public struct PlayLessonSessionView: View {
             }
         } else {
             matchHadError = true
-            withAnimation(liquidSpring) {
+            withAnimation(snappySpring) {
                 matchWrongPair = true
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                withAnimation(liquidSpring) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+                withAnimation(snappySpring) {
                     selectedLeftId = nil
                     selectedRightId = nil
                     matchWrongPair = false
@@ -1767,14 +1790,17 @@ public struct PlayLessonSessionView: View {
             )
         }
 
-        withAnimation(liquidSpring) {
+        withAnimation(snappySpring) {
             cardSolvedCorrectly = isCorrect
             cardFeedbackTitle = title
             cardFeedbackDetail = detail
         }
         if !isPracticeMode {
-            store.recordSeenPlayPrompts([card.promptSignature])
-            persistMidSessionCheckpoint(advancingPastSolvedCard: true)
+            let checkpoint = makeCheckpointSnapshot(advancingPastSolvedCard: true)
+            let signature = card.promptSignature
+            DispatchQueue.main.async {
+                store.recordPlayCardProgress(checkpoint: checkpoint, seenPrompt: signature)
+            }
         }
     }
 
@@ -1783,10 +1809,16 @@ public struct PlayLessonSessionView: View {
         if currentIndex + 1 < activeQueue.count {
             withAnimation(liquidSpring) {
                 currentIndex += 1
-                prepareCurrentCardState()
+                prepareCurrentCardState(autoSpeak: false)
             }
+            scheduleAutoSpeakIfNeeded(for: currentCard)
             if !isPracticeMode {
-                persistMidSessionCheckpoint(advancingPastSolvedCard: false)
+                let checkpoint = makeCheckpointSnapshot(advancingPastSolvedCard: false)
+                DispatchQueue.main.async {
+                    if let checkpoint {
+                        store.savePlaySessionCheckpoint(checkpoint)
+                    }
+                }
             }
             return
         }
@@ -1797,10 +1829,16 @@ public struct PlayLessonSessionView: View {
                 activeQueue = mistakeQueue
                 mistakeQueue = []
                 currentIndex = 0
-                prepareCurrentCardState()
+                prepareCurrentCardState(autoSpeak: false)
             }
+            scheduleAutoSpeakIfNeeded(for: currentCard)
             if !isPracticeMode {
-                persistMidSessionCheckpoint(advancingPastSolvedCard: false)
+                let checkpoint = makeCheckpointSnapshot(advancingPastSolvedCard: false)
+                DispatchQueue.main.async {
+                    if let checkpoint {
+                        store.savePlaySessionCheckpoint(checkpoint)
+                    }
+                }
             }
             return
         }

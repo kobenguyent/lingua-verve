@@ -77,12 +77,38 @@ public struct PlayMiniGameView: View {
         onEarnedXP: @escaping (Int) -> Void,
         onDismiss: (() -> Void)? = nil
     ) {
+        let clampedStep = min(3, max(1, initialSubStep))
         self.store = store
         self.topic = topic
         self.lesson = lesson
-        self.initialSubStep = min(3, max(1, initialSubStep))
+        self.initialSubStep = clampedStep
         self.onEarnedXP = onEarnedXP
         self.onDismiss = onDismiss
+        self._activeSubStep = State(initialValue: clampedStep)
+        self._selectedVibe = State(initialValue: PlayRemixVibe.defaultVibe(for: topic.level, subStep: clampedStep))
+        let existingRounds = clampedStep <= 1 ? [] : store.aiRemixRounds(for: topic.id, kind: lesson.kind, subStep: clampedStep)
+        self._aiRounds = State(initialValue: existingRounds)
+        self._selectedAIRoundIndex = State(initialValue: existingRounds.isEmpty ? nil : existingRounds.count - 1)
+        if let saved = store.playSessionCheckpoint(lessonId: lesson.id, subStep: clampedStep) {
+            self._lockedSessionDeck = State(initialValue: saved.deck)
+        } else {
+            let levelTopics = store.playTopics(for: topic.level, languageId: topic.languageId)
+            let course = store.matchingIntensiveCourse(for: topic.languageId, level: topic.level)
+            let attempts = store.playSessionPlayCount(lessonId: lesson.id, subStep: clampedStep)
+            let initialDeck = PlayLessonSessionBuilder.buildDeck(
+                topic: topic,
+                kind: lesson.kind,
+                subStep: clampedStep,
+                aiRound: existingRounds.last,
+                variantOffset: 0,
+                isListeningMuted: store.isPlayListeningMuted(),
+                levelTopics: levelTopics,
+                course: course,
+                recentPromptKeys: store.playProfile.recentPlayPromptKeys,
+                sessionAttemptCount: attempts
+            )
+            self._lockedSessionDeck = State(initialValue: initialDeck)
+        }
     }
 
     private func closeLesson() {
@@ -208,9 +234,12 @@ public struct PlayMiniGameView: View {
         }
         .onAppear {
             setupGame()
-            selectedVibe = PlayRemixVibe.defaultVibe(for: topic.level, subStep: initialSubStep)
-            activeSubStep = initialSubStep
-            syncRoundSelectionForSubStep(initialSubStep, autoGenerateIfNeeded: initialSubStep >= 2)
+            if activeSubStep >= 2,
+               aiRounds.isEmpty,
+               store.playSessionCheckpoint(lessonId: lesson.id, subStep: activeSubStep) == nil,
+               store.isPlayAIReady(for: topic.languageId) {
+                generateAIRemixRound()
+            }
             store.prefetchPlaySubLesson(topic: topic, kind: lesson.kind, subStep: initialSubStep >= 2 ? 3 : 2)
         }
         .sheet(isPresented: $showAISettingsSheet) {
@@ -232,52 +261,11 @@ public struct PlayMiniGameView: View {
         }
     }
 
-    // MARK: - Subtle Celestial Ambient Backdrop
+    // MARK: - Subtle Celestial Ambient Backdrop (GPU-cached Metal texture)
 
     private var celestialStageBackdrop: some View {
-        let isDark = colorScheme == .dark
-        return ZStack {
-            (isDark ? Color(red: 0.11, green: 0.115, blue: 0.125) : Color(NSColorOrUIColorBackground))
-
-            RadialGradient(
-                colors: [
-                    stageAccentColor.opacity(isDark ? 0.09 : 0.06),
-                    Color.clear
-                ],
-                center: UnitPoint(x: 0.5, y: 0.18),
-                startRadius: 20,
-                endRadius: 520
-            )
-
-            RadialGradient(
-                colors: [
-                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.045 : 0.03),
-                    Color.clear
-                ],
-                center: UnitPoint(x: 0.5, y: 0.88),
-                startRadius: 20,
-                endRadius: 420
-            )
-
-            // Subtle static dot matrix (single batched Path draw call)
-            Canvas { ctx, size in
-                let step: CGFloat = 28
-                let dotColor = Color.primary.opacity(isDark ? 0.045 : 0.04)
-                var dots = Path()
-                var y: CGFloat = 14
-                while y < size.height {
-                    var x: CGFloat = 14
-                    while x < size.width {
-                        dots.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
-                        x += step
-                    }
-                    y += step
-                }
-                ctx.fill(dots, with: .color(dotColor))
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+        PlayStageAmbientBackdrop(accentColor: stageAccentColor, colorScheme: colorScheme)
+            .equatable()
     }
 
     private var NSColorOrUIColorBackground: Color {
@@ -344,7 +332,7 @@ public struct PlayMiniGameView: View {
     // MARK: - Apple Glass Monolith Container
 
     private var monolithCard: some View {
-        LVGlassCard(cornerRadius: LVRadius.card, contentPadding: 0) {
+        LVGlassCard(cornerRadius: LVRadius.card, contentPadding: 0, useMaterial: false) {
             VStack(spacing: 0) {
                 aiRemixDeckBar
                 Rectangle()
@@ -356,9 +344,7 @@ public struct PlayMiniGameView: View {
                     lesson: lesson,
                     deck: activeSessionDeck,
                     accentColor: stageAccentColor,
-                    onProgressChanged: { progress in
-                        sessionProgress = progress
-                    },
+                    onProgressChanged: { _ in },
                     onSessionCompleted: { gained in
                         earnedXP = gained
                         onEarnedXP(gained)
@@ -366,7 +352,6 @@ public struct PlayMiniGameView: View {
                     onAdvanceSubStep: { nextStep in
                         withAnimation(reduceMotion ? .none : LVMotion.liquidMorph) {
                             activeSubStep = nextStep
-                            sessionProgress = 0.08
                             syncRoundSelectionForSubStep(nextStep, autoGenerateIfNeeded: false)
                         }
                     },

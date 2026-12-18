@@ -5,6 +5,7 @@ import SwiftUI
 public struct LVGlassCard<Content: View>: View {
     public let cornerRadius: CGFloat
     public let contentPadding: CGFloat
+    public let useMaterial: Bool
     private let content: Content
 
     @Environment(\.colorScheme) private var colorScheme
@@ -12,10 +13,12 @@ public struct LVGlassCard<Content: View>: View {
     public init(
         cornerRadius: CGFloat = LVRadius.card,
         contentPadding: CGFloat = 0,
+        useMaterial: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
         self.cornerRadius = cornerRadius
         self.contentPadding = contentPadding
+        self.useMaterial = useMaterial
         self.content = content()
     }
 
@@ -25,18 +28,37 @@ public struct LVGlassCard<Content: View>: View {
         content
             .padding(contentPadding)
             .background {
-                ZStack {
-                    shape.fill(.ultraThinMaterial)
-                    shape.fill(
-                        LinearGradient(
-                            colors: isDark
-                                ? [Color.white.opacity(0.065), Color.white.opacity(0.018)]
-                                : [Color.white.opacity(0.74), Color.white.opacity(0.46)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+                if useMaterial {
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(
+                            LinearGradient(
+                                colors: isDark
+                                    ? [Color.white.opacity(0.065), Color.white.opacity(0.018)]
+                                    : [Color.white.opacity(0.74), Color.white.opacity(0.46)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
                         )
-                    )
-                    shape.fill(LVPalette.surfaceFill(for: colorScheme))
+                        shape.fill(LVPalette.surfaceFill(for: colorScheme))
+                    }
+                } else {
+                    ZStack {
+                        shape.fill(
+                            isDark
+                                ? Color(.sRGB, red: 0.135, green: 0.142, blue: 0.155, opacity: 0.94)
+                                : Color(.sRGB, red: 0.995, green: 0.997, blue: 1.0, opacity: 0.95)
+                        )
+                        shape.fill(
+                            LinearGradient(
+                                colors: isDark
+                                    ? [Color.white.opacity(0.055), Color.clear]
+                                    : [Color.white.opacity(0.42), Color.clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
                 }
             }
             .overlay {
@@ -54,14 +76,14 @@ public struct LVGlassCard<Content: View>: View {
             }
             .clipShape(shape)
             .shadow(
-                color: Color.black.opacity(isDark ? 0.26 : 0.08),
-                radius: isDark ? 16 : 14,
-                y: isDark ? 8 : 6
+                color: Color.black.opacity(isDark ? 0.24 : 0.07),
+                radius: isDark ? 14 : 12,
+                y: isDark ? 6 : 5
             )
     }
 }
 
-// MARK: - 2. LVEdgeProgressBeam (4pt Top-Edge Luminous Beam)
+// MARK: - 2. LVEdgeProgressBeam (4pt Top-Edge Luminous Beam — 100% GPU scaleEffect)
 
 public struct LVEdgeProgressBeam: View {
     public let progress: Double
@@ -78,44 +100,36 @@ public struct LVEdgeProgressBeam: View {
     }
 
     public var body: some View {
-        GeometryReader { geo in
-            let clamped = min(1.0, max(0.05, progress))
-            let fillWidth = max(12, geo.size.width * clamped)
-            ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(LVPalette.hairline(for: colorScheme))
+        let clamped = min(1.0, max(0.05, progress))
+        ZStack(alignment: .leading) {
+            Rectangle()
+                .fill(LVPalette.hairline(for: colorScheme))
 
-                Capsule(style: .continuous)
-                    .fill(
-                        isGold
-                            ? LVPalette.goldButtonGradient(for: colorScheme)
-                            : LinearGradient(
-                                colors: [
-                                    LVPalette.skyGlow(for: colorScheme),
-                                    LVPalette.sapphire(for: colorScheme),
-                                    Color(.sRGB, red: 0.65, green: 0.55, blue: 0.98, opacity: 1)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                    )
-                    .frame(width: fillWidth)
-                    .shadow(
-                        color: (isGold ? LVPalette.gold(for: colorScheme) : LVPalette.skyGlow(for: colorScheme)).opacity(0.65),
-                        radius: 8,
-                        y: 1
-                    )
-                    .animation(reduceMotion ? .none : LVMotion.liquidMorph, value: clamped)
+            Capsule(style: .continuous)
+                .fill(
+                    isGold
+                        ? LVPalette.goldButtonGradient(for: colorScheme)
+                        : LinearGradient(
+                            colors: [
+                                LVPalette.skyGlow(for: colorScheme),
+                                LVPalette.sapphire(for: colorScheme),
+                                Color(.sRGB, red: 0.65, green: 0.55, blue: 0.98, opacity: 1)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                )
+                .scaleEffect(x: clamped, y: 1.0, anchor: .leading)
+                .animation(reduceMotion ? .none : LVMotion.liquidMorph, value: clamped)
 
-                if showMilestones {
-                    HStack {
-                        Spacer()
-                        milestoneDot(label: "20", reached: progress >= 0.5)
-                        Spacer()
-                        milestoneDot(label: "40", reached: progress >= 0.98)
-                    }
-                    .padding(.horizontal, 6)
+            if showMilestones {
+                HStack {
+                    Spacer()
+                    milestoneDot(label: "20", reached: progress >= 0.5)
+                    Spacer()
+                    milestoneDot(label: "40", reached: progress >= 0.98)
                 }
+                .padding(.horizontal, 6)
             }
         }
         .frame(height: showMilestones ? 18 : 4)
@@ -492,11 +506,15 @@ public struct LVWordTile: View {
                     y: 3
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SilkyTactileButtonStyle(pressedScale: 0.96))
         .opacity(isUsed ? 0.20 : 1.0)
         .disabled(isUsed)
         #if os(macOS)
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
         #endif
     }
 }
@@ -600,9 +618,13 @@ public struct LVChoiceRow: View {
             .background(shape.fill(fill))
             .overlay(shape.strokeBorder(border, lineWidth: state == .idle ? 1 : 1.5))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SilkyTactileButtonStyle(pressedScale: 0.985))
         #if os(macOS)
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
         #endif
     }
 }

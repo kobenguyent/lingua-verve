@@ -241,48 +241,8 @@ public struct PlayStoryAndQuestView: View {
     // MARK: - Celestial Ambient Backdrop (Unified with PlayMiniGameView)
 
     private var celestialStageBackdrop: some View {
-        let isDark = colorScheme == .dark
-        return ZStack {
-            (isDark ? Color(red: 0.11, green: 0.115, blue: 0.125) : platformBackgroundColor)
-
-            RadialGradient(
-                colors: [
-                    stageAccentColor.opacity(isDark ? 0.09 : 0.06),
-                    Color.clear
-                ],
-                center: UnitPoint(x: 0.5, y: 0.16),
-                startRadius: 20,
-                endRadius: 520
-            )
-
-            RadialGradient(
-                colors: [
-                    PlayPalette.primaryColor(for: .emerald).opacity(isDark ? 0.045 : 0.03),
-                    Color.clear
-                ],
-                center: UnitPoint(x: 0.5, y: 0.88),
-                startRadius: 20,
-                endRadius: 420
-            )
-
-            Canvas { ctx, size in
-                let step: CGFloat = 28
-                let dotColor = Color.primary.opacity(isDark ? 0.045 : 0.04)
-                var dots = Path()
-                var y: CGFloat = 14
-                while y < size.height {
-                    var x: CGFloat = 14
-                    while x < size.width {
-                        dots.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
-                        x += step
-                    }
-                    y += step
-                }
-                ctx.fill(dots, with: .color(dotColor))
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+        PlayStageAmbientBackdrop(accentColor: stageAccentColor, colorScheme: colorScheme)
+            .equatable()
     }
 
     private var platformBackgroundColor: Color {
@@ -319,25 +279,22 @@ public struct PlayStoryAndQuestView: View {
             .silkyTactile(pressedScale: 0.92)
             .help("Close lesson (Esc)")
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.09))
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    isStory ? amber : PlayPalette.primaryColor(for: .sky),
-                                    PlayPalette.primaryColor(for: .emerald)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.09))
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                isStory ? amber : PlayPalette.primaryColor(for: .sky),
+                                PlayPalette.primaryColor(for: .emerald)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
                         )
-                        .frame(width: max(16, geo.size.width * stageProgress))
-                        .shadow(color: (isCompleted ? emerald : amber).opacity(0.35), radius: 6, y: 0)
-                        .animation(.spring(response: 0.45, dampingFraction: 0.86), value: stageProgress)
-                }
+                    )
+                    .scaleEffect(x: max(0.06, min(1.0, stageProgress)), y: 1.0, anchor: .leading)
+                    .animation(LVMotion.liquidMorph, value: stageProgress)
             }
             .frame(height: 8)
 
