@@ -189,7 +189,11 @@ public struct RootNavigationView: View {
                         showProfileSheet = true
                     } label: {
                         HStack {
-                            PlayAvatarCrestView(avatarId: store.playProfile.avatarId, size: 18)
+                            PlayAvatarCrestView(
+                                avatarId: store.playProfile.avatarId,
+                                frameId: store.playProfile.avatarFrameId,
+                                size: 20
+                            )
                             Text(store.displayLearnerName)
                                 .scaledFont(.footnote)
                                 .lineLimit(1)

@@ -358,48 +358,200 @@ public struct ScholarOwlCompanionView: View {
     }
 }
 
-// MARK: - 6 Bespoke Learner Crest Avatars
+// MARK: - Bespoke Learner Crest & Studio 3D-Enamel Collector Medallions
+
+#if os(macOS)
+private final class PlayAvatarImageCache: @unchecked Sendable {
+    static let shared = PlayAvatarImageCache()
+    private let cache = NSCache<NSString, NSImage>()
+    func image(named name: String) -> NSImage? {
+        if let cached = cache.object(forKey: name as NSString) {
+            return cached
+        }
+        guard let url = CoreResourceBundle.avatarImageURL(named: name),
+              let img = NSImage(contentsOf: url) else {
+            return nil
+        }
+        cache.setObject(img, forKey: name as NSString)
+        return img
+    }
+}
+#else
+private final class PlayAvatarImageCache: @unchecked Sendable {
+    static let shared = PlayAvatarImageCache()
+    private let cache = NSCache<NSString, UIImage>()
+    func image(named name: String) -> UIImage? {
+        if let cached = cache.object(forKey: name as NSString) {
+            return cached
+        }
+        guard let url = CoreResourceBundle.avatarImageURL(named: name),
+              let data = try? Data(contentsOf: url),
+              let img = UIImage(data: data) else {
+            return nil
+        }
+        cache.setObject(img, forKey: name as NSString)
+        return img
+    }
+}
+#endif
 
 public struct PlayAvatarCrestView: View {
     public let avatarId: PlayAvatarID
+    public var frameId: PlayAvatarFrameID = .classic
     public var size: CGFloat = 32
 
-    public init(avatarId: PlayAvatarID, size: CGFloat = 32) {
+    public init(
+        avatarId: PlayAvatarID,
+        frameId: PlayAvatarFrameID = .classic,
+        size: CGFloat = 32
+    ) {
         self.avatarId = avatarId
+        self.frameId = frameId
         self.size = size
     }
 
     private var backgroundColor: Color {
         switch avatarId {
-        case .owl:     return Color(red: 0.06, green: 0.65, blue: 0.91)
-        case .bridge:  return Color(red: 0.92, green: 0.35, blue: 0.05)
-        case .crown:   return Color(red: 0.85, green: 0.47, blue: 0.02)
-        case .fox:     return Color(red: 0.06, green: 0.72, blue: 0.51)
-        case .compass: return Color(red: 0.15, green: 0.39, blue: 0.92)
-        case .feather: return Color(red: 0.88, green: 0.11, blue: 0.28)
+        case .owl:              return Color(red: 0.06, green: 0.65, blue: 0.91)
+        case .bridge:           return Color(red: 0.92, green: 0.35, blue: 0.05)
+        case .crown:            return Color(red: 0.85, green: 0.47, blue: 0.02)
+        case .fox:              return Color(red: 0.06, green: 0.72, blue: 0.51)
+        case .compass:          return Color(red: 0.15, green: 0.39, blue: 0.92)
+        case .feather:          return Color(red: 0.88, green: 0.11, blue: 0.28)
+        case .flamePhoenix:     return Color(red: 0.86, green: 0.22, blue: 0.12)
+        case .vaultKeymaster:   return Color(red: 0.06, green: 0.58, blue: 0.53)
+        case .berlinOwl:        return Color(red: 0.32, green: 0.35, blue: 0.86)
+        case .silverSentinel:   return Color(red: 0.35, green: 0.44, blue: 0.58)
+        case .goldLaureate:     return Color(red: 0.80, green: 0.56, blue: 0.06)
+        case .kyotoKitsune:     return Color(red: 0.76, green: 0.22, blue: 0.44)
+        case .sapphireDragon:   return Color(red: 0.12, green: 0.46, blue: 0.88)
+        case .diamondAstrolabe: return Color(red: 0.34, green: 0.42, blue: 0.94)
         }
     }
 
     private var symbolName: String {
         switch avatarId {
-        case .owl:     return "bird.fill"
-        case .bridge:  return "building.columns.fill"
-        case .crown:   return "crown.fill"
-        case .fox:     return "pawprint.fill"
-        case .compass: return "safari.fill"
-        case .feather: return "pencil.and.outline"
+        case .owl:              return "bird.fill"
+        case .bridge:           return "building.columns.fill"
+        case .crown:            return "crown.fill"
+        case .fox:              return "pawprint.fill"
+        case .compass:          return "safari.fill"
+        case .feather:          return "pencil.and.outline"
+        case .flamePhoenix:     return "flame.fill"
+        case .vaultKeymaster:   return "key.fill"
+        case .berlinOwl:        return "eyeglasses"
+        case .silverSentinel:   return "shield.fill"
+        case .goldLaureate:     return "laurel.leading"
+        case .kyotoKitsune:     return "sparkles"
+        case .sapphireDragon:   return "hurricane"
+        case .diamondAstrolabe: return "globe.europe.africa.fill"
+        }
+    }
+
+    private var frameRingWidth: CGFloat {
+        switch frameId {
+        case .classic: return 0
+        case .flame, .gold, .diamond: return max(1.6, size * 0.075)
+        }
+    }
+
+    private var frameGradientColors: [Color] {
+        switch frameId {
+        case .classic:
+            return [.clear]
+        case .flame:
+            return [
+                Color(red: 1.0, green: 0.62, blue: 0.04),
+                Color(red: 1.0, green: 0.22, blue: 0.37),
+                Color(red: 1.0, green: 0.84, blue: 0.04),
+                Color(red: 1.0, green: 0.62, blue: 0.04)
+            ]
+        case .gold:
+            return [
+                Color(red: 1.0, green: 0.95, blue: 0.69),
+                Color(red: 0.85, green: 0.61, blue: 0.09),
+                Color(red: 1.0, green: 0.84, blue: 0.04),
+                Color(red: 0.66, green: 0.42, blue: 0.0),
+                Color(red: 1.0, green: 0.95, blue: 0.69)
+            ]
+        case .diamond:
+            return [
+                Color(red: 0.39, green: 0.82, blue: 1.0),
+                Color(red: 0.04, green: 0.52, blue: 1.0),
+                Color(red: 0.75, green: 0.35, blue: 0.95),
+                Color(red: 0.39, green: 0.82, blue: 1.0)
+            ]
+        }
+    }
+
+    private var frameGlowColor: Color {
+        switch frameId {
+        case .classic: return .clear
+        case .flame:   return Color(red: 1.0, green: 0.58, blue: 0.04).opacity(0.45)
+        case .gold:    return Color(red: 1.0, green: 0.84, blue: 0.04).opacity(0.42)
+        case .diamond: return Color(red: 0.39, green: 0.82, blue: 1.0).opacity(0.48)
+        }
+    }
+
+    @ViewBuilder
+    private var medallionArtwork: some View {
+        let innerSize = max(12, size - (frameRingWidth * 2))
+        if let assetName = avatarId.assetResourceName {
+            #if os(macOS)
+            if let nsImg = PlayAvatarImageCache.shared.image(named: assetName) {
+                Image(nsImage: nsImg)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: innerSize, height: innerSize)
+                    .clipShape(Circle())
+            } else {
+                fallbackVectorCrest(innerSize: innerSize)
+            }
+            #else
+            if let uiImg = PlayAvatarImageCache.shared.image(named: assetName) {
+                Image(uiImage: uiImg)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: innerSize, height: innerSize)
+                    .clipShape(Circle())
+            } else {
+                fallbackVectorCrest(innerSize: innerSize)
+            }
+            #endif
+        } else {
+            fallbackVectorCrest(innerSize: innerSize)
+        }
+    }
+
+    private func fallbackVectorCrest(innerSize: CGFloat) -> some View {
+        ZStack {
+            Circle()
+                .fill(backgroundColor.gradient)
+                .frame(width: innerSize, height: innerSize)
+            Image(systemName: symbolName)
+                .font(.system(size: innerSize * 0.48, weight: .semibold))
+                .foregroundStyle(.white)
         }
     }
 
     public var body: some View {
         ZStack {
-            Circle()
-                .fill(backgroundColor.gradient)
-                .frame(width: size, height: size)
-            Image(systemName: symbolName)
-                .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(.white)
+            if frameId != .classic {
+                Circle()
+                    .fill(
+                        AngularGradient(
+                            colors: frameGradientColors,
+                            center: .center
+                        )
+                    )
+                    .frame(width: size, height: size)
+                    .shadow(color: frameGlowColor, radius: size >= 44 ? 6 : 3)
+            }
+            medallionArtwork
         }
+        .frame(width: size, height: size)
         .accessibilityLabel(avatarId.displayName)
     }
 }
@@ -2953,6 +3105,7 @@ public struct PlayStudyCommandBar: View {
     public let leagueRank: Int
     public let rankProgress: RankProgressSnapshot
     public let avatarId: PlayAvatarID
+    public let avatarFrameId: PlayAvatarFrameID
     public let learnerName: String
     public let onOpenLeague: () -> Void
     public let onOpenProfile: () -> Void
@@ -2970,6 +3123,7 @@ public struct PlayStudyCommandBar: View {
         leagueRank: Int,
         rankProgress: RankProgressSnapshot,
         avatarId: PlayAvatarID,
+        avatarFrameId: PlayAvatarFrameID = .classic,
         learnerName: String,
         onOpenLeague: @escaping () -> Void,
         onOpenProfile: @escaping () -> Void
@@ -2983,6 +3137,7 @@ public struct PlayStudyCommandBar: View {
         self.leagueRank = leagueRank
         self.rankProgress = rankProgress
         self.avatarId = avatarId
+        self.avatarFrameId = avatarFrameId
         self.learnerName = learnerName
         self.onOpenLeague = onOpenLeague
         self.onOpenProfile = onOpenProfile
@@ -3123,7 +3278,7 @@ public struct PlayStudyCommandBar: View {
 
             Button(action: onOpenProfile) {
                 HStack(spacing: 7) {
-                    PlayAvatarCrestView(avatarId: avatarId, size: 22)
+                    PlayAvatarCrestView(avatarId: avatarId, frameId: avatarFrameId, size: 22)
                     Text(learnerName)
                         .scaledFont(size: 12.5, weight: .semibold, design: .rounded)
                         .foregroundStyle(Color.primary)

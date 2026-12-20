@@ -310,13 +310,21 @@ public struct LeagueLeaderboardNativeView: View {
                 }
             }
 
-            PlayAvatarCrestView(avatarId: row.avatarId, size: 34)
+            PlayAvatarCrestView(avatarId: row.avatarId, frameId: row.avatarFrameId, size: 36)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(row.name)
                         .scaledFont(size: 14.5, weight: row.isCurrentUser ? .bold : .semibold, design: .rounded)
                         .lineLimit(1)
+                    if row.avatarId == .diamondAstrolabe {
+                        Text("Aurora")
+                            .scaledFont(size: 10, weight: .bold, design: .rounded)
+                            .foregroundStyle(Color(red: 0.39, green: 0.82, blue: 1.0))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color(red: 0.39, green: 0.82, blue: 1.0).opacity(0.16)))
+                    }
                     if row.isCurrentUser {
                         Text("You")
                             .scaledFont(size: 10.5, weight: .bold, design: .rounded)

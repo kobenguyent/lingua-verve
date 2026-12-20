@@ -238,4 +238,23 @@ final class PlayTemplateEngineTests: XCTestCase {
         let glossedCount = wordTokens.filter { !($0.gloss ?? "").isEmpty }.count
         XCTAssertGreaterThanOrEqual(glossedCount, max(1, wordTokens.count / 2), "Most words in New Phrase should have instant hover/tap glosses")
     }
+
+    // 11. Completing all Match Pairs after a slip still renders a green solved state (never a red error banner)
+    func testVocabMatchCompletionAfterSlipResolvesAsSolvedNotError() {
+        let clean = PlayVocabMatchOutcomePolicy.resolve(mistakeCount: 0, targetLanguageName: "German")
+        XCTAssertTrue(clean.isSolvedCorrectly)
+        XCTAssertTrue(clean.countsAsFirstTryPerfect)
+        XCTAssertEqual(clean.title, "Clean sweep!")
+
+        let oneSlip = PlayVocabMatchOutcomePolicy.resolve(mistakeCount: 1, targetLanguageName: "German")
+        XCTAssertTrue(oneSlip.isSolvedCorrectly, "Matching all pairs must never show a red error banner")
+        XCTAssertFalse(oneSlip.countsAsFirstTryPerfect, "Accuracy should still reflect earlier slips")
+        XCTAssertEqual(oneSlip.title, "All pairs matched!")
+        XCTAssertTrue(oneSlip.detail.contains("1 slip"))
+
+        let multiSlip = PlayVocabMatchOutcomePolicy.resolve(mistakeCount: 3, targetLanguageName: "French")
+        XCTAssertTrue(multiSlip.isSolvedCorrectly)
+        XCTAssertFalse(multiSlip.countsAsFirstTryPerfect)
+        XCTAssertTrue(multiSlip.detail.contains("3 slips"))
+    }
 }

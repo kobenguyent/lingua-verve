@@ -64,6 +64,51 @@ public enum PlaySessionKeyboardPolicy {
     }
 }
 
+/// Pure, testable completion policy for `vocabMatch` cards in `PlayLessonSessionView`.
+/// Completing all pairs is always a solved card (green success feedback dock, never a red error banner),
+/// while still distinguishing clean sweeps from boards with earlier mismatch slips for accuracy & combo tracking.
+public struct PlayVocabMatchOutcome: Equatable, Sendable {
+    public let isSolvedCorrectly: Bool
+    public let countsAsFirstTryPerfect: Bool
+    public let title: String
+    public let detail: String
+
+    public init(
+        isSolvedCorrectly: Bool,
+        countsAsFirstTryPerfect: Bool,
+        title: String,
+        detail: String
+    ) {
+        self.isSolvedCorrectly = isSolvedCorrectly
+        self.countsAsFirstTryPerfect = countsAsFirstTryPerfect
+        self.title = title
+        self.detail = detail
+    }
+}
+
+public enum PlayVocabMatchOutcomePolicy {
+    public static func resolve(
+        mistakeCount: Int,
+        targetLanguageName: String
+    ) -> PlayVocabMatchOutcome {
+        if mistakeCount <= 0 {
+            return PlayVocabMatchOutcome(
+                isSolvedCorrectly: true,
+                countsAsFirstTryPerfect: true,
+                title: "Clean sweep!",
+                detail: "Every \(targetLanguageName) pair matched with zero misses."
+            )
+        }
+        let slipLabel = mistakeCount == 1 ? "1 slip" : "\(mistakeCount) slips"
+        return PlayVocabMatchOutcome(
+            isSolvedCorrectly: true,
+            countsAsFirstTryPerfect: false,
+            title: "All pairs matched!",
+            detail: "Every \(targetLanguageName) pair locked in after \(slipLabel)."
+        )
+    }
+}
+
 /// Hero Spotlight (Layout 4) Multi-Activity Lesson Session Runner.
 /// Powers 6/6/8-card deterministic template decks across all 9 activity templates + legacy fallback cards,
 /// with 0ms grammar tips, zero heart penalties, Mistakes Bank capture, and interactive Flip Scorecard.
@@ -74,6 +119,7 @@ public struct PlayLessonSessionView: View {
     public let deck: PlayLessonSessionDeck
     public let accentColor: Color
     public let isPracticeMode: Bool
+    public let isMistakesBankPractice: Bool
     public var onProgressChanged: (Double) -> Void
     public var onSessionCompleted: (Int) -> Void
     public var onAdvanceSubStep: (Int) -> Void
@@ -104,6 +150,8 @@ public struct PlayLessonSessionView: View {
     @State private var currentCombo: Int = 0
     @State private var bestCombo: Int = 0
     @State private var earnedXP: Int = 0
+    @State private var comboGuardianUsed: Bool = false
+    @State private var lastXPBreakdown: PlayXPAwardBreakdown? = nil
 
     // Per-card feedback state
     @State private var cardSolvedCorrectly: Bool? = nil
@@ -136,7 +184,8 @@ public struct PlayLessonSessionView: View {
     @State private var selectedLeftId: String? = nil
     @State private var selectedRightId: String? = nil
     @State private var matchWrongPair: Bool = false
-    @State private var matchHadError: Bool = false
+    @State private var matchMistakeCount: Int = 0
+    @State private var matchResetToken: Int = 0
 
     // Listening mute notice
     @State private var listeningMutedNotice: Bool = false
@@ -148,6 +197,7 @@ public struct PlayLessonSessionView: View {
         deck: PlayLessonSessionDeck,
         accentColor: Color,
         isPracticeMode: Bool = false,
+        isMistakesBankPractice: Bool = false,
         onProgressChanged: @escaping (Double) -> Void,
         onSessionCompleted: @escaping (Int) -> Void,
         onAdvanceSubStep: @escaping (Int) -> Void,
@@ -159,6 +209,7 @@ public struct PlayLessonSessionView: View {
         self.deck = deck
         self.accentColor = accentColor
         self.isPracticeMode = isPracticeMode
+        self.isMistakesBankPractice = isMistakesBankPractice
         self.onProgressChanged = onProgressChanged
         self.onSessionCompleted = onSessionCompleted
         self.onAdvanceSubStep = onAdvanceSubStep
@@ -1065,6 +1116,8 @@ public struct PlayLessonSessionView: View {
                 }
 
             if cardSolvedCorrectly == nil, let prefix = hintPrefix, !prefix.isEmpty {
+                let hasScholarsEye = store.playProfile.avatarId == .berlinOwl
+                let hintVisible = showTypeHint || hasScholarsEye
                 HStack {
                     Button {
                         withAnimation(snappySpring) {
@@ -1074,9 +1127,14 @@ public struct PlayLessonSessionView: View {
                             }
                         }
                     } label: {
-                        Label(showTypeHint ? "Starts with: \"\(prefix)\"" : "Show first word hint", systemImage: "lightbulb.fill")
-                            .lvFont(13.5, weight: .semibold)
-                            .foregroundStyle(LVPalette.flameAmber(for: colorScheme))
+                        Label(
+                            hintVisible
+                                ? (hasScholarsEye ? "Scholar's Eye: Starts with \"\(prefix)\"" : "Starts with: \"\(prefix)\"")
+                                : "Show first word hint",
+                            systemImage: hasScholarsEye ? "eye.fill" : "lightbulb.fill"
+                        )
+                        .lvFont(13.5, weight: .semibold)
+                        .foregroundStyle(hasScholarsEye ? LVPalette.skyGlow(for: colorScheme) : LVPalette.flameAmber(for: colorScheme))
                     }
                     .buttonStyle(.plain)
                     Spacer()
@@ -1118,6 +1176,11 @@ public struct PlayLessonSessionView: View {
                     let isWrong = matchWrongPair && isSelected
                     Button {
                         guard !isMatched else { return }
+                        if matchWrongPair {
+                            matchResetToken += 1
+                            matchWrongPair = false
+                            selectedRightId = nil
+                        }
                         audio.speak(pair.german, languageId: topic.languageId)
                         selectedLeftId = pair.id
                         evaluateMatchPair()
@@ -1162,6 +1225,11 @@ public struct PlayLessonSessionView: View {
                     let isWrong = matchWrongPair && isSelected
                     Button {
                         guard !isMatched else { return }
+                        if matchWrongPair {
+                            matchResetToken += 1
+                            matchWrongPair = false
+                            selectedLeftId = nil
+                        }
                         selectedRightId = pair.id
                         evaluateMatchPair()
                     } label: {
@@ -1289,7 +1357,9 @@ public struct PlayLessonSessionView: View {
                     HStack(spacing: 12) {
                         LVJewelFlamePill(primaryValue: "+\(earnedXP)", primaryLabel: "XP")
                         LVEyebrowPill(systemImage: "target", title: "\(accuracy)%", subtitle: "Accuracy")
-                        if bestCombo >= 2 {
+                        if let br = lastXPBreakdown, br.perkBonusXP > 0, let perk = store.playProfile.avatarId.perk {
+                            LVEyebrowPill(systemImage: "sparkles", title: "+\(br.perkBonusXP) XP", subtitle: perk.title, isGold: true)
+                        } else if bestCombo >= 2 {
                             LVEyebrowPill(systemImage: "bolt.fill", title: "\(bestCombo)x", subtitle: "Best Streak", isGold: true)
                         }
                     }
@@ -1402,6 +1472,8 @@ public struct PlayLessonSessionView: View {
         currentCombo = 0
         bestCombo = 0
         earnedXP = 0
+        comboGuardianUsed = false
+        lastXPBreakdown = nil
         listeningMutedNotice = false
         prepareCurrentCardState(autoSpeak: true)
         onProgressChanged(sessionProgress)
@@ -1487,7 +1559,8 @@ public struct PlayLessonSessionView: View {
         selectedLeftId = nil
         selectedRightId = nil
         matchWrongPair = false
-        matchHadError = false
+        matchMistakeCount = 0
+        matchResetToken += 1
 
         guard let card = currentCard else { return }
 
@@ -1552,6 +1625,7 @@ public struct PlayLessonSessionView: View {
     private func evaluateMatchPair() {
         guard let leftId = selectedLeftId, let rightId = selectedRightId else { return }
         if leftId == rightId {
+            matchResetToken += 1
             withAnimation(snappySpring) {
                 matchedIds.insert(leftId)
                 selectedLeftId = nil
@@ -1559,21 +1633,29 @@ public struct PlayLessonSessionView: View {
                 matchWrongPair = false
             }
             if matchedIds.count == matchLeft.count, let card = currentCard {
+                let outcome = PlayVocabMatchOutcomePolicy.resolve(
+                    mistakeCount: matchMistakeCount,
+                    targetLanguageName: targetLanguageName
+                )
                 recordCardOutcome(
                     card: card,
-                    isCorrect: !matchHadError,
-                    title: matchHadError ? "All pairs matched!" : "Clean sweep!",
-                    detail: "Every \(targetLanguageName) pair locked in.",
+                    isCorrect: outcome.isSolvedCorrectly,
+                    countsAsFirstTryPerfect: outcome.countsAsFirstTryPerfect,
+                    title: outcome.title,
+                    detail: outcome.detail,
                     scorecardTarget: matchLeft.first?.german ?? "",
                     scorecardEnglish: matchLeft.first?.english ?? ""
                 )
             }
         } else {
-            matchHadError = true
+            matchMistakeCount += 1
+            matchResetToken += 1
+            let token = matchResetToken
             withAnimation(snappySpring) {
                 matchWrongPair = true
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+                guard matchResetToken == token else { return }
                 withAnimation(snappySpring) {
                     selectedLeftId = nil
                     selectedRightId = nil
@@ -1735,19 +1817,23 @@ public struct PlayLessonSessionView: View {
     private func recordCardOutcome(
         card: PlayActivityCard,
         isCorrect: Bool,
+        countsAsFirstTryPerfect: Bool? = nil,
         title: String,
         detail: String,
         scorecardTarget: String,
         scorecardEnglish: String
     ) {
         let isFirstTry = firstTryAttemptedIds.insert(card.id).inserted
-        if isFirstTry && isCorrect {
+        let isCleanFirstTry = isFirstTry && (countsAsFirstTryPerfect ?? isCorrect)
+        if isCleanFirstTry {
             firstTryCorrectCount += 1
         }
 
         if isCorrect {
-            currentCombo += 1
-            bestCombo = max(bestCombo, currentCombo)
+            if countsAsFirstTryPerfect ?? true {
+                currentCombo += 1
+                bestCombo = max(bestCombo, currentCombo)
+            }
             if !scorecardTarget.isEmpty {
                 for existing in store.playMistakes(for: topic.languageId)
                 where existing.solution.caseInsensitiveCompare(scorecardTarget) == .orderedSame {
@@ -1755,7 +1841,12 @@ public struct PlayLessonSessionView: View {
                 }
             }
         } else {
-            currentCombo = 0
+            if store.playProfile.avatarId == .silverSentinel && !comboGuardianUsed && currentCombo > 0 {
+                // Silver Sentinel Combo Guardian absorbs the first slip once per lesson
+                comboGuardianUsed = true
+            } else {
+                currentCombo = 0
+            }
             if !isReviewingMistakes, !mistakeQueue.contains(where: { $0.id == card.id }) {
                 mistakeQueue.append(card)
             }
@@ -1785,7 +1876,7 @@ public struct PlayLessonSessionView: View {
                     promptSummary: scorecardEnglish.isEmpty ? topic.title : scorecardEnglish,
                     solution: scorecardTarget,
                     meaning: scorecardEnglish,
-                    wasFirstTryCorrect: isFirstTry && isCorrect
+                    wasFirstTryCorrect: isCleanFirstTry
                 )
             )
         }
@@ -1843,35 +1934,35 @@ public struct PlayLessonSessionView: View {
             return
         }
 
-        let baseXP: Int = {
-            switch resolvedDeck.lessonKind {
-            case .audioCloze: return 20
-            case .sentenceBuilder: return 25
-            case .vocabBlitz: return 30
-            default: return 20
-            }
-        }()
-        let perfectBonus = (firstTryCorrectCount == resolvedDeck.cards.count) ? 10 : 0
-        let comboBonus = min(15, bestCombo * 2)
-        let totalGained: Int
+        let totalCards = max(1, resolvedDeck.cards.count)
+        let accuracy = Int((Double(firstTryCorrectCount) / Double(totalCards)) * 100.0)
+        let breakdown: PlayXPAwardBreakdown
         if isPracticeMode {
-            totalGained = baseXP + comboBonus
+            breakdown = store.completePracticeSession(
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                accuracyPercent: accuracy,
+                isMistakesBank: isMistakesBankPractice
+            )
         } else {
             store.recordSeenPlayPrompts(resolvedDeck.cards.map(\.promptSignature))
-            totalGained = store.completePlaySubLesson(
+            breakdown = store.completePlaySubLessonWithEconomy(
                 lessonId: lesson.id,
-                kind: lesson.kind,
+                kind: resolvedDeck.lessonKind,
                 subStep: resolvedDeck.subStep,
-                baseXP: baseXP + max(perfectBonus, comboBonus)
+                languageId: topic.languageId,
+                cefrLevel: topic.level,
+                accuracyPercent: accuracy
             )
         }
-        earnedXP = totalGained
+        lastXPBreakdown = breakdown
+        earnedXP = breakdown.totalXP
 
         withAnimation(liquidSpring) {
             sessionFinished = true
         }
         onProgressChanged(1.0)
-        onSessionCompleted(totalGained)
+        onSessionCompleted(breakdown.totalXP)
     }
 
     // MARK: - Keyboard Policy Routing
