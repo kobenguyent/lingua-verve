@@ -71,6 +71,8 @@ public struct ProgressDashboardNativeView: View {
             filterLang == "all" || $0.languageId == filterLang
         }
         let passedFilteredExams = filteredExams.filter(\.passed)
+        let milestoneSnapshot = store.progressMilestoneSnapshot(languageId: filterLang)
+        let hoursSnapshot = store.learningAnalyticsSnapshot(languageId: filterLang)
 
         ZStack {
             GoldenGateEditorialBackdrop()
@@ -105,8 +107,38 @@ public struct ProgressDashboardNativeView: View {
                         .goldenGateSurface(cornerRadius: 12)
                     }
 
+                    // Unified Language Filter + Next Milestone Hero (Issue #7 — 1B / 2A / 3A)
+                    HStack {
+                        Spacer()
+                        languageFilterPicker
+                    }
+
+                    ProgressMilestoneHeroView(store: store, snapshot: milestoneSnapshot)
+
+                    // Play Path Mastery vs Official 4-Skill Exam Benchmark (Decision 3A)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 16) {
+                            PlayPathMasteryCardView(
+                                store: store,
+                                mastery: milestoneSnapshot.playPathMastery,
+                                sevenDayHoursFormatted: hoursSnapshot.sevenDayHoursFormatted,
+                                sevenDayGoalHits: hoursSnapshot.sevenDayGoalHitCount
+                            )
+                            examSkillsCard(skillAvgs: skillAvgs, filteredExamsCount: filteredExams.count)
+                        }
+                        VStack(alignment: .leading, spacing: 16) {
+                            PlayPathMasteryCardView(
+                                store: store,
+                                mastery: milestoneSnapshot.playPathMastery,
+                                sevenDayHoursFormatted: hoursSnapshot.sevenDayHoursFormatted,
+                                sevenDayGoalHits: hoursSnapshot.sevenDayGoalHitCount
+                            )
+                            examSkillsCard(skillAvgs: skillAvgs, filteredExamsCount: filteredExams.count)
+                        }
+                    }
+
                     // Personal Learning Hours, Pattern Analysis & Smart Suggestions (Issue #1 — Option 01)
-                    LearningHoursDashboardView(store: store)
+                    LearningHoursDashboardView(store: store, filterLang: filterLang)
 
                     // KPI Grid
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(165, scale: fontScale)), spacing: 12)], spacing: 12) {
@@ -116,48 +148,6 @@ public struct ProgressDashboardNativeView: View {
                         kpiCard(title: "Pre-Tests", value: "\(store.learnerState.preTestHistory.count)", icon: "checklist", tint: .indigo)
                         kpiCard(title: "AI / Tips", value: "\(store.learnerState.aiSessionHistory.count) · \(store.masteredIds.count)", icon: "sparkles", tint: BrandTheme.champagneGold)
                     }
-
-                    // 4-Skill Averages
-                    VStack(alignment: .leading, spacing: 14) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 12) {
-                                Text("4-Skill Competency Averages")
-                                    .scaledFont(.headline, weight: .semibold)
-                                Spacer()
-                                languageFilterPicker
-                            }
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("4-Skill Competency Averages")
-                                    .scaledFont(.headline, weight: .semibold)
-                                languageFilterPicker
-                            }
-                        }
-
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(195, scale: fontScale)), spacing: 12)], spacing: 12) {
-                            ForEach(SkillType.allCases) { sk in
-                                let stat = skillAvgs[sk] ?? (0, 0)
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack {
-                                        Label(sk.displayName, systemImage: sk.systemImage)
-                                            .scaledFont(.caption, weight: .semibold)
-                                            .foregroundStyle(.secondary)
-                                        Spacer()
-                                        Text(stat.samples > 0 ? "\(stat.average)%" : "—")
-                                            .scaledFont(.subheadline, weight: .bold, design: .monospaced, monospacedDigit: true)
-                                    }
-                                    ProgressView(value: Double(stat.average), total: 100.0)
-                                        .tint(BrandTheme.editorialBlue)
-                                    Text(stat.samples > 0 ? "\(stat.samples) recorded test(s)" : "No tests recorded yet")
-                                        .scaledFont(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(14)
-                                .goldenGateSurface(cornerRadius: GoldenGateMetrics.nestedCornerRadius)
-                            }
-                        }
-                    }
-                    .padding(20)
-                    .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
 
                     // Zero-to-Hero Maps (English, German, French & Japanese)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(320, scale: fontScale)), spacing: 14)], spacing: 14) {
@@ -600,34 +590,112 @@ public struct ProgressDashboardNativeView: View {
         .goldenGateSurface(cornerRadius: GoldenGateMetrics.nestedCornerRadius)
     }
 
+    private func examSkillsCard(skillAvgs: [SkillType: (average: Int, samples: Int)], filteredExamsCount: Int) -> some View {
+        let sky = PlayPalette.readableSky(for: colorScheme)
+        let reading = skillAvgs[.reading] ?? (0, 0)
+        let listening = skillAvgs[.listening] ?? (0, 0)
+        let writing = skillAvgs[.writing] ?? (0, 0)
+        let speaking = skillAvgs[.speaking] ?? (0, 0)
+
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("OFFICIAL BENCHMARK")
+                        .scaledFont(size: 12.5, weight: .semibold)
+                        .tracking(0.7)
+                        .foregroundStyle(sky)
+                    Text("4-Skill Exam Averages")
+                        .scaledFont(size: 20, weight: .bold, design: .rounded)
+                }
+                Spacer()
+                Text(filteredExamsCount == 0 ? "Pre-Test / None" : "\(filteredExamsCount) exam\(filteredExamsCount == 1 ? "" : "s")")
+                    .scaledFont(size: 13.5, weight: .medium, monospacedDigit: true)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    examSkillCell(name: "Reading", stat: reading, color: sky)
+                    Rectangle()
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07))
+                        .frame(width: 1, height: 76)
+                    examSkillCell(name: "Listening", stat: listening, color: .indigo)
+                }
+                GoldenGateSectionHairline()
+                HStack(spacing: 0) {
+                    examSkillCell(name: "Writing", stat: writing, color: BrandTheme.deepGold)
+                    Rectangle()
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07))
+                        .frame(width: 1, height: 76)
+                    examSkillCell(name: "Speaking", stat: speaking, color: BrandTheme.emeraldMint)
+                }
+            }
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+    }
+
+    private func examSkillCell(name: String, stat: (average: Int, samples: Int), color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(name)
+                    .scaledFont(size: 14.5, weight: .semibold)
+                Spacer()
+                Text(stat.samples > 0 ? "\(stat.average)%" : "—")
+                    .scaledFont(size: 16, weight: .bold, design: .rounded, monospacedDigit: true)
+                    .foregroundStyle(stat.samples > 0 ? color : .secondary)
+            }
+            LVAnimatedProgressBar(progress: Double(stat.average) / 100.0, color: color, height: 7)
+            Text(stat.samples > 0 ? "\(stat.samples) test\(stat.samples == 1 ? "" : "s")" : "No tests")
+                .scaledFont(size: 13)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func zeroToHeroCard(languageId: String, title: String) -> some View {
         let courses = store.courses(for: languageId)
         return VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .scaledFont(.headline, weight: .bold, design: .serif)
+                .scaledFont(.headline, weight: .bold, design: .rounded)
 
             ForEach(courses) { course in
-                let pct = store.courseCompletionPercent(for: course)
+                let classicPct = store.courseCompletionPercent(for: course)
+                let playPct = store.playLevelCompletionPercent(for: course.level, languageId: languageId)
+                let unified = CEFRLevelUnifiedProgress(level: course.level, playPathPercent: playPct, classicCoursePercent: classicPct)
                 let lvlColor = BrandTheme.cefrColor(for: course.level.rawValue)
                 Button {
                     NativeAudioEngine.shared.playClickSound()
                     store.openCourse(languageId: languageId, level: course.level)
                 } label: {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 7) {
                         HStack {
                             Text("\(course.level.rawValue) · \(course.heroRole.components(separatedBy: "·").last?.trimmingCharacters(in: .whitespaces) ?? "")")
-                                .scaledFont(.caption, weight: .semibold)
+                                .scaledFont(size: 14, weight: .semibold)
                                 .foregroundStyle(.primary)
                             Spacer()
-                            Text("\(pct)%")
-                                .scaledFont(.caption2, weight: .bold, design: .monospaced, monospacedDigit: true)
-                                .foregroundStyle(pct > 0 ? lvlColor : .secondary)
+                            Text("\(unified.combinedPercent)%")
+                                .scaledFont(size: 14, weight: .bold, design: .rounded, monospacedDigit: true)
+                                .foregroundStyle(unified.combinedPercent > 0 ? lvlColor : .secondary)
                         }
-                        ProgressView(value: Double(pct), total: 100.0)
-                            .tint(lvlColor)
+                        LVAnimatedProgressBar(progress: Double(unified.combinedPercent) / 100.0, color: lvlColor, height: 7)
+                        HStack {
+                            Text("Play \(playPct)%")
+                            Spacer()
+                            Text("Classic \(classicPct)%")
+                        }
+                        .scaledFont(size: 12.5, weight: .medium, monospacedDigit: true)
+                        .foregroundStyle(.secondary)
                     }
-                    .padding(11)
-                    .goldenGateSurface(cornerRadius: 10, interactive: true)
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.036 : 0.03))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
