@@ -496,6 +496,12 @@ public struct PlayPracticeHubView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(practiceFocusBackdropColor)
+        .trackLearningSession(
+            store: store,
+            activity: .playPath,
+            languageId: launch.topic.languageId,
+            cefrLevel: launch.topic.level
+        )
         #if os(macOS)
         .onExitCommand {
             closePractice()

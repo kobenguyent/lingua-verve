@@ -36,7 +36,6 @@ public struct IntensiveCoursesNativeView: View {
     @State private var showAllReferences: Bool = false
     @State private var activePlayingPhrase: String? = nil
     @State private var waveResetTask: Task<Void, Never>? = nil
-    @State private var workspaceMode: CourseWorkspaceMode = .playPath
     @State private var isPracticeFocusActive: Bool = false
     @State private var showProfileSheet: Bool = false
     @State private var showLeagueSheet: Bool = false
@@ -136,13 +135,17 @@ public struct IntensiveCoursesNativeView: View {
         currentCourse: IntensiveCourse?,
         zeroToHero: (done: Int, total: Int, percent: Int)
     ) -> some View {
-        Group {
-            switch workspaceMode {
+        let modeBinding = Binding<CourseWorkspaceMode>(
+            get: { store.courseWorkspaceMode },
+            set: { store.courseWorkspaceMode = $0 }
+        )
+        return Group {
+            switch store.courseWorkspaceMode {
             case .playPath:
                 // Shell B — Immersive HUD: Full-bleed Celestial Play Path with floating Liquid Glass HUD overlays
                 PlayfulPathNativeView(
                     store: store,
-                    workspaceMode: $workspaceMode,
+                    workspaceMode: modeBinding,
                     showEmbeddedHud: false,
                     onOpenProfile: { showProfileSheet = true },
                     onOpenLeague: { showLeagueSheet = true }
@@ -161,7 +164,7 @@ public struct IntensiveCoursesNativeView: View {
                 VStack(spacing: 0) {
                     if !isPracticeFocusActive {
                         PlayStudyCommandBar(
-                            workspaceMode: $workspaceMode,
+                            workspaceMode: modeBinding,
                             languageCode: langCode,
                             cefrLabel: store.courseLevel.rawValue,
                             streak: max(store.studyStreak(), store.playProfile.currentStreak),
@@ -210,7 +213,7 @@ public struct IntensiveCoursesNativeView: View {
                 }()
                 VStack(spacing: 0) {
                     PlayStudyCommandBar(
-                        workspaceMode: $workspaceMode,
+                        workspaceMode: modeBinding,
                         languageCode: langCode,
                         cefrLabel: store.courseLevel.rawValue,
                         streak: max(store.studyStreak(), store.playProfile.currentStreak),
@@ -276,7 +279,7 @@ public struct IntensiveCoursesNativeView: View {
                 }
             }
         }
-        .animation(GoldenGateMetrics.contentFade, value: workspaceMode)
+        .animation(GoldenGateMetrics.contentFade, value: store.courseWorkspaceMode)
         .overlay(alignment: .bottom) {
             if let unlock = store.pendingCollectorUnlock {
                 collectorUnlockToast(unlock)

@@ -61,7 +61,7 @@ public struct RootNavigationView: View {
         case .aiCoach:
             return "\(languageName) · \(store.aiCoachLevel.rawValue) \(store.aiCoachSkill.displayName)"
         case .progress:
-            return "\(store.learnerState.completedModuleIds.count) units · \(store.learnerState.examHistory.count) exams"
+            return "\(store.playProfile.totalXP) XP · \(store.learnerState.completedModuleIds.count) units · \(store.learnerState.examHistory.count) exams"
         case .resources:
             return "German · Videos & Study Materials"
         case .manual:

@@ -219,6 +219,7 @@ public struct ActivityMixStat: Identifiable, Equatable, Sendable {
 
 public enum SuggestionActionTarget: String, Equatable, Sendable {
     case playPath
+    case practiceHub
     case classicCourses
     case aiCoach
     case examSimulator
@@ -228,13 +229,14 @@ public enum SuggestionActionTarget: String, Equatable, Sendable {
 
     public var buttonLabel: String {
         switch self {
-        case .playPath: return "Open Play Path →"
-        case .classicCourses: return "Open Courses →"
-        case .aiCoach: return "Launch AI Coach →"
-        case .examSimulator: return "Open Exam Arena →"
-        case .preTest: return "Take Pre-Test →"
-        case .resources: return "Open Resources →"
-        case .fieldManual: return "Open Manual →"
+        case .playPath: return "Open Play Path"
+        case .practiceHub: return "Open Practice Hub"
+        case .classicCourses: return "Open Courses"
+        case .aiCoach: return "Launch AI Coach"
+        case .examSimulator: return "Open Exam Arena"
+        case .preTest: return "Take Pre-Test"
+        case .resources: return "Open Resources"
+        case .fieldManual: return "Open Manual"
         }
     }
 }

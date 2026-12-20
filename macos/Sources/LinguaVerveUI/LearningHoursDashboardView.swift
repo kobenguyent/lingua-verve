@@ -7,6 +7,7 @@ import LinguaVerveCore
 /// Local-first Learning Hours, Pattern Analysis & Smart Suggestions dashboard (Issue #1).
 public struct LearningHoursDashboardView: View {
     @Bindable var store: CurriculumStore
+    public var filterLang: String
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appFontScale) private var fontScale
     @State private var selectedRangeDays: Int = 7
@@ -14,12 +15,13 @@ public struct LearningHoursDashboardView: View {
 
     private let goalPresets: [Int] = [15, 30, 45, 60]
 
-    public init(store: CurriculumStore) {
+    public init(store: CurriculumStore, filterLang: String = "all") {
         self.store = store
+        self.filterLang = filterLang
     }
 
     public var body: some View {
-        let snapshot = store.learningAnalyticsSnapshot()
+        let snapshot = store.learningAnalyticsSnapshot(languageId: filterLang)
 
         VStack(alignment: .leading, spacing: 18) {
             // 1. Unified Hero Monolith (Focus Ring + Borderless Hairline KPI Grid)

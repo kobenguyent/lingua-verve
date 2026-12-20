@@ -15,23 +15,29 @@ public enum LearningPatternAnalyzer {
         liveActivityKind: StudyActivityKind? = nil,
         skillAverages: [SkillType: (average: Int, samples: Int)] = [:],
         currentCEFRLevel: CEFRLevel = .A1,
+        languageId: String = "all",
+        unresolvedMistakesCount: Int = 0,
+        readyForGoldCount: Int = 0,
         referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) -> LearningAnalyticsSnapshot {
         let clampedGoal = max(5, min(240, dailyGoalMinutes))
         let todayKey = dayKey(from: referenceDate, calendar: calendar)
+        let normLang = languageId == "all" ? "all" : LearningLanguage.normalize(languageId)
+        let filteredSessions = normLang == "all" ? sessions : sessions.filter { $0.languageId == normLang }
+        let filteredRollups = normLang == "all" ? rollups : []
 
         // 1. Aggregate daily seconds across sessions + rollups
         var secondsByDay: [String: Int] = [:]
         var lifetimeSeconds = max(0, liveSessionSeconds)
-        var lifetimeSessionCount = sessions.count
+        var lifetimeSessionCount = filteredSessions.count
 
-        for rollup in rollups {
+        for rollup in filteredRollups {
             secondsByDay[rollup.dayKey, default: 0] += rollup.totalSeconds
             lifetimeSeconds += rollup.totalSeconds
             lifetimeSessionCount += rollup.sessionCount
         }
-        for session in sessions {
+        for session in filteredSessions {
             secondsByDay[session.dayKey, default: 0] += session.activeSeconds
             lifetimeSeconds += session.activeSeconds
         }
@@ -66,9 +72,9 @@ public enum LearningPatternAnalyzer {
 
         // 3. Average session length (using recent granular sessions if available, else lifetime average)
         let avgSessionMinutes: Int = {
-            if !sessions.isEmpty {
-                let total = sessions.reduce(0) { $0 + $1.activeSeconds }
-                return max(1, Int((Double(total) / Double(sessions.count) / 60.0).rounded()))
+            if !filteredSessions.isEmpty {
+                let total = filteredSessions.reduce(0) { $0 + $1.activeSeconds }
+                return max(1, Int((Double(total) / Double(filteredSessions.count) / 60.0).rounded()))
             }
             guard lifetimeSessionCount > 0 else { return 0 }
             return max(1, Int((Double(lifetimeSeconds) / Double(lifetimeSessionCount) / 60.0).rounded()))
@@ -80,14 +86,14 @@ public enum LearningPatternAnalyzer {
         var bucketAccSum: [StudyTimeBucket: Int] = [:]
         var bucketAccSamples: [StudyTimeBucket: Int] = [:]
 
-        for rollup in rollups {
+        for rollup in filteredRollups {
             for (rawBucket, secs) in rollup.secondsByBucket {
                 if let bucket = StudyTimeBucket(rawValue: rawBucket) {
                     bucketSeconds[bucket, default: 0] += secs
                 }
             }
         }
-        for session in sessions {
+        for session in filteredSessions {
             let bucket = StudyTimeBucket.from(date: session.startedAt, calendar: calendar)
             bucketSeconds[bucket, default: 0] += session.activeSeconds
             bucketCounts[bucket, default: 0] += 1
@@ -139,7 +145,7 @@ public enum LearningPatternAnalyzer {
         // 5. Activity Mix (7-day window if active, else lifetime)
         let sevenDayKeys = Set(series7.map(\.dayKey))
         var activitySeconds: [StudyActivityKind: Int] = [:]
-        let recentSevenDaySessions = sessions.filter { sevenDayKeys.contains($0.dayKey) }
+        let recentSevenDaySessions = filteredSessions.filter { sevenDayKeys.contains($0.dayKey) }
         if !recentSevenDaySessions.isEmpty || liveSessionSeconds > 0 {
             for s in recentSevenDaySessions {
                 activitySeconds[s.activityKind, default: 0] += s.activeSeconds
@@ -148,14 +154,14 @@ public enum LearningPatternAnalyzer {
                 activitySeconds[liveKind, default: 0] += liveSessionSeconds
             }
         } else {
-            for r in rollups {
+            for r in filteredRollups {
                 for (raw, secs) in r.secondsByActivity {
                     if let kind = StudyActivityKind(rawValue: raw) {
                         activitySeconds[kind, default: 0] += secs
                     }
                 }
             }
-            for s in sessions {
+            for s in filteredSessions {
                 activitySeconds[s.activityKind, default: 0] += s.activeSeconds
             }
         }
@@ -181,7 +187,7 @@ public enum LearningPatternAnalyzer {
         let activeDaysLast7 = series7.filter { $0.minutes > 0 }.count
         let daysSinceLastSession: Int? = {
             if liveSessionSeconds > 0 { return 0 }
-            guard let latestDate = sessions.map(\.endedAt).max() else { return nil }
+            guard let latestDate = filteredSessions.map(\.endedAt).max() else { return nil }
             let startToday = calendar.startOfDay(for: referenceDate)
             let startLatest = calendar.startOfDay(for: latestDate)
             return max(0, calendar.dateComponents([.day], from: startLatest, to: startToday).day ?? 0)
@@ -202,7 +208,10 @@ public enum LearningPatternAnalyzer {
             weekendAvg: weekendAvg,
             activityMix: activityMix,
             skillAverages: skillAverages,
-            currentCEFRLevel: currentCEFRLevel
+            currentCEFRLevel: currentCEFRLevel,
+            languageId: normLang,
+            unresolvedMistakesCount: unresolvedMistakesCount,
+            readyForGoldCount: readyForGoldCount
         )
 
         return LearningAnalyticsSnapshot(
@@ -412,9 +421,13 @@ public enum LearningPatternAnalyzer {
         weekendAvg: Int,
         activityMix: [ActivityMixStat],
         skillAverages: [SkillType: (average: Int, samples: Int)],
-        currentCEFRLevel: CEFRLevel
+        currentCEFRLevel: CEFRLevel,
+        languageId: String,
+        unresolvedMistakesCount: Int,
+        readyForGoldCount: Int
     ) -> [LearningSuggestion] {
         var cards: [LearningSuggestion] = []
+        let langName = languageId == "all" ? "your target language" : LearningLanguage.from(languageId).name
 
         // Cold-start onboarding when < 3 sessions recorded (friendly, plain-English starter plan)
         if lifetimeSessionCount < minimumSessionsForPeakWindow {
@@ -437,7 +450,7 @@ public enum LearningPatternAnalyzer {
                     category: "Speaking Practice",
                     protocolBadge: "5 min · AI Coach",
                     title: "Try 5 minutes of speaking after a lesson",
-                    detail: "Follow your Play Path lesson with a short German chat in AI Coach to practice using new words out loud.",
+                    detail: "Follow your Play Path lesson with a short \(langName) chat in AI Coach to practice using new words out loud.",
                     scienceNote: "Speaking out loud helps your brain lock in grammar much faster than only reading or listening.",
                     accent: .lilac,
                     actionTarget: .aiCoach,
@@ -457,6 +470,38 @@ public enum LearningPatternAnalyzer {
                 )
             )
             return cards
+        }
+
+        // Priority 0: Mistakes Bank Backlog (>= 5 unresolved items)
+        if unresolvedMistakesCount >= 5 {
+            cards.append(
+                LearningSuggestion(
+                    id: "mistakes-bank-review",
+                    category: "Mistakes Bank",
+                    protocolBadge: "5 min · Practice Hub",
+                    title: "Clear \(unresolvedMistakesCount) saved \(langName) mistakes",
+                    detail: "Reviewing missed phrases while fresh strengthens recall and awards +15 XP base per drill.",
+                    scienceNote: "Immediate error correction prevents fossilizing word-order slips.",
+                    accent: .rose,
+                    actionTarget: .practiceHub
+                )
+            )
+        }
+
+        // Priority 0.5: Gold Mastery Push (>= 3 lessons at 2/3 Practice)
+        if readyForGoldCount >= 3 {
+            cards.append(
+                LearningSuggestion(
+                    id: "gold-mastery-push",
+                    category: "Gold Mastery",
+                    protocolBadge: "6 min · Play Path",
+                    title: "Upgrade lessons to 3/3 Gold",
+                    detail: "You have \(readyForGoldCount) lessons sitting at 2/3 Practice. Finishing them unlocks full mastery crowns.",
+                    scienceNote: "Hint-free retrieval builds automatic phrase recall.",
+                    accent: .amber,
+                    actionTarget: .playPath
+                )
+            )
         }
 
         // Priority 1: Quick Memory Refresh after 2+ days away
@@ -491,7 +536,7 @@ public enum LearningPatternAnalyzer {
                         "10 min · Listen & Repeat",
                         "Boost your Listening score (\(weakest.1)%)",
                         "Listening is \(gap) points behind \(strongest.0.displayName) (\(strongest.1)%). Try 2 Audio Cloze lessons at 0.75× speed, then replay at 1.0×.",
-                        "Listening slow first and then at normal speed trains your ear to catch real German faster.",
+                        "Listening slow first and then at normal speed trains your ear to catch real \(langName) faster.",
                         .playPath
                     )
                 case .speaking:
@@ -499,7 +544,7 @@ public enum LearningPatternAnalyzer {
                         "8 min · AI Speaking",
                         "Build Speaking confidence (\(weakest.1)%)",
                         "Speaking is your lowest score right now (\(gap) points below \(strongest.0.displayName)). Try an 8-minute roleplay in AI Coach.",
-                        "Speaking in real sentences helps you think directly in German instead of translating in your head.",
+                        "Speaking in real sentences helps you think directly in \(langName) instead of translating in your head.",
                         .aiCoach
                     )
                 case .writing:
@@ -507,7 +552,7 @@ public enum LearningPatternAnalyzer {
                         "12 min · Writing Drill",
                         "Sharpen your Writing (\(weakest.1)%)",
                         "Writing is \(gap) points behind \(strongest.0.displayName). Do 2 Sentence Builder drills and one short reply in AI Coach.",
-                        "Writing at your own pace gives you time to nail German word order and endings.",
+                        "Writing at your own pace gives you time to nail \(langName) word order and endings.",
                         .aiCoach
                     )
                 case .reading:
@@ -594,7 +639,7 @@ public enum LearningPatternAnalyzer {
                     id: "speaking-rebalance",
                     category: "Speaking Practice",
                     protocolBadge: "8 min · AI Coach",
-                    title: "Practice speaking German out loud",
+                    title: "Practice speaking \(langName) out loud",
                     detail: "Speaking is only \(speakingShare)% of your recent study time. Try an 8-minute chat in AI Coach to use what you've learned.",
                     scienceNote: "Using new words in conversation turns them from familiar to fluent.",
                     accent: .lilac,

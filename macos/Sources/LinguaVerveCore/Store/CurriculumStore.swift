@@ -13,6 +13,7 @@ public final class CurriculumStore {
 
     // Active Workspace & Shared Navigation Context (MacBook, iPad, iPhone)
     public var activeWorkspace: WorkspaceSection = .courses
+    public var courseWorkspaceMode: CourseWorkspaceMode = .playPath
     public var courseLanguageId: String = "german"
     public var courseLevel: CEFRLevel = .A1
     public var activeLessonModuleId: String? = nil
@@ -658,6 +659,7 @@ public final class CurriculumStore {
             enrolledCourseIdSet.insert(step.courseId)
         }
         touchStudyDay()
+        recordLearningSessionOutcome(accuracyPercent: overall)
         appendActivity(
             StudyActivityEntry(
                 type: "pretest",
@@ -726,6 +728,7 @@ public final class CurriculumStore {
             learnerState.examHistory = Array(learnerState.examHistory.prefix(50))
         }
         touchStudyDay()
+        recordLearningSessionOutcome(accuracyPercent: attempt.overallScore)
         appendActivity(
             StudyActivityEntry(
                 type: "mock-exam",
@@ -1191,6 +1194,18 @@ public final class CurriculumStore {
             learnerState.playProfile.lastPolyglotBonusDateISO = todayISO
         }
 
+        recordLearningSessionOutcome(accuracyPercent: accuracyPercent, xpEarned: breakdown.totalXP)
+        appendActivity(
+            StudyActivityEntry(
+                type: "play-lesson",
+                languageId: normLang,
+                level: cefrLevel,
+                title: "Play Path · \(kind.displayLabel) (\(clamped)/3)",
+                detail: "\(LearningLanguage.from(normLang).name) \(cefrLevel.rawValue) · \(accuracyPercent)% accuracy · +\(breakdown.totalXP) XP",
+                score: accuracyPercent
+            )
+        )
+
         _ = completePlayLesson(
             lessonId: lessonId,
             kind: kind,
@@ -1238,6 +1253,17 @@ public final class CurriculumStore {
         if canPolyglotSpark && learnerState.playProfile.avatarId == .kyotoKitsune {
             learnerState.playProfile.lastPolyglotBonusDateISO = todayISO
         }
+        recordLearningSessionOutcome(accuracyPercent: accuracyPercent, xpEarned: breakdown.totalXP)
+        appendActivity(
+            StudyActivityEntry(
+                type: "play-practice",
+                languageId: normLang,
+                level: cefrLevel,
+                title: isMistakesBank ? "Practice Hub · Mistakes Bank" : "Practice Hub · Listen-Only",
+                detail: "\(LearningLanguage.from(normLang).name) \(cefrLevel.rawValue) · \(accuracyPercent)% accuracy · +\(breakdown.totalXP) XP",
+                score: accuracyPercent
+            )
+        )
         _ = awardPlayXP(breakdown.totalXP, comboMultiplier: 1, languageId: normLang, today: today)
         return breakdown
     }
@@ -1666,6 +1692,16 @@ public final class CurriculumStore {
                 lessonId: "\(finaleSlug)-crest",
                 kind: "levelFinale",
                 xpEarned: finaleXP
+            )
+        )
+        appendActivity(
+            StudyActivityEntry(
+                type: "level-finale",
+                languageId: lang,
+                level: level,
+                title: "\(LearningLanguage.from(lang).name) \(level.rawValue) Level Finale Claimed",
+                detail: "+\(finaleXP) XP · Milestone crest unlocked",
+                score: 100
             )
         )
         return awardPlayXP(finaleXP, comboMultiplier: 1, languageId: lang, today: today)
@@ -2809,11 +2845,65 @@ public final class CurriculumStore {
         persistLearnerState()
     }
 
+    /// Computes unified CEFR completion % for a language's Play Path level.
+    public func playLevelCompletionPercent(for level: CEFRLevel, languageId: String) -> Int {
+        let topics = playTopics(for: level, languageId: languageId)
+        let coreLessons = topics.flatMap { $0.lessons.filter { $0.kind != .bonusChest } }
+        guard !coreLessons.isEmpty else { return 0 }
+        let completed = coreLessons.filter { isPlayLessonCompleted($0.id) || subLessonProgress(for: $0.id) >= 1 }.count
+        return Int((Double(completed) / Double(coreLessons.count) * 100.0).rounded())
+    }
+
+    /// Computes a unified Next Milestone & Play Path Mastery snapshot for Issue #7 (`1B / 2A / 3A`).
+    public func progressMilestoneSnapshot(
+        languageId: String? = nil,
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> ProgressMilestoneSnapshot {
+        let requested = languageId ?? courseLanguageId
+        let normLang = requested == "all" ? LearningLanguage.normalize(courseLanguageId) : LearningLanguage.normalize(requested)
+        let topicsForActive = playTopics(for: courseLevel, languageId: normLang)
+
+        let levelBreakdown: [CEFRLevelUnifiedProgress] = CEFRLevel.allCases.map { lvl in
+            let playPct = playLevelCompletionPercent(for: lvl, languageId: normLang)
+            let classicPct = course(for: normLang, level: lvl).map { courseCompletionPercent(for: $0) } ?? 0
+            return CEFRLevelUnifiedProgress(level: lvl, playPathPercent: playPct, classicCoursePercent: classicPct)
+        }
+
+        let hoursSnap = learningAnalyticsSnapshot(languageId: normLang, referenceDate: referenceDate, calendar: calendar)
+        let activeDays = Set(learnerState.studyDays).union(learnerState.studyTimeSessions.map(\.dayKey)).count
+
+        return LearningMilestoneAnalyzer.analyze(
+            languageId: normLang,
+            activeLevel: courseLevel,
+            topicsForActiveLevel: topicsForActive,
+            levelBreakdown: levelBreakdown,
+            profile: learnerState.playProfile,
+            effectiveStreak: studyStreak(referenceDate: referenceDate),
+            activeStudyDays: activeDays,
+            todayMinutes: hoursSnap.todayMinutes,
+            dailyGoalMinutes: hoursSnap.dailyGoalMinutes,
+            unresolvedMistakesCount: playMistakes(for: normLang).count,
+            studySessions: learnerState.studyTimeSessions,
+            examHistory: learnerState.examHistory,
+            subStepLookup: { [weak self] id in self?.subLessonProgress(for: id) ?? 0 },
+            isLessonCompleted: { [weak self] id in self?.isPlayLessonCompleted(id) ?? false }
+        )
+    }
+
     /// Computes a fresh pattern-analysis & smart-suggestion snapshot from local history, 4-skill diagnostics, and unflushed live seconds.
     public func learningAnalyticsSnapshot(
+        languageId: String? = nil,
         referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) -> LearningAnalyticsSnapshot {
+        let effectiveLang = languageId ?? courseLanguageId
+        let normLang = effectiveLang == "all" ? "all" : LearningLanguage.normalize(effectiveLang)
+        let skillLang = normLang == "all" ? "all" : normLang
+        let mistakesCount = normLang == "all"
+            ? learnerState.playProfile.mistakesBank.count
+            : playMistakes(for: normLang).count
+        let readyGoldCount = playReadyForGoldLessonCount(languageId: normLang, level: normLang == "all" ? nil : courseLevel)
         let unflushedLiveSeconds = max(0, liveStudySessionSeconds - (activeStudySession?.lastFlushedSeconds ?? 0))
         return LearningPatternAnalyzer.analyze(
             sessions: learnerState.studyTimeSessions,
@@ -2821,11 +2911,34 @@ public final class CurriculumStore {
             dailyGoalMinutes: learnerState.dailyLearningGoalMinutes,
             liveSessionSeconds: unflushedLiveSeconds,
             liveActivityKind: activeStudyActivityKind,
-            skillAverages: skillAverages(languageId: courseLanguageId),
+            skillAverages: skillAverages(languageId: skillLang),
             currentCEFRLevel: courseLevel,
+            languageId: normLang,
+            unresolvedMistakesCount: mistakesCount,
+            readyForGoldCount: readyGoldCount,
             referenceDate: referenceDate,
             calendar: calendar
         )
+    }
+
+    /// Counts Play Path lessons currently at `2/3 Practice` (one step from `3/3 Gold` mastery).
+    public func playReadyForGoldLessonCount(languageId: String = "all", level: CEFRLevel? = nil) -> Int {
+        let normLang = languageId == "all" ? nil : LearningLanguage.normalize(languageId)
+        let targetLevels = level.map { [$0] } ?? CEFRLevel.allCases
+        let targetLanguages = normLang.map { [$0] } ?? LearningLanguage.allCases.map(\.rawValue)
+        var count = 0
+        for lang in targetLanguages {
+            for lvl in targetLevels {
+                for topic in playTopics(for: lvl, languageId: lang) {
+                    for lesson in topic.lessons where lesson.kind != .bonusChest {
+                        if subLessonProgress(for: lesson.id) == 2 {
+                            count += 1
+                        }
+                    }
+                }
+            }
+        }
+        return count
     }
 
     /// Routes one-click Smart Suggestion CTAs directly to the recommended workspace and skill focus.
@@ -2840,7 +2953,14 @@ public final class CurriculumStore {
     /// Routes one-click Smart Suggestion CTAs directly to the recommended workspace.
     public func navigateToSuggestionTarget(_ target: SuggestionActionTarget) {
         switch target {
-        case .playPath, .classicCourses:
+        case .playPath:
+            courseWorkspaceMode = .playPath
+            activeWorkspace = .courses
+        case .practiceHub:
+            courseWorkspaceMode = .practice
+            activeWorkspace = .courses
+        case .classicCourses:
+            courseWorkspaceMode = .classic
             activeWorkspace = .courses
         case .aiCoach:
             activeWorkspace = .aiCoach

@@ -163,6 +163,13 @@ public struct PlayfulPathNativeView: View {
                         if showDockedGoalsRail {
                             ScrollView(.vertical, showsIndicators: false) {
                                 VStack(spacing: 16) {
+                                    PlayPathNextMilestoneRailCard(store: store) {
+                                        let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
+                                        scrollTargetID = "topic-anchor-\(activeNum)"
+                                        if let target = levelTopics.first(where: { $0.topicNumber == activeNum }) {
+                                            expandedTopicId = target.id
+                                        }
+                                    }
                                     bentoDailyQuestsCard
                                     bentoLeagueCard
                                 }
@@ -997,6 +1004,14 @@ public struct PlayfulPathNativeView: View {
 
     private var shellBGoalsPopover: some View {
         VStack(spacing: 12) {
+            PlayPathNextMilestoneRailCard(store: store) {
+                showGoalsPopover = false
+                let activeNum = store.activePlayTopicNumber(for: store.courseLevel)
+                scrollTargetID = "topic-anchor-\(activeNum)"
+                if let target = levelTopics.first(where: { $0.topicNumber == activeNum }) {
+                    expandedTopicId = target.id
+                }
+            }
             bentoDailyQuestsCard
             bentoLeagueCard
         }
