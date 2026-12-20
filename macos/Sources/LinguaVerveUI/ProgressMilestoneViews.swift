@@ -24,7 +24,7 @@ public struct LVAnimatedProgressBar: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.075))
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08))
 
                 if animatedValue > 0 {
                     Capsule(style: .continuous)
@@ -61,19 +61,26 @@ public struct LVAnimatedProgressBar: View {
     }
 }
 
-// MARK: - Progress Hero Card (Issue #7 — Approved Golden Gate Anti-Squint Spec)
+// MARK: - Dual-Ring Momentum Hero (Overview Tab — Golden Gate Editorial v2)
 
 public struct ProgressMilestoneHeroView: View {
     @Bindable var store: CurriculumStore
     let snapshot: ProgressMilestoneSnapshot
+    let hoursSnapshot: LearningAnalyticsSnapshot
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var animatedRing: Double = 0
+    @State private var animatedOuterRing: Double = 0
+    @State private var animatedInnerRing: Double = 0
 
-    public init(store: CurriculumStore, snapshot: ProgressMilestoneSnapshot) {
+    public init(
+        store: CurriculumStore,
+        snapshot: ProgressMilestoneSnapshot,
+        hoursSnapshot: LearningAnalyticsSnapshot
+    ) {
         self.store = store
         self.snapshot = snapshot
+        self.hoursSnapshot = hoursSnapshot
     }
 
     public var body: some View {
@@ -81,44 +88,77 @@ public struct ProgressMilestoneHeroView: View {
         let levelColor = BrandTheme.cefrColor(for: snapshot.activeLevel.rawValue)
         let sky = PlayPalette.readableSky(for: colorScheme)
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
+        let todayRemaining = max(0, hoursSnapshot.dailyGoalMinutes - hoursSnapshot.todayMinutes)
+        let todayPillText = todayRemaining == 0
+            ? "Today's \(hoursSnapshot.dailyGoalMinutes)m goal complete"
+            : "\(hoursSnapshot.todayMinutes) / \(hoursSnapshot.dailyGoalMinutes)m today · \(todayRemaining)m left"
 
         VStack(alignment: .leading, spacing: 22) {
+            // Top Meta Row: Active Level + Today Ring Pill | Inline 7-Day Habit Strip
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    statusPills(levelColor: levelColor, todayPillText: todayPillText, emerald: emerald)
+                    Spacer(minLength: 12)
+                    sevenDayHabitDots(sky: sky, emerald: emerald)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    statusPills(levelColor: levelColor, todayPillText: todayPillText, emerald: emerald)
+                    sevenDayHabitDots(sky: sky, emerald: emerald)
+                }
+            }
+
+            // Main Dual-Ring Row
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 28) {
-                    progressRing(fraction: animatedRing, percent: primary.percentComplete, sky: sky, emerald: emerald)
-                    milestoneNarrative(primary: primary, levelColor: levelColor, sky: sky, emerald: emerald)
+                    dualProgressRing(
+                        outer: animatedOuterRing,
+                        inner: animatedInnerRing,
+                        percent: primary.percentComplete,
+                        sky: sky,
+                        emerald: emerald
+                    )
+                    milestoneNarrative(primary: primary, sky: sky, emerald: emerald)
                     primaryButton(primary: primary)
                 }
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(alignment: .center, spacing: 20) {
-                        progressRing(fraction: animatedRing, percent: primary.percentComplete, sky: sky, emerald: emerald)
+                        dualProgressRing(
+                            outer: animatedOuterRing,
+                            inner: animatedInnerRing,
+                            percent: primary.percentComplete,
+                            sky: sky,
+                            emerald: emerald
+                        )
                         VStack(alignment: .leading, spacing: 6) {
-                            levelBadgeRow(levelColor: levelColor)
                             Text(primary.title)
                                 .scaledFont(size: 21, weight: .bold, design: .rounded)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Text(primary.progressLabel)
+                                .scaledFont(size: 14, weight: .semibold, monospacedDigit: true)
+                                .foregroundStyle(.secondary)
                         }
                     }
                     Text(primary.subtitle)
                         .scaledFont(size: 15, weight: .regular)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    progressTrack(primary: primary, sky: sky, emerald: emerald)
+                    milestoneStepTrack(primary: primary, sky: sky, emerald: emerald)
                     primaryButton(primary: primary)
                 }
             }
 
+            // Closest Wins Strip
             if !snapshot.quickWinMilestones.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     GoldenGateSectionHairline()
                     HStack {
-                        Text("CLOSEST MILESTONES")
-                            .scaledFont(size: 12.5, weight: .semibold)
-                            .tracking(0.8)
+                        Text("ALMOST UNLOCKED")
+                            .scaledFont(size: 13, weight: .semibold)
+                            .tracking(0.7)
                             .foregroundStyle(.tertiary)
                         Spacer()
-                        Text("Ordered by proximity")
-                            .scaledFont(size: 13, weight: .medium)
+                        Text("Your 2 closest wins")
+                            .scaledFont(size: 13.5, weight: .medium)
                             .foregroundStyle(.tertiary)
                     }
 
@@ -133,44 +173,31 @@ public struct ProgressMilestoneHeroView: View {
         .padding(24)
         .goldenGateSurface(cornerRadius: 22)
         .onAppear {
-            if reduceMotion {
-                animatedRing = primary.progressFraction
-            } else {
-                withAnimation(.spring(response: 0.72, dampingFraction: 0.85)) {
-                    animatedRing = primary.progressFraction
-                }
-            }
+            syncRings(outerTarget: primary.progressFraction, innerTarget: hoursSnapshot.todayProgressFraction)
         }
-        .onChange(of: primary.progressFraction) { _, newValue in
-            if reduceMotion {
-                animatedRing = newValue
-            } else {
-                withAnimation(.spring(response: 0.52, dampingFraction: 0.85)) {
-                    animatedRing = newValue
-                }
+        .onChange(of: primary.progressFraction) { _, newOuter in
+            syncRings(outerTarget: newOuter, innerTarget: hoursSnapshot.todayProgressFraction)
+        }
+        .onChange(of: hoursSnapshot.todayProgressFraction) { _, newInner in
+            syncRings(outerTarget: primary.progressFraction, innerTarget: newInner)
+        }
+    }
+
+    private func syncRings(outerTarget: Double, innerTarget: Double) {
+        if reduceMotion {
+            animatedOuterRing = outerTarget
+            animatedInnerRing = innerTarget
+        } else {
+            withAnimation(.spring(response: 0.76, dampingFraction: 0.85)) {
+                animatedOuterRing = outerTarget
+            }
+            withAnimation(.spring(response: 0.88, dampingFraction: 0.86)) {
+                animatedInnerRing = innerTarget
             }
         }
     }
 
-    private func progressRing(fraction: Double, percent: Int, sky: Color, emerald: Color) -> some View {
-        ZStack {
-            Circle()
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.075), lineWidth: 8)
-            Circle()
-                .trim(from: 0, to: max(0.02, fraction))
-                .stroke(
-                    LinearGradient(colors: [BrandTheme.editorialBlue, sky, emerald], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    style: StrokeStyle(lineWidth: 8, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-            Text("\(percent)%")
-                .scaledFont(size: 21, weight: .bold, design: .rounded, monospacedDigit: true)
-                .foregroundStyle(.primary)
-        }
-        .frame(width: 96, height: 96)
-    }
-
-    private func levelBadgeRow(levelColor: Color) -> some View {
+    private func statusPills(levelColor: Color, todayPillText: String, emerald: Color) -> some View {
         let code: String = {
             switch snapshot.languageId {
             case "german": return "DE"
@@ -183,48 +210,142 @@ public struct ProgressMilestoneHeroView: View {
             Text("\(code) · \(snapshot.activeLevel.rawValue)")
                 .scaledFont(size: 13.5, weight: .semibold)
                 .foregroundStyle(levelColor)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 4)
                 .background(Capsule().fill(levelColor.opacity(0.14)))
-            Text(snapshot.standingLine)
-                .scaledFont(size: 14, weight: .medium)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(1)
+            Text(todayPillText)
+                .scaledFont(size: 13.5, weight: .semibold, monospacedDigit: true)
+                .foregroundStyle(emerald)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(emerald.opacity(0.12)))
         }
     }
 
-    private func milestoneNarrative(primary: MilestoneItem, levelColor: Color, sky: Color, emerald: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            levelBadgeRow(levelColor: levelColor)
+    private func sevenDayHabitDots(sky: Color, emerald: Color) -> some View {
+        HStack(spacing: 7) {
+            ForEach(hoursSnapshot.dailySeries7) { day in
+                let initial = String(day.shortLabel.prefix(1))
+                let fill: Color = day.metGoal
+                    ? emerald
+                    : (day.minutes > 0 ? sky.opacity(0.24) : Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08))
+                let fg: Color = day.metGoal ? .white : (day.minutes > 0 ? sky : .secondary)
+
+                Text(initial)
+                    .scaledFont(size: 12, weight: .bold)
+                    .foregroundStyle(fg)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(fill))
+                    .overlay(
+                        Circle()
+                            .strokeBorder(day.isToday ? BrandTheme.editorialBlue : Color.clear, lineWidth: 2)
+                    )
+                    .help("\(day.shortLabel): \(day.minutes) min")
+            }
+        }
+    }
+
+    private func dualProgressRing(
+        outer: Double,
+        inner: Double,
+        percent: Int,
+        sky: Color,
+        emerald: Color
+    ) -> some View {
+        let track = Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08)
+        return ZStack {
+            // Outer Ring: Next Milestone
+            Circle()
+                .stroke(track, lineWidth: 8.5)
+                .frame(width: 112, height: 112)
+            Circle()
+                .trim(from: 0, to: max(0.02, outer))
+                .stroke(
+                    LinearGradient(colors: [BrandTheme.editorialBlue, sky], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    style: StrokeStyle(lineWidth: 8.5, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .frame(width: 112, height: 112)
+
+            // Inner Ring: Today's Study Goal
+            Circle()
+                .stroke(track, lineWidth: 7)
+                .frame(width: 84, height: 84)
+            Circle()
+                .trim(from: 0, to: max(0.02, inner))
+                .stroke(
+                    LinearGradient(colors: [emerald.opacity(0.85), emerald], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .frame(width: 84, height: 84)
+
+            VStack(spacing: 1) {
+                Text("\(percent)%")
+                    .scaledFont(size: 21, weight: .bold, design: .rounded, monospacedDigit: true)
+                    .foregroundStyle(.primary)
+                Text("Milestone")
+                    .scaledFont(size: 11.5, weight: .semibold)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 120, height: 120)
+    }
+
+    private func milestoneNarrative(primary: MilestoneItem, sky: Color, emerald: Color) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
             Text(primary.title)
-                .scaledFont(size: 22, weight: .bold, design: .rounded)
+                .scaledFont(size: 24, weight: .bold, design: .rounded)
                 .fixedSize(horizontal: false, vertical: true)
             Text(primary.subtitle)
-                .scaledFont(size: 15, weight: .regular)
+                .scaledFont(size: 15.5, weight: .regular)
                 .foregroundStyle(.secondary)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-            progressTrack(primary: primary, sky: sky, emerald: emerald)
+            milestoneStepTrack(primary: primary, sky: sky, emerald: emerald)
                 .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func progressTrack(primary: MilestoneItem, sky: Color, emerald: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    @ViewBuilder
+    private func milestoneStepTrack(primary: MilestoneItem, sky: Color, emerald: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(primary.progressLabel)
-                    .scaledFont(size: 13.5, weight: .semibold)
-                    .monospacedDigit()
+                    .scaledFont(size: 14, weight: .semibold, monospacedDigit: true)
                 Spacer()
                 Text(primary.remainingLabel)
-                    .scaledFont(size: 13.5, weight: .medium)
+                    .scaledFont(size: 14, weight: .medium)
                     .foregroundStyle(.secondary)
             }
-            LVAnimatedProgressBar(progress: primary.progressFraction, color: emerald, secondaryColor: sky, height: 9)
+
+            if let stepCount = primary.discreteStepCount {
+                HStack(spacing: 7) {
+                    ForEach(0..<stepCount, id: \.self) { index in
+                        let isDone = index < primary.currentValue
+                        let isNext = index == primary.currentValue
+                        Capsule(style: .continuous)
+                            .fill(
+                                isDone
+                                    ? LinearGradient(colors: [BrandTheme.editorialBlue, emerald], startPoint: .leading, endPoint: .trailing)
+                                    : LinearGradient(
+                                        colors: [
+                                            isNext ? sky.opacity(0.32) : Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08),
+                                            isNext ? sky.opacity(0.32) : Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08)
+                                        ],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                            )
+                            .frame(height: 8.5)
+                    }
+                }
+            } else {
+                LVAnimatedProgressBar(progress: primary.progressFraction, color: emerald, secondaryColor: sky, height: 8.5)
+            }
         }
-        .frame(maxWidth: 520)
+        .frame(maxWidth: 540)
     }
 
     private func primaryButton(primary: MilestoneItem) -> some View {
@@ -235,10 +356,10 @@ public struct ProgressMilestoneHeroView: View {
             store.navigateToSuggestionTarget(primary.actionTarget)
         } label: {
             Text(primary.ctaLabel)
-                .scaledFont(size: 14.5, weight: .semibold)
+                .scaledFont(size: 15, weight: .semibold)
                 .foregroundStyle(.white)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 11)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
                 .background(Capsule().fill(BrandTheme.editorialBlue))
         }
         .buttonStyle(.plain)
@@ -254,24 +375,22 @@ public struct ProgressMilestoneHeroView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(item.category.displayTag.uppercased())
-                        .scaledFont(size: 12.5, weight: .semibold)
-                        .tracking(0.6)
+                        .scaledFont(size: 13, weight: .semibold)
+                        .tracking(0.5)
                         .foregroundStyle(accent)
                     Spacer()
                     Text(item.remainingLabel)
-                        .scaledFont(size: 13, weight: .semibold)
+                        .scaledFont(size: 13.5, weight: .semibold, monospacedDigit: true)
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
                 }
                 Text(item.title)
-                    .scaledFont(size: 16, weight: .semibold)
+                    .scaledFont(size: 16.5, weight: .semibold)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
-                LVAnimatedProgressBar(progress: item.progressFraction, color: accent, height: 7)
+                LVAnimatedProgressBar(progress: item.progressFraction, color: accent, height: 7.5)
                 Text(item.progressLabel)
-                    .scaledFont(size: 13, weight: .medium)
+                    .scaledFont(size: 13.5, weight: .medium, monospacedDigit: true)
                     .foregroundStyle(.secondary)
-                    .monospacedDigit()
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -295,12 +414,135 @@ public struct ProgressMilestoneHeroView: View {
     }
 }
 
-// MARK: - Play Path Mastery Card (Decision 3A: Separate from Exam Benchmarks)
+// MARK: - Golden Gate Recommended Next Steps (Action-First, Zero AI Cliché Icons)
+
+public struct ProgressSuggestionsDeckView: View {
+    @Bindable var store: CurriculumStore
+    let suggestions: [LearningSuggestion]
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appFontScale) private var fontScale
+
+    public init(store: CurriculumStore, suggestions: [LearningSuggestion]) {
+        self.store = store
+        self.suggestions = suggestions
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Recommended Next Steps")
+                        .scaledFont(size: 21, weight: .bold, design: .rounded)
+                    Spacer()
+                    Text("Highest-impact sessions right now")
+                        .scaledFont(size: 14, weight: .medium)
+                        .foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Recommended Next Steps")
+                        .scaledFont(size: 21, weight: .bold, design: .rounded)
+                    Text("Highest-impact sessions right now")
+                        .scaledFont(size: 14, weight: .medium)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(275, scale: fontScale)), spacing: 16)],
+                spacing: 16
+            ) {
+                ForEach(suggestions) { suggestion in
+                    let accent = suggestionColor(suggestion.accent)
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack(spacing: 8) {
+                                Text(suggestion.category.uppercased())
+                                    .scaledFont(size: 13, weight: .semibold)
+                                    .tracking(0.5)
+                                    .foregroundStyle(accent)
+                                Spacer()
+                                Text(suggestion.protocolBadge)
+                                    .scaledFont(size: 13, weight: .medium, monospacedDigit: true)
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
+
+                            Text(suggestion.title)
+                                .scaledFont(size: 18, weight: .bold, design: .rounded)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Text(suggestion.detail)
+                                .scaledFont(size: 14.5, weight: .regular)
+                                .foregroundStyle(.secondary)
+                                .lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if !suggestion.scienceNote.isEmpty {
+                                HStack(alignment: .top, spacing: 10) {
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(accent.opacity(0.45))
+                                        .frame(width: 2.5)
+                                    Text(suggestion.scienceNote)
+                                        .scaledFont(size: 13.5, weight: .regular)
+                                        .foregroundStyle(.tertiary)
+                                        .lineSpacing(1.5)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.top, 2)
+                            }
+                        }
+
+                        Spacer(minLength: 4)
+
+                        Button {
+                            NativeAudioEngine.shared.playClickSound()
+                            store.navigateToSuggestion(suggestion)
+                        } label: {
+                            HStack(spacing: 7) {
+                                Text(suggestion.actionTarget.buttonLabel)
+                                    .scaledFont(size: 14, weight: .semibold)
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.05 : 0.035))
+                                    .overlay(
+                                        Capsule(style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.09), lineWidth: 1)
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(22)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+                }
+            }
+        }
+    }
+
+    private func suggestionColor(_ accent: SuggestionAccent) -> Color {
+        switch accent {
+        case .emerald: return PlayPalette.readableEmerald(for: colorScheme)
+        case .sky: return PlayPalette.readableSky(for: colorScheme)
+        case .lilac: return PlayPalette.readableFocusLilac(for: colorScheme)
+        case .amber: return BrandTheme.deepGold
+        case .rose: return PlayPalette.readableRose(for: colorScheme)
+        }
+    }
+}
+
+// MARK: - Play Path Mastery Strip (Horizontal 4-Col Hairline Strip)
 
 public struct PlayPathMasteryCardView: View {
     @Bindable var store: CurriculumStore
     let mastery: PlayPathMasterySummary
-    let sevenDayHoursFormatted: String
     let sevenDayGoalHits: Int
 
     @Environment(\.colorScheme) private var colorScheme
@@ -308,12 +550,10 @@ public struct PlayPathMasteryCardView: View {
     public init(
         store: CurriculumStore,
         mastery: PlayPathMasterySummary,
-        sevenDayHoursFormatted: String,
         sevenDayGoalHits: Int
     ) {
         self.store = store
         self.mastery = mastery
-        self.sevenDayHoursFormatted = sevenDayHoursFormatted
         self.sevenDayGoalHits = sevenDayGoalHits
     }
 
@@ -321,94 +561,100 @@ public struct PlayPathMasteryCardView: View {
         let emerald = PlayPalette.readableEmerald(for: colorScheme)
         let sky = PlayPalette.readableSky(for: colorScheme)
         let lilac = PlayPalette.readableFocusLilac(for: colorScheme)
-        let rose = PlayPalette.readableRose(for: colorScheme)
         let accuracyText: String = {
             guard let avg = mastery.recentAccuracyPercent else { return "New" }
             return "\(avg)% avg · \(mastery.accuracyTrend.badgeSuffix)"
         }()
 
         VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("PLAY PATH MASTERY")
-                        .scaledFont(size: 12.5, weight: .semibold)
-                        .tracking(0.7)
-                        .foregroundStyle(emerald)
-                    Text("Active Practice")
-                        .scaledFont(size: 20, weight: .bold, design: .rounded)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    headerTitles(emerald: emerald)
+                    Spacer()
+                    headerActions(accuracyText: accuracyText, emerald: emerald)
                 }
-                Spacer()
-                Text(accuracyText)
-                    .scaledFont(size: 13, weight: .semibold, monospacedDigit: true)
-                    .foregroundStyle(emerald)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(emerald.opacity(0.12)))
-            }
-
-            // Borderless Hairline 2×2 Grid (Zero Box-in-Box Nesting)
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    metricCell(
-                        label: "Gold Mastered (3/3)",
-                        value: "\(mastery.goldMasteredLessons) / \(mastery.totalLessons)",
-                        subtitle: "Full mastery crowns",
-                        color: BrandTheme.deepGold
-                    )
-                    hairlineVertical
-                    metricCell(
-                        label: "Ready for Gold (2/3)",
-                        value: "\(mastery.readyForGoldLessons)",
-                        subtitle: "One step from 3/3",
-                        color: sky
-                    )
-                }
-                GoldenGateSectionHairline()
-                HStack(spacing: 0) {
-                    metricCell(
-                        label: "Boss Quests Cleared",
-                        value: "\(mastery.bossQuestsCleared) / \(mastery.totalBossQuests)",
-                        subtitle: "Active level gates",
-                        color: lilac
-                    )
-                    hairlineVertical
-                    metricCell(
-                        label: "7-Day Active Study",
-                        value: sevenDayHoursFormatted,
-                        subtitle: "\(sevenDayGoalHits) of 7 goal days",
-                        color: emerald
-                    )
+                VStack(alignment: .leading, spacing: 10) {
+                    headerTitles(emerald: emerald)
+                    headerActions(accuracyText: accuracyText, emerald: emerald)
                 }
             }
 
-            GoldenGateSectionHairline()
-
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(mastery.unresolvedMistakesCount >= 5 ? rose : emerald)
-                    .frame(width: 8, height: 8)
-                Text(
-                    mastery.unresolvedMistakesCount == 0
-                        ? "No saved mistakes yet"
-                        : "\(mastery.unresolvedMistakesCount) unresolved item\(mastery.unresolvedMistakesCount == 1 ? "" : "s") in Mistakes Bank"
-                )
-                .scaledFont(size: 14, weight: .medium)
-                .foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    NativeAudioEngine.shared.playClickSound()
-                    store.navigateToSuggestionTarget(.practiceHub)
-                } label: {
-                    Text(mastery.unresolvedMistakesCount == 0 ? "Open Practice Hub" : "Review in Practice Hub")
-                        .scaledFont(size: 14, weight: .semibold)
-                        .foregroundStyle(BrandTheme.editorialBlue)
+            // Full-Width 4-Column Hairline Strip on Desktop, 2×2 on Compact
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    metricCell(label: "Gold Mastered (3/3)", value: "\(mastery.goldMasteredLessons) / \(mastery.totalLessons)", subtitle: "Full mastery crowns", color: BrandTheme.deepGold)
+                    hairlineVertical
+                    metricCell(label: "Ready for Gold (2/3)", value: "\(mastery.readyForGoldLessons)", subtitle: "One step from 3/3", color: sky)
+                    hairlineVertical
+                    metricCell(label: "Boss Quests Cleared", value: "\(mastery.bossQuestsCleared) / \(mastery.totalBossQuests)", subtitle: "Active level gates", color: lilac)
+                    hairlineVertical
+                    metricCell(label: "7-Day Goal Streak", value: "\(sevenDayGoalHits) / 7", subtitle: "Days meeting target", color: emerald)
                 }
-                .buttonStyle(.plain)
+
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        metricCell(label: "Gold Mastered (3/3)", value: "\(mastery.goldMasteredLessons) / \(mastery.totalLessons)", subtitle: "Full mastery crowns", color: BrandTheme.deepGold)
+                        hairlineVertical
+                        metricCell(label: "Ready for Gold (2/3)", value: "\(mastery.readyForGoldLessons)", subtitle: "One step from 3/3", color: sky)
+                    }
+                    GoldenGateSectionHairline()
+                    HStack(spacing: 0) {
+                        metricCell(label: "Boss Quests Cleared", value: "\(mastery.bossQuestsCleared) / \(mastery.totalBossQuests)", subtitle: "Active level gates", color: lilac)
+                        hairlineVertical
+                        metricCell(label: "7-Day Goal Streak", value: "\(sevenDayGoalHits) / 7", subtitle: "Days meeting target", color: emerald)
+                    }
+                }
             }
         }
         .padding(22)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+    }
+
+    private func headerTitles(emerald: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("PLAY PATH MASTERY")
+                .scaledFont(size: 13, weight: .semibold)
+                .tracking(0.6)
+                .foregroundStyle(emerald)
+            Text("Active Practice Summary")
+                .scaledFont(size: 20, weight: .bold, design: .rounded)
+        }
+    }
+
+    private func headerActions(accuracyText: String, emerald: Color) -> some View {
+        HStack(spacing: 10) {
+            Text(accuracyText)
+                .scaledFont(size: 13.5, weight: .semibold, monospacedDigit: true)
+                .foregroundStyle(emerald)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(emerald.opacity(0.12)))
+
+            Button {
+                NativeAudioEngine.shared.playClickSound()
+                store.navigateToSuggestionTarget(.practiceHub)
+            } label: {
+                Text(
+                    mastery.unresolvedMistakesCount > 0
+                        ? "Clear \(mastery.unresolvedMistakesCount) Mistakes"
+                        : "Open Practice Hub"
+                )
+                .scaledFont(size: 13.5, weight: .semibold)
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.05 : 0.035))
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.09), lineWidth: 1)
+                        )
+                )
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func metricCell(label: String, value: String, subtitle: String, color: Color) -> some View {
@@ -418,23 +664,23 @@ public struct PlayPathMasteryCardView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Text(value)
-                .scaledFont(size: 24, weight: .bold, design: .rounded, monospacedDigit: true)
+                .scaledFont(size: 26, weight: .bold, design: .rounded, monospacedDigit: true)
                 .foregroundStyle(color)
                 .lineLimit(1)
             Text(subtitle)
-                .scaledFont(size: 13, weight: .regular)
+                .scaledFont(size: 13.5, weight: .regular)
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var hairlineVertical: some View {
         Rectangle()
             .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07))
-            .frame(width: 1, height: 76)
+            .frame(width: 1, height: 68)
     }
 }
 

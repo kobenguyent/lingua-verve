@@ -57,6 +57,12 @@ public struct MilestoneItem: Identifiable, Equatable, Sendable {
         min(100, max(0, Int((progressFraction * 100.0).rounded())))
     }
 
+    /// Countable step segments for discrete goals (e.g., 6 lessons in a topic, 4 exam skills).
+    /// Returns `nil` for large XP/percentage targets so UI renders a smooth continuous bar instead.
+    public var discreteStepCount: Int? {
+        (2...12).contains(targetValue) ? targetValue : nil
+    }
+
     public init(
         id: String,
         category: MilestoneCategory,

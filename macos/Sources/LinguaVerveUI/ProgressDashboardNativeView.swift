@@ -44,9 +44,34 @@ public struct ProgressDashboardNativeView: View {
         }
     }
 
+    private enum ProgressTabSection: String, CaseIterable, Identifiable, Hashable {
+        case overview
+        case habits
+        case exams
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .overview: return "Overview"
+            case .habits: return "Study Habits"
+            case .exams: return "Exams & History"
+            }
+        }
+
+        var hint: String {
+            switch self {
+            case .overview: return "Your next milestone, highest-impact actions & roadmap"
+            case .habits: return "Study time cadence, daily goal & best focus window"
+            case .exams: return "Official 4-skill benchmarks, diplomas & full timeline"
+            }
+        }
+    }
+
     @Bindable var store: CurriculumStore
     @Environment(\.appFontScale) private var fontScale
     @Environment(\.colorScheme) private var colorScheme
+    @State private var selectedSection: ProgressTabSection = .overview
     @State private var copiedBackup = false
     @State private var showResetConfirm = false
     @State private var showBackupPopover = false
@@ -63,14 +88,14 @@ public struct ProgressDashboardNativeView: View {
     }
 
     public var body: some View {
-        let streak = store.studyStreak()
-        let totalModules = store.bundle.intensiveCourses.flatMap(\.modules).count
-        let passedExams = store.learnerState.examHistory.filter(\.passed).count
         let skillAvgs = store.skillAverages(languageId: filterLang)
         let filteredExams = store.learnerState.examHistory.filter {
             filterLang == "all" || $0.languageId == filterLang
         }
         let passedFilteredExams = filteredExams.filter(\.passed)
+        let filteredTimeline = store.learnerState.activityLog.filter {
+            filterLang == "all" || $0.languageId == filterLang
+        }
         let milestoneSnapshot = store.progressMilestoneSnapshot(languageId: filterLang)
         let hoursSnapshot = store.learningAnalyticsSnapshot(languageId: filterLang)
 
@@ -78,21 +103,37 @@ public struct ProgressDashboardNativeView: View {
             GoldenGateEditorialBackdrop()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    // Unboxed Editorial Header
+                VStack(alignment: .leading, spacing: 24) {
+                    // Unified Editorial Header (Title + Standing | Language Pill + Backups)
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .bottom, spacing: 14) {
-                            titleBlock
+                        HStack(alignment: .bottom, spacing: 16) {
+                            titleBlock(standing: "\(milestoneSnapshot.standingLine) · \(hoursSnapshot.sevenDayHoursFormatted) this week")
                             Spacer(minLength: 12)
-                            backupButtons
+                            HStack(spacing: 10) {
+                                languageFilterPicker
+                                backupButtons
+                            }
                         }
                         VStack(alignment: .leading, spacing: 12) {
-                            titleBlock
-                            backupButtons
+                            titleBlock(standing: "\(milestoneSnapshot.standingLine) · \(hoursSnapshot.sevenDayHoursFormatted) this week")
+                            HStack(spacing: 10) {
+                                languageFilterPicker
+                                backupButtons
+                            }
                         }
                     }
 
-                    GoldenGateSectionHairline()
+                    // 3-Tab Progressive Disclosure Navigation
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) {
+                            sectionTabPicker
+                            Spacer()
+                            Text(selectedSection.hint)
+                                .scaledFont(size: 13.5, weight: .medium)
+                                .foregroundStyle(.tertiary)
+                        }
+                        sectionTabPicker
+                    }
 
                     if let backupStatusMessage {
                         HStack(spacing: 8) {
@@ -107,195 +148,30 @@ public struct ProgressDashboardNativeView: View {
                         .goldenGateSurface(cornerRadius: 12)
                     }
 
-                    // Unified Language Filter + Next Milestone Hero (Issue #7 — 1B / 2A / 3A)
-                    HStack {
-                        Spacer()
-                        languageFilterPicker
+                    switch selectedSection {
+                    case .overview:
+                        overviewSection(
+                            milestoneSnapshot: milestoneSnapshot,
+                            hoursSnapshot: hoursSnapshot
+                        )
+                    case .habits:
+                        LearningHoursDashboardView(
+                            store: store,
+                            filterLang: filterLang,
+                            displayMode: .habitsOnly
+                        )
+                    case .exams:
+                        examsAndHistorySection(
+                            skillAvgs: skillAvgs,
+                            filteredExams: filteredExams,
+                            passedFilteredExams: passedFilteredExams,
+                            filteredTimeline: filteredTimeline
+                        )
                     }
-
-                    ProgressMilestoneHeroView(store: store, snapshot: milestoneSnapshot)
-
-                    // Play Path Mastery vs Official 4-Skill Exam Benchmark (Decision 3A)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 16) {
-                            PlayPathMasteryCardView(
-                                store: store,
-                                mastery: milestoneSnapshot.playPathMastery,
-                                sevenDayHoursFormatted: hoursSnapshot.sevenDayHoursFormatted,
-                                sevenDayGoalHits: hoursSnapshot.sevenDayGoalHitCount
-                            )
-                            examSkillsCard(skillAvgs: skillAvgs, filteredExamsCount: filteredExams.count)
-                        }
-                        VStack(alignment: .leading, spacing: 16) {
-                            PlayPathMasteryCardView(
-                                store: store,
-                                mastery: milestoneSnapshot.playPathMastery,
-                                sevenDayHoursFormatted: hoursSnapshot.sevenDayHoursFormatted,
-                                sevenDayGoalHits: hoursSnapshot.sevenDayGoalHitCount
-                            )
-                            examSkillsCard(skillAvgs: skillAvgs, filteredExamsCount: filteredExams.count)
-                        }
-                    }
-
-                    // Personal Learning Hours, Pattern Analysis & Smart Suggestions (Issue #1 — Option 01)
-                    LearningHoursDashboardView(store: store, filterLang: filterLang)
-
-                    // KPI Grid
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(165, scale: fontScale)), spacing: 12)], spacing: 12) {
-                        kpiCard(title: "Study Streak", value: "\(streak)d", icon: "flame.fill", tint: BrandTheme.deepGold)
-                        kpiCard(title: "Course Units", value: "\(store.learnerState.completedModuleIds.count)/\(totalModules)", icon: "graduationcap.fill", tint: BrandTheme.editorialBlue)
-                        kpiCard(title: "Exams Passed", value: "\(passedExams)/\(store.learnerState.examHistory.count)", icon: "rosette", tint: BrandTheme.emeraldMint)
-                        kpiCard(title: "Pre-Tests", value: "\(store.learnerState.preTestHistory.count)", icon: "checklist", tint: .indigo)
-                        kpiCard(title: "AI / Tips", value: "\(store.learnerState.aiSessionHistory.count) · \(store.masteredIds.count)", icon: "sparkles", tint: BrandTheme.champagneGold)
-                    }
-
-                    // Zero-to-Hero Maps (English, German, French & Japanese)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(320, scale: fontScale)), spacing: 14)], spacing: 14) {
-                        ForEach(LearningLanguage.allCases) { lang in
-                            zeroToHeroCard(languageId: lang.rawValue, title: "\(lang.flag) \(lang.name) Zero-to-Hero (A1–C2)")
-                        }
-                    }
-
-                    // AI Real-Exam Readiness Advisor
-                    ExamReadinessAdvisorCardView(store: store, filterLang: filterLang)
-
-                    // Earned Official LinguaVerve Certificates Shelf
-                    if !passedFilteredExams.isEmpty {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ViewThatFits(in: .horizontal) {
-                                HStack {
-                                    Label("Earned LinguaVerve Certificates (\(passedFilteredExams.count))", systemImage: "rosette")
-                                        .scaledFont(.headline, weight: .semibold)
-                                        .foregroundStyle(BrandTheme.deepGold)
-                                    Spacer()
-                                    Text("Click any diploma to personalize & export PDF/PNG")
-                                        .scaledFont(.caption, design: .monospaced)
-                                        .foregroundStyle(.secondary)
-                                }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Label("Earned LinguaVerve Certificates (\(passedFilteredExams.count))", systemImage: "rosette")
-                                        .scaledFont(.headline, weight: .semibold)
-                                        .foregroundStyle(BrandTheme.deepGold)
-                                    Text("Click any diploma to personalize & export PDF/PNG")
-                                        .scaledFont(.caption, design: .monospaced)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(255, scale: fontScale)), spacing: 12)], spacing: 12) {
-                                ForEach(passedFilteredExams) { passedAttempt in
-                                    let cert = CertificateService.buildCertificate(
-                                        for: passedAttempt,
-                                        learnerName: store.learnerState.learnerName,
-                                        passingScorePercent: store.exam(for: passedAttempt)?.exam.passingScorePercent ?? 60
-                                    )
-                                    Button {
-                                        NativeAudioEngine.shared.playSuccessChime()
-                                        certificateAttempt = passedAttempt
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            HStack(alignment: .top) {
-                                                VStack(alignment: .leading, spacing: 3) {
-                                                    Text("★ \(cert.honorsTitle)")
-                                                        .scaledFont(.caption2, weight: .bold, design: .monospaced)
-                                                        .foregroundStyle(BrandTheme.deepGold)
-                                                    Text("\(cert.language.flag) \(cert.language.name) · Level \(cert.level.rawValue)")
-                                                        .scaledFont(.subheadline, weight: .bold, design: .serif)
-                                                        .foregroundStyle(.primary)
-                                                }
-                                                Spacer()
-                                                Text("\(cert.overallScore)%")
-                                                    .scaledFont(.caption, weight: .bold, design: .monospaced, monospacedDigit: true)
-                                                    .padding(.horizontal, 8)
-                                                    .padding(.vertical, 3)
-                                                    .background(Capsule().fill(Color(red: 0.047, green: 0.071, blue: 0.129)))
-                                                    .foregroundStyle(BrandTheme.champagneGold)
-                                            }
-                                            Text(cert.officialGradeLabel)
-                                                .scaledFont(.caption2, weight: .semibold, design: .monospaced)
-                                                .foregroundStyle(BrandTheme.editorialBlue)
-                                                .lineLimit(1)
-                                            GoldenGateSectionHairline()
-                                            HStack {
-                                                Text(cert.certificateId)
-                                                    .scaledFont(.caption2, design: .monospaced)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
-                                                Spacer()
-                                                Text("Open Diploma →")
-                                                    .scaledFont(.caption2, weight: .bold)
-                                                    .foregroundStyle(BrandTheme.deepGold)
-                                            }
-                                        }
-                                        .padding(14)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .goldenGateSurface(cornerRadius: GoldenGateMetrics.nestedCornerRadius, tint: BrandTheme.champagneGold, interactive: true)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        .padding(20)
-                        .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
-                    }
-
-                    // Exam History
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Simulated Exam History (\(filteredExams.count))")
-                                .scaledFont(.headline, weight: .semibold)
-                            Spacer()
-                            if !filteredExams.isEmpty {
-                                Text("Click any exam for full report")
-                                    .scaledFont(.caption, design: .monospaced)
-                                    .foregroundStyle(BrandTheme.editorialBlue)
-                            }
-                        }
-
-                        if filteredExams.isEmpty {
-                            Text(store.learnerState.examHistory.isEmpty
-                                 ? "No simulated exams recorded yet. Open Exam Arena to take your first 4-skill exam."
-                                 : "No simulated exams recorded for this language filter yet.")
-                                .scaledFont(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(filteredExams) { attempt in
-                                examHistoryRowButton(attempt: attempt)
-                            }
-                        }
-                    }
-                    .padding(20)
-                    .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
-
-                    // Recent Study Activity
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Recent Study Timeline")
-                            .scaledFont(.headline, weight: .semibold)
-                        if store.learnerState.activityLog.isEmpty {
-                            Text("Complete course units, pre-tests, or mock exams to log your learning history.")
-                                .scaledFont(.subheadline)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(store.learnerState.activityLog.prefix(15)) { entry in
-                                HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .scaledFont(.caption)
-                                        .foregroundStyle(BrandTheme.emeraldMint)
-                                        .padding(.top, 2)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.title).scaledFont(.subheadline, weight: .semibold)
-                                        Text(entry.detail).scaledFont(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .padding(20)
-                    .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 24)
-                .frame(maxWidth: GoldenGateMetrics.editorialMaxWidth, alignment: .leading)
+                .frame(maxWidth: 1080, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -312,6 +188,371 @@ public struct ProgressDashboardNativeView: View {
                 store.resetLearnerProgress()
             }
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var sectionTabPicker: some View {
+        GoldenGateSegmentedControl(
+            items: ProgressTabSection.allCases,
+            selection: $selectedSection,
+            allowHorizontalScroll: true
+        ) { tab, selected in
+            Text(tab.title)
+                .scaledFont(size: 14, weight: selected ? .semibold : .medium)
+        }
+    }
+
+    // MARK: - Tab 1: Overview (Action-First)
+
+    private func overviewSection(
+        milestoneSnapshot: ProgressMilestoneSnapshot,
+        hoursSnapshot: LearningAnalyticsSnapshot
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            // 1. Unified Dual-Ring Hero (Next Milestone + Today's Goal + 7-Day Dots + Discrete Steps)
+            ProgressMilestoneHeroView(
+                store: store,
+                snapshot: milestoneSnapshot,
+                hoursSnapshot: hoursSnapshot
+            )
+
+            // 2. Action-First Recommended Next Steps (immediately below Hero)
+            ProgressSuggestionsDeckView(
+                store: store,
+                suggestions: hoursSnapshot.suggestions
+            )
+
+            // 3. Play Path Mastery Strip (4-Col Hairline)
+            PlayPathMasteryCardView(
+                store: store,
+                mastery: milestoneSnapshot.playPathMastery,
+                sevenDayGoalHits: hoursSnapshot.sevenDayGoalHitCount
+            )
+
+            // 4. Smart Roadmap (Compact 4-Language Grid for "All", or Single Focused A1–C2 Ladder)
+            roadmapSection(milestoneSnapshot: milestoneSnapshot)
+        }
+    }
+
+    @ViewBuilder
+    private func roadmapSection(milestoneSnapshot: ProgressMilestoneSnapshot) -> some View {
+        if filterLang == "all" {
+            VStack(alignment: .leading, spacing: 16) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("All Languages Overview")
+                                .scaledFont(size: 20, weight: .bold, design: .rounded)
+                            Text("Compact snapshot across your 4 languages — select one to view its full A1–C2 ladder.")
+                                .scaledFont(size: 14.5)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text("4 active tracks")
+                            .scaledFont(size: 13.5, weight: .medium)
+                            .foregroundStyle(.tertiary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("All Languages Overview")
+                            .scaledFont(size: 20, weight: .bold, design: .rounded)
+                        Text("Select a language to view its full A1–C2 ladder.")
+                            .scaledFont(size: 14.5)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(215, scale: fontScale)), spacing: 12)], spacing: 12) {
+                    ForEach(LearningLanguage.allCases) { lang in
+                        let langSnap = store.progressMilestoneSnapshot(languageId: lang.rawValue)
+                        let lvl = langSnap.activeLevel
+                        let pct = langSnap.levelBreakdown.first(where: { $0.level == lvl })?.combinedPercent ?? 0
+                        let lvlColor = BrandTheme.cefrColor(for: lvl.rawValue)
+                        Button {
+                            NativeAudioEngine.shared.playClickSound()
+                            withAnimation(GoldenGateMetrics.snappySpring) {
+                                filterLang = lang.rawValue
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(lang.name)
+                                        .scaledFont(size: 15.5, weight: .bold)
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    Text(lvl.rawValue)
+                                        .scaledFont(size: 13, weight: .bold)
+                                        .foregroundStyle(lvlColor)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(lvlColor.opacity(0.14)))
+                                }
+                                LVAnimatedProgressBar(progress: Double(pct) / 100.0, color: lvlColor, height: 7.5)
+                                HStack {
+                                    Text("\(pct)% in \(lvl.rawValue)")
+                                    Spacer()
+                                    Text("\(store.playProfile.xpByLanguage[lang.rawValue, default: 0]) XP")
+                                }
+                                .scaledFont(size: 13, weight: .medium, monospacedDigit: true)
+                                .foregroundStyle(.tertiary)
+                            }
+                            .padding(16)
+                            .background(
+                                RoundedRectangle(cornerRadius: GoldenGateMetrics.nestedCornerRadius, style: .continuous)
+                                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.036 : 0.03))
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: GoldenGateMetrics.nestedCornerRadius, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(22)
+            .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+        } else {
+            let langName = LearningLanguage.from(filterLang).name
+            let courses = store.courses(for: filterLang)
+            VStack(alignment: .leading, spacing: 16) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(langName) Zero-to-Hero (A1–C2)")
+                                .scaledFont(size: 20, weight: .bold, design: .rounded)
+                            Text("Unified Play Path & Classic Course completion across all 6 CEFR levels.")
+                                .scaledFont(size: 14.5)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text("Click any level to jump in")
+                            .scaledFont(size: 13.5, weight: .medium)
+                            .foregroundStyle(.tertiary)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(langName) Zero-to-Hero (A1–C2)")
+                            .scaledFont(size: 20, weight: .bold, design: .rounded)
+                        Text("Unified Play Path & Classic Course completion.")
+                            .scaledFont(size: 14.5)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(250, scale: fontScale)), spacing: 12)], spacing: 12) {
+                    ForEach(courses) { course in
+                        let classicPct = store.courseCompletionPercent(for: course)
+                        let playPct = store.playLevelCompletionPercent(for: course.level, languageId: filterLang)
+                        let unified = CEFRLevelUnifiedProgress(level: course.level, playPathPercent: playPct, classicCoursePercent: classicPct)
+                        let lvlColor = BrandTheme.cefrColor(for: course.level.rawValue)
+                        let isActive = course.level == milestoneSnapshot.activeLevel
+
+                        Button {
+                            NativeAudioEngine.shared.playClickSound()
+                            store.openCourse(languageId: filterLang, level: course.level)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 9) {
+                                HStack {
+                                    Text(course.level.rawValue)
+                                        .scaledFont(size: 15, weight: .bold)
+                                        .foregroundStyle(lvlColor)
+                                    Spacer()
+                                    Text("\(unified.combinedPercent)%")
+                                        .scaledFont(size: 15, weight: .bold, design: .rounded, monospacedDigit: true)
+                                        .foregroundStyle(unified.combinedPercent > 0 ? .primary : .secondary)
+                                }
+                                LVAnimatedProgressBar(progress: Double(unified.combinedPercent) / 100.0, color: lvlColor, height: 7.5)
+                                HStack {
+                                    Text("Play \(playPct)%")
+                                    Spacer()
+                                    Text("Classic \(classicPct)%")
+                                }
+                                .scaledFont(size: 13.5, weight: .medium, monospacedDigit: true)
+                                .foregroundStyle(.tertiary)
+                            }
+                            .padding(16)
+                            .background(
+                                RoundedRectangle(cornerRadius: GoldenGateMetrics.nestedCornerRadius, style: .continuous)
+                                    .fill(isActive ? lvlColor.opacity(0.08) : Color.primary.opacity(colorScheme == .dark ? 0.036 : 0.03))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: GoldenGateMetrics.nestedCornerRadius, style: .continuous)
+                                            .strokeBorder(isActive ? lvlColor.opacity(0.40) : Color.clear, lineWidth: 1)
+                                    )
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: GoldenGateMetrics.nestedCornerRadius, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(22)
+            .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+        }
+    }
+
+    // MARK: - Tab 3: Exams & History
+
+    private func examsAndHistorySection(
+        skillAvgs: [SkillType: (average: Int, samples: Int)],
+        filteredExams: [ExamAttemptRecord],
+        passedFilteredExams: [ExamAttemptRecord],
+        filteredTimeline: [StudyActivityEntry]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 18) {
+                    examSkillsCard(skillAvgs: skillAvgs, filteredExamsCount: filteredExams.count)
+                        .frame(maxWidth: .infinity)
+                    ExamReadinessAdvisorCardView(store: store, filterLang: filterLang)
+                        .frame(maxWidth: .infinity)
+                }
+                VStack(alignment: .leading, spacing: 18) {
+                    examSkillsCard(skillAvgs: skillAvgs, filteredExamsCount: filteredExams.count)
+                    ExamReadinessAdvisorCardView(store: store, filterLang: filterLang)
+                }
+            }
+
+            if !passedFilteredExams.isEmpty {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("CREDENTIALS")
+                            .scaledFont(size: 13, weight: .semibold)
+                            .tracking(0.6)
+                            .foregroundStyle(BrandTheme.deepGold)
+                        Text("Earned LinguaVerve Diplomas (\(passedFilteredExams.count))")
+                            .scaledFont(size: 20, weight: .bold, design: .rounded)
+                    }
+
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: AppTypography.scaledGridMinimum(270, scale: fontScale)), spacing: 14)], spacing: 14) {
+                        ForEach(passedFilteredExams) { passedAttempt in
+                            let cert = CertificateService.buildCertificate(
+                                for: passedAttempt,
+                                learnerName: store.learnerState.learnerName,
+                                passingScorePercent: store.exam(for: passedAttempt)?.exam.passingScorePercent ?? 60
+                            )
+                            Button {
+                                NativeAudioEngine.shared.playSuccessChime()
+                                certificateAttempt = passedAttempt
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text(cert.honorsTitle)
+                                            .scaledFont(size: 13, weight: .semibold)
+                                            .foregroundStyle(BrandTheme.deepGold)
+                                        Spacer()
+                                        Text("\(cert.overallScore)%")
+                                            .scaledFont(size: 14, weight: .bold, monospacedDigit: true)
+                                            .foregroundStyle(.primary)
+                                    }
+                                    Text("\(cert.language.name) · Level \(cert.level.rawValue)")
+                                        .scaledFont(size: 17, weight: .bold, design: .rounded)
+                                        .foregroundStyle(.primary)
+                                    GoldenGateSectionHairline()
+                                    HStack {
+                                        Text(cert.certificateId)
+                                            .scaledFont(size: 13, monospacedDigit: true)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("Open Diploma →")
+                                            .scaledFont(size: 13.5, weight: .semibold)
+                                            .foregroundStyle(BrandTheme.deepGold)
+                                    }
+                                }
+                                .padding(16)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: GoldenGateMetrics.nestedCornerRadius, style: .continuous)
+                                        .fill(BrandTheme.champagneGold.opacity(colorScheme == .dark ? 0.08 : 0.10))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: GoldenGateMetrics.nestedCornerRadius, style: .continuous)
+                                                .strokeBorder(BrandTheme.deepGold.opacity(0.28), lineWidth: 1)
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(22)
+                .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+            }
+
+            if !filteredExams.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("Simulated Exam History (\(filteredExams.count))")
+                            .scaledFont(size: 20, weight: .bold, design: .rounded)
+                        Spacer()
+                        Text("Click any exam for full report")
+                            .scaledFont(size: 13.5, weight: .medium)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(filteredExams) { attempt in
+                        examHistoryRowButton(attempt: attempt)
+                    }
+                }
+                .padding(22)
+                .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+            }
+
+            // Language-Filtered Recent Study Timeline
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("ACTIVITY LOG")
+                        .scaledFont(size: 13, weight: .semibold)
+                        .tracking(0.6)
+                        .foregroundStyle(PlayPalette.readableSky(for: colorScheme))
+                    Text(filterLang == "all" ? "Recent Study Timeline" : "\(LearningLanguage.from(filterLang).name) Recent Study Timeline")
+                        .scaledFont(size: 20, weight: .bold, design: .rounded)
+                }
+
+                if filteredTimeline.isEmpty {
+                    Text("Complete a Play Path lesson, Practice Hub drill, or Pre-Test to start your study timeline.")
+                        .scaledFont(size: 14.5)
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(filteredTimeline.prefix(15).enumerated()), id: \.element.id) { idx, entry in
+                            let badge = timelineBadge(for: entry.type)
+                            if idx > 0 { GoldenGateSectionHairline() }
+                            HStack(alignment: .top, spacing: 12) {
+                                Circle()
+                                    .fill(badge.color)
+                                    .frame(width: 9, height: 9)
+                                    .padding(.top, 6)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 8) {
+                                        Text(entry.title)
+                                            .scaledFont(size: 15, weight: .semibold)
+                                        Text(badge.label)
+                                            .scaledFont(size: 12, weight: .semibold)
+                                            .foregroundStyle(badge.color)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(badge.color.opacity(0.12)))
+                                    }
+                                    Text(entry.detail)
+                                        .scaledFont(size: 14)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                            .padding(.vertical, 11)
+                        }
+                    }
+                }
+            }
+            .padding(22)
+            .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
+        }
+    }
+
+    private func timelineBadge(for type: String) -> (label: String, color: Color) {
+        switch type {
+        case "play-lesson": return ("Play Path", BrandTheme.emeraldMint)
+        case "play-practice": return ("Practice Hub", BrandTheme.editorialBlue)
+        case "level-finale": return ("Level Finale", BrandTheme.deepGold)
+        case "mock-exam": return ("Mock Exam", BrandTheme.editorialBlue)
+        case "pretest": return ("Pre-Test", BrandTheme.deepGold)
+        case "ai-session": return ("AI Coach", .indigo)
+        default: return ("Course", BrandTheme.emeraldMint)
         }
     }
 
@@ -414,14 +655,17 @@ public struct ProgressDashboardNativeView: View {
         .buttonStyle(.plain)
     }
 
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func titleBlock(standing: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
             Text("LEARNING DOSSIER")
-                .scaledFont(size: 11, weight: .bold, design: .monospaced)
-                .tracking(1.3)
+                .scaledFont(size: 13, weight: .semibold)
+                .tracking(0.8)
                 .foregroundStyle(PlayPalette.readableSky(for: colorScheme))
             Text("Progress & Milestones")
-                .scaledFont(size: 30, weight: .bold, design: .rounded)
+                .scaledFont(size: 32, weight: .bold, design: .rounded)
+            Text(standing)
+                .scaledFont(size: 14.5, weight: .medium, monospacedDigit: true)
+                .foregroundStyle(.secondary)
         }
     }
 

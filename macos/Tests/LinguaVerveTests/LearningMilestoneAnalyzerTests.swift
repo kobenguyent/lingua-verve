@@ -108,4 +108,42 @@ final class LearningMilestoneAnalyzerTests: XCTestCase {
         XCTAssertEqual(store.learnerState.activityLog.first?.type, "play-lesson")
         XCTAssertEqual(store.learnerState.activityLog.first?.score, 92)
     }
+
+    func testDiscreteStepCountBoundsSmallVsLargeTargets() {
+        let topicChest = MilestoneItem(
+            id: "t1",
+            category: .topicChest,
+            title: "Topic 4",
+            subtitle: "Test",
+            currentValue: 4,
+            targetValue: 6,
+            progressFraction: 4.0 / 6.0,
+            progressLabel: "4 of 6",
+            remainingLabel: "2 left",
+            accent: .sky,
+            actionTarget: .playPath,
+            ctaLabel: "Continue",
+            targetLanguageId: "german",
+            targetLevel: .B1
+        )
+        XCTAssertEqual(topicChest.discreteStepCount, 6)
+
+        let leagueXP = MilestoneItem(
+            id: "l1",
+            category: .league,
+            title: "Gold League",
+            subtitle: "Test",
+            currentValue: 4820,
+            targetValue: 5000,
+            progressFraction: 0.96,
+            progressLabel: "4,820 / 5,000 XP",
+            remainingLabel: "180 XP left",
+            accent: .gold,
+            actionTarget: .playPath,
+            ctaLabel: "Earn XP",
+            targetLanguageId: "german",
+            targetLevel: .B1
+        )
+        XCTAssertNil(leagueXP.discreteStepCount)
+    }
 }

@@ -87,7 +87,8 @@ public struct ExamReadinessAdvisorCardView: View {
                 emptyStateBanner
             }
         }
-        .padding(18)
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .goldenGateSurface(cornerRadius: GoldenGateMetrics.cardCornerRadius)
         .sheet(isPresented: $showAISettingsSheet) {
             AIProviderSheetView(store: store)
@@ -102,18 +103,15 @@ public struct ExamReadinessAdvisorCardView: View {
 
     private var headerTitle: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.shield.fill")
-                    .foregroundStyle(BrandTheme.editorialBlue)
-                Text("Real-Exam Readiness Advisor")
-                    .scaledFont(.footnote, weight: .semibold)
-                    .foregroundStyle(BrandTheme.editorialBlue)
-            }
-            Text("Should You Book the Official Exam or Practice More?")
-                .scaledFont(.headline, weight: .bold, design: .serif)
+            Text("READINESS ADVISOR")
+                .scaledFont(size: 13, weight: .semibold)
+                .tracking(0.6)
+                .foregroundStyle(BrandTheme.emeraldMint)
+            Text("Official Exam Readiness")
+                .scaledFont(size: 20, weight: .bold, design: .rounded)
             if let report = displayedReport {
-                Text("Evaluated by: \(report.providerLabel) · Based on \(report.attemptsAnalyzed) \(report.targetLevel.rawValue) attempt\(report.attemptsAnalyzed == 1 ? "" : "s")")
-                    .scaledFont(.caption2, design: .monospaced, monospacedDigit: true)
+                Text("Evaluated by \(report.providerLabel) · \(report.attemptsAnalyzed) \(report.targetLevel.rawValue) attempt\(report.attemptsAnalyzed == 1 ? "" : "s")")
+                    .scaledFont(size: 13.5, weight: .medium, monospacedDigit: true)
                     .foregroundStyle(.secondary)
             }
         }
@@ -435,17 +433,13 @@ public struct ExamReadinessAdvisorCardView: View {
     }
 
     private var emptyStateCopy: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "chart.bar.doc.horizontal")
-                .scaledFont(.title3)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("No rush on exams yet.")
+                .scaledFont(size: 15, weight: .semibold)
+            Text("Take a quick 5-minute Pre-Test or practice mock anytime to unlock your readiness breakdown and pass-threshold check.")
+                .scaledFont(size: 14)
                 .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Complete at least 1 simulated exam to unlock AI Real-Exam Readiness Analysis.")
-                    .scaledFont(.caption, weight: .semibold)
-                Text("Your configured AI provider evaluates your score trend, strict-mode proof, and 4-skill consistency.")
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
