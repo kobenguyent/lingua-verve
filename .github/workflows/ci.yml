@@ -1,4 +1,4 @@
-name: CI & Native Apple Builds
+name: CI & Native macOS Builds
 
 on:
   push:
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-and-test:
-    name: Test & Package Native Apple Apps (macOS, iPadOS, iOS) + Web
+    name: Test & Package Native macOS App + Web
     # Normal pushes to main/master are already tested, built, verified, and published by release.yml.
     # Run ci.yml on PRs, manual dispatches, or pushes that explicitly pass [skip release] / [no release].
     if: >-
@@ -38,12 +38,6 @@ jobs:
           node-version: 20
           cache: 'npm'
 
-      - name: Ensure xcodegen is installed
-        run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
-
       - name: Cache SwiftPM Build Products
         uses: actions/cache@v4
         with:
@@ -61,8 +55,13 @@ jobs:
       - name: Build Web Production Bundle
         run: npm run build
 
-      - name: Verify Universal Apple App (Swift XCTests + iOS/iPadOS IPA + macOS Xcode)
-        run: bash scripts/build-apple-apps.sh --package-ipa
+      - name: Sync Curriculum & Run Swift XCTest Suite
+        run: |
+          source scripts/select-xcode.sh
+          select_best_xcode
+          npm run macos:sync
+          cd macos
+          swift test --parallel
 
       - name: Build & Package Universal Native macOS App (.app, .dmg, .zip, SHA256SUMS.txt)
         run: npm run macos:app
@@ -75,11 +74,10 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "dist-macos/LinguaVerve.app"
           test -f "dist-macos/LinguaVerve.dmg"
           test -f "dist-macos/LinguaVerve.zip"
-          test -f "dist-macos/LinguaVerve-iOS-iPadOS-unsigned.ipa"
           test -f "dist-macos/SHA256SUMS.txt"
           (cd dist-macos && shasum -a 256 -c SHA256SUMS.txt)
           cat "dist-macos/SHA256SUMS.txt"
-          echo "✅ Native Apple bundles, installers, and SHA-256 checksums verified!"
+          echo "✅ Native macOS bundles, installers, and SHA-256 checksums verified!"
 
       - name: Upload Native macOS DMG Artifact
         uses: actions/upload-artifact@v4
@@ -97,22 +95,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload Native iOS / iPadOS Unsigned IPA Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: LinguaVerve-iOS-iPadOS-IPA
-          path: dist-macos/LinguaVerve-iOS-iPadOS-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Complete Native Release Bundle (DMG, ZIP, IPA & SHA256SUMS)
+      - name: Upload Complete Native Release Bundle (DMG, ZIP & SHA256SUMS)
         uses: actions/upload-artifact@v4
         with:
           name: LinguaVerve-Native-Release-Bundle
           path: |
             dist-macos/LinguaVerve*.dmg
             dist-macos/LinguaVerve*.zip
-            dist-macos/LinguaVerve*.ipa
             dist-macos/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -120,12 +109,11 @@ jobs:
       - name: Publish Build & Installation Summary
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
-          ## 🍎 LinguaVerve — Universal Native Apple Builds (`macOS` · `iPadOS` · `iOS`)
+          ## 🍎 LinguaVerve — Universal Native macOS Build (`Apple Silicon` · `Intel`)
 
-          Download the native application builds directly from the **Artifacts** section of this workflow run:
+          Download the native macOS builds directly from the **Artifacts** section of this workflow run:
           - **`LinguaVerve-macOS-DMG`** — Universal Apple Silicon + Intel Disk Image (`LinguaVerve.dmg`) with drag-to-Applications shortcut and one-click installer
           - **`LinguaVerve-macOS-ZIP`** — Universal `LinguaVerve.app` archive (`LinguaVerve.zip`) used for fast in-app auto-updates
-          - **`LinguaVerve-iOS-iPadOS-IPA`** — Unsigned iPhone & iPad archive (`LinguaVerve-iOS-iPadOS-unsigned.ipa`) for AltStore, Sideloadly, or Xcode signing
           - **`LinguaVerve-Native-Release-Bundle`** — Complete versioned release bundle including `SHA256SUMS.txt`
 
           ### 🚀 Installing on macOS (No Apple Developer Account Required)

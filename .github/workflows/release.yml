@@ -1,4 +1,4 @@
-name: Release Native Apple Apps
+name: Release Native macOS App
 
 on:
   push:
@@ -98,7 +98,7 @@ jobs:
             echo "## ⏭️ Automatic Release Skipped" >> "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "- **Reason:** ${RELEASE_REASON}" >> "$GITHUB_STEP_SUMMARY"
-            echo "- **Tip:** Include \`[force release]\` in a commit message or run **Actions → Release Native Apple Apps** to publish manually." >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Tip:** Include \`[force release]\` in a commit message or run **Actions → Release Native macOS App** to publish manually." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   release:

@@ -202,12 +202,7 @@ final class SelectXcodeScriptTests: XCTestCase {
     }
 
     func testBuildScriptsUseSharedSelectXcodeHelper() throws {
-        let appleScript = try String(contentsOf: repoRoot.appendingPathComponent("scripts/build-apple-apps.sh"), encoding: .utf8)
         let macosScript = try String(contentsOf: repoRoot.appendingPathComponent("scripts/build-macos-app.sh"), encoding: .utf8)
-
-        XCTAssertTrue(appleScript.contains("scripts/select-xcode.sh"))
-        XCTAssertTrue(appleScript.contains("select_best_xcode --require-ios-simulator"))
-        XCTAssertFalse(appleScript.contains("BEST_SDK_MAJOR"))
 
         XCTAssertTrue(macosScript.contains("scripts/select-xcode.sh"))
         XCTAssertTrue(macosScript.contains("select_best_xcode"))

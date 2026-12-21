@@ -309,7 +309,7 @@ export const AIProviderModal: React.FC<AIProviderModalProps> = ({
             </span>
             <p className="font-mono text-[11px] break-words">{preset.setupHint}</p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/70 dark:border-slate-700/70">
-              <strong>Apple Intelligence On-Device Model:</strong> Available directly with zero setup inside the native <strong>LinguaVerve MacBook / iPad / iPhone</strong> app (via Apple&apos;s native <code>FoundationModels</code> framework on macOS 26 / iOS 26+).
+              <strong>Apple Intelligence On-Device Model:</strong> Available directly with zero setup inside the native <strong>LinguaVerve macOS</strong> app (via Apple&apos;s native <code>FoundationModels</code> framework on macOS 26+).
             </p>
           </div>
 

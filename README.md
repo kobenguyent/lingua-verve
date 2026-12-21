@@ -11,9 +11,9 @@ Zero-to-Hero `A1 → C2` Intensive Courses · 4-Skill Certification Exam Simulat
 <p>
   <a href="./src/test"><img src="https://img.shields.io/badge/Vitest-82%20passed-10B981?style=flat-square" alt="Web Vitest 82 passed" /></a>
   <a href="./macos/Tests/LinguaVerveTests"><img src="https://img.shields.io/badge/XCTest-46%20passed-F97316?style=flat-square" alt="Swift XCTest 46 passed" /></a>
-  <a href="./apple/LinguaVerve.xcodeproj"><img src="https://img.shields.io/badge/Apple-macOS%2014%2B%20%C2%B7%20iPadOS%2017%2B%20%C2%B7%20iOS%2017%2B-111827?style=flat-square&logo=apple" alt="Universal Apple App" /></a>
+  <a href="./macos/Package.swift"><img src="https://img.shields.io/badge/macOS-14%2B%20(Universal)-111827?style=flat-square&logo=apple" alt="Native macOS App" /></a>
   <a href="./.github/workflows/deploy.yml"><img src="https://img.shields.io/badge/Deploy-GitHub%20Pages-0284C7?style=flat-square" alt="Deploy to GitHub Pages" /></a>
-  <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-macOS%20%26%20Web-6366F1?style=flat-square" alt="CI & Native Apple Builds" /></a>
+  <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-macOS%20%26%20Web-6366F1?style=flat-square" alt="CI & Native macOS Builds" /></a>
   <a href="./package.json"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -34,7 +34,7 @@ Zero-to-Hero `A1 → C2` Intensive Courses · 4-Skill Certification Exam Simulat
     <td width="50%" align="center">
       <img src="./docs/screenshots/macos-workspace.png" alt="LinguaVerve Native macOS Golden Gate Editorial Workspace" />
       <br />
-      <sub><strong>Native Apple App</strong> — Golden Gate Editorial UI on macOS, iPadOS &amp; iOS</sub>
+      <sub><strong>Native macOS App</strong> — Golden Gate Editorial UI on macOS 14+</sub>
     </td>
     <td width="50%" align="center">
       <img src="./docs/screenshots/web-desktop-hero.png" alt="LinguaVerve Web Studio" />
@@ -83,8 +83,8 @@ Zero-to-Hero `A1 → C2` Intensive Courses · 4-Skill Certification Exam Simulat
 - Surfaces skill trends, bottleneck skills, and one-click launches directly into targeted AI Coaching or a fresh re-test.
 
 ### 5. 🤖 On-Device, Local & Cloud AI Coaching
-- **Apple Intelligence On-Device Foundation Model:** Uses `FoundationModels.framework` on macOS 26 / iPadOS 26 / iOS 26 for zero-API-key, 100% private offline coaching and evaluation.
-- **Local & Cloud AI with Live Model Discovery:** Connect **Ollama**, **LM Studio**, **OpenAI**, **Google Gemini**, **OpenRouter**, or any custom OpenAI-compatible endpoint (Groq, Mistral, vLLM, etc.), fetch live model catalogs across providers, get language-aware model recommendations across EN/DE/FR/JA, and fall back gracefully to an offline CEFR rubric evaluator when disconnected. `NSAllowsLocalNetworking` also allows iPhone/iPad apps to reach Ollama/LM Studio running on your Mac over Wi-Fi.
+- **Apple Intelligence On-Device Foundation Model:** Uses `FoundationModels.framework` on macOS 26+ for zero-API-key, 100% private offline coaching and evaluation.
+- **Local & Cloud AI with Live Model Discovery:** Connect **Ollama**, **LM Studio**, **OpenAI**, **Google Gemini**, **OpenRouter**, or any custom OpenAI-compatible endpoint (Groq, Mistral, vLLM, etc.), fetch live model catalogs across providers, get language-aware model recommendations across EN/DE/FR/JA, and fall back gracefully to an offline CEFR rubric evaluator when disconnected.
 
 ### 6. 📊 Progress Dashboard, Backup & Tactical Field Manual
 - **Persistent Progress & JSON Backup:** Saves completed units, guided lesson steps, Pre-Tests, Simulated Exam scorecards, AI assessments, readiness reports, and daily study streaks with one-click JSON export/import.
@@ -116,7 +116,7 @@ src/data/  (Single Source of Truth: 4 active languages, 24 courses, 144 guided u
    └─► node scripts/export-curriculum.mjs ──► macos/Sources/LinguaVerveCore/Resources/curriculum.json
           │
           ├─► LinguaVerveCore  (Models, Store, AI/TTS Engines, Speech, GitHub Auto-Updater)
-          └─► LinguaVerveUI    (Golden Gate Editorial SwiftUI: macOS 14+ · iPadOS 17+ · iOS 17+)
+          └─► LinguaVerveUI    (Golden Gate Editorial SwiftUI: macOS 14+)
 ```
 
 ---
@@ -132,7 +132,7 @@ npm run build    # Type-check & build static bundle -> ./dist
 npm run preview  # Preview production build locally
 ```
 
-### 🍎 Native Apple Apps (MacBook · iPad · iPhone)
+### 🍎 Native macOS App (Apple Silicon & Intel)
 Requires **macOS 14+**, **Xcode** (auto-selected via [`scripts/select-xcode.sh`](./scripts/select-xcode.sh)), and **Node.js**. No paid Apple Developer account is required for local builds (ad-hoc signed).
 
 ```bash
@@ -141,12 +141,8 @@ npm run macos:launch:fast # Host-arch release rebuild + clean launch of dist-mac
 npm run macos:open        # Launch already-built dist-macos/LinguaVerve.app without rebuilding
 npm run macos:launch      # Full Universal (arm64 + x86_64) .app/.dmg/.zip/SHA256SUMS.txt & launch
 npm run macos:app         # Package Universal macOS release artifacts in dist-macos/
-npm run macos:test        # Sync curriculum.json & run native Swift XCTests (46 tests)
+npm run macos:test        # Sync curriculum.json & run native Swift XCTests
 npm run macos:sync        # Export src/data/ -> curriculum.json
-
-# Universal Xcode Project (macOS · iPadOS · iOS)
-npm run apple:xcode       # Sync curriculum, generate icons + LinguaVerve.xcodeproj, test & build iOS/macOS
-npm run apple:open        # Open apple/LinguaVerve.xcodeproj in Xcode
 ```
 
 #### Optional: Local Neural Voices on Apple Silicon (`mlx-audio`)
@@ -160,6 +156,6 @@ Then open **Voice & Accent Studio → Local Neural TTS → MLX-Audio (Apple Sili
 ## 🚢 GitHub Actions CI, Releases & Auto-Updater
 
 - **Web Deployment ([`deploy.yml`](./.github/workflows/deploy.yml)):** Configured with `base: './'` in [`vite.config.ts`](./vite.config.ts). Pushes to `main` run the `betterleaks` secret scan, `npm run test`, and `npm run build`, then publish `./dist` to GitHub Pages.
-- **CI Native Apple & Web ([`ci.yml`](./.github/workflows/ci.yml)):** Every PR (and any `[skip release]` push) runs on `macos-26` to execute Web Vitest + Swift XCTests, build Universal macOS (`.dmg` + `.zip`) and unsigned iOS/iPadOS (`.ipa`) artifacts, verify `FoundationModels.framework` linkage and `SHA256SUMS.txt`, and upload downloadable build artifacts.
-- **Automatic Push-to-Main Releases & In-App Auto-Updater ([`release.yml`](./.github/workflows/release.yml) + [`scripts/next-release-version.mjs`](./scripts/next-release-version.mjs)):** Pushing app changes to `main` automatically computes the next semantic version tag from Conventional Commits (`BREAKING CHANGE` / `!:` → major, `feat:` → minor, `fix:` / other changes → patch), builds & verifies Universal macOS `.dmg`/`.zip`, unsigned iOS/iPadOS `.ipa`, and `SHA256SUMS.txt`, creates the git tag at the tested commit SHA, and publishes the GitHub Release — no manual `git tag` needed. Docs/workflow-only pushes skip automatically (add `[force release]` to override, or `[skip release]` to skip an app commit; preview locally with `npm run release:next`). Existing macOS installs check GitHub Releases automatically on launch (and every 6 hours), verify `SHA256SUMS.txt`, swap `LinguaVerve.app` atomically with rollback protection, and relaunch.
+- **CI Native macOS & Web ([`ci.yml`](./.github/workflows/ci.yml)):** Every PR (and any `[skip release]` push) runs on `macos-26` to execute Web Vitest + Swift XCTests, build Universal macOS (`.dmg` + `.zip`) artifacts, verify `FoundationModels.framework` linkage and `SHA256SUMS.txt`, and upload downloadable build artifacts.
+- **Automatic Push-to-Main Releases & In-App Auto-Updater ([`release.yml`](./.github/workflows/release.yml) + [`scripts/next-release-version.mjs`](./scripts/next-release-version.mjs)):** Pushing app changes to `main` automatically computes the next semantic version tag from Conventional Commits (`BREAKING CHANGE` / `!:` → major, `feat:` → minor, `fix:` / other changes → patch), builds & verifies Universal macOS `.dmg`/`.zip` and `SHA256SUMS.txt`, creates the git tag at the tested commit SHA, and publishes the GitHub Release — no manual `git tag` needed. Docs/workflow-only pushes skip automatically (add `[force release]` to override, or `[skip release]` to skip an app commit; preview locally with `npm run release:next`). Existing macOS installs check GitHub Releases automatically on launch (and every 6 hours), verify `SHA256SUMS.txt`, swap `LinguaVerve.app` atomically with rollback protection, and relaunch.
   - *First-launch Gatekeeper note for downloaded `.dmg`/`.zip` builds (ad-hoc signed):* use the bundled `Install LinguaVerve (No Apple Dev Account).command` inside the `.dmg`, or run `xattr -cr /Applications/LinguaVerve.app`.

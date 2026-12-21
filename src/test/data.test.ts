@@ -157,7 +157,7 @@ describe('Diagnostic Level Calculator Tests', () => {
   });
 });
 
-describe('Apple Native (macOS/iPadOS/iOS) Curriculum JSON Sync Parity', () => {
+describe('Native macOS Curriculum JSON Sync Parity', () => {
   it('should keep macos/Sources/LinguaVerveCore/Resources/curriculum.json in sync with src/data/', () => {
     expect(curriculumJson.languages.length).toBe(LANGUAGES.length);
     expect(curriculumJson.levels.length).toBe(CEFR_LEVELS.length);

@@ -238,10 +238,6 @@ INSTALLER_EOF
       "$(basename "${DMG_VERSIONED}")"
       "$(basename "${ZIP_VERSIONED}")"
     )
-    shopt -s nullglob
-    for ipa in LinguaVerve*.ipa; do
-      CHECKSUM_FILES+=("${ipa}")
-    done
     shasum -a 256 "${CHECKSUM_FILES[@]}" > SHA256SUMS.txt
   )
 

@@ -1,4 +1,4 @@
-name: Reusable Native Apple Release Build
+name: Reusable Native macOS Release Build
 
 on:
   workflow_call:
@@ -62,13 +62,6 @@ jobs:
           node-version: 20
           cache: 'npm'
 
-      - name: Ensure xcodegen is installed
-        if: steps.check_tag.outputs.exists != 'true'
-        run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
-
       - name: Cache SwiftPM Build Products
         if: steps.check_tag.outputs.exists != 'true'
         uses: actions/cache@v4
@@ -88,11 +81,14 @@ jobs:
           npm run test
           npm run build
 
-      - name: Verify Universal Apple Targets & Package iOS/iPadOS IPA
+      - name: Sync Curriculum & Run Swift XCTest Suite
         if: steps.check_tag.outputs.exists != 'true'
-        env:
-          VERSION: ${{ inputs.version }}
-        run: bash scripts/build-apple-apps.sh --package-ipa
+        run: |
+          source scripts/select-xcode.sh
+          select_best_xcode
+          npm run macos:sync
+          cd macos
+          swift test --parallel
 
       - name: Build Universal Native macOS App, DMG, ZIP & SHA256SUMS.txt
         if: steps.check_tag.outputs.exists != 'true'
@@ -115,7 +111,6 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "dist-macos/LinguaVerve.app"
           test -f "dist-macos/LinguaVerve.dmg"
           test -f "dist-macos/LinguaVerve.zip"
-          test -f "dist-macos/LinguaVerve-iOS-iPadOS-unsigned.ipa"
           test -f "dist-macos/SHA256SUMS.txt"
           (cd dist-macos && shasum -a 256 -c SHA256SUMS.txt)
           cat "dist-macos/SHA256SUMS.txt"
@@ -124,11 +119,10 @@ jobs:
         if: steps.check_tag.outputs.exists != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: LinguaVerve-${{ inputs.tag }}-Native-Apple-${{ inputs.runner }}
+          name: LinguaVerve-${{ inputs.tag }}-Native-macOS-${{ inputs.runner }}
           path: |
             dist-macos/LinguaVerve*.dmg
             dist-macos/LinguaVerve*.zip
-            dist-macos/LinguaVerve*.ipa
             dist-macos/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 90
@@ -137,14 +131,13 @@ jobs:
         if: steps.check_tag.outputs.exists != 'true'
         run: |
           cat << 'EOF' > dist-macos/RELEASE_HEADER.md
-          ### 📦 Direct Downloads (Universal Native Apple Apps)
+          ### 📦 Direct Downloads (Universal Native macOS App)
 
           | Package | Platform | Description |
           | :--- | :--- | :--- |
           | **`LinguaVerve.dmg`** | **macOS 14+ (Apple Silicon & Intel)** | Recommended macOS Disk Image — drag **LinguaVerve.app** to **Applications** or run the included one-click installer. |
           | **`LinguaVerve.zip`** | **macOS 14+ (Apple Silicon & Intel)** | Universal `.app` archive — also downloaded automatically by the built-in GitHub Releases auto-updater. |
-          | **`LinguaVerve-iOS-iPadOS-unsigned.ipa`** | **iPhone & iPad (iOS/iPadOS 17+)** | Unsigned native iOS/iPadOS package for AltStore, Sideloadly, or personal Xcode signing. |
-          | **`SHA256SUMS.txt`** | **All Platforms** | SHA-256 cryptographic checksums verified automatically by LinguaVerve's in-app updater. |
+          | **`SHA256SUMS.txt`** | **macOS 14+** | SHA-256 cryptographic checksums verified automatically by LinguaVerve's in-app updater. |
 
           ---
 
@@ -180,8 +173,6 @@ jobs:
             dist-macos/LinguaVerve.zip
             dist-macos/LinguaVerve-${{ inputs.version }}-macOS-*.dmg
             dist-macos/LinguaVerve-${{ inputs.version }}-macOS-*.zip
-            dist-macos/LinguaVerve-iOS-iPadOS-unsigned.ipa
-            dist-macos/LinguaVerve-${{ inputs.version }}-iOS-iPadOS-unsigned.ipa
             dist-macos/SHA256SUMS.txt
 
       - name: Publish Release Step Summary

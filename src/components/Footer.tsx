@@ -127,7 +127,7 @@ export const Footer: React.FC<FooterProps> = ({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-medium text-sky-700 dark:text-sky-400 hover:underline"
                 >
-                  Download Native Apple App (macOS / iOS) ↗
+                  Download Native macOS App ↗
                 </a>
               </li>
             </ul>
