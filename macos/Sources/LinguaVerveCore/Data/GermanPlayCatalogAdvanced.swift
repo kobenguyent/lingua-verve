@@ -63,9 +63,9 @@ extension GermanPlayCatalog {
                 ["doch", "gentle reminder / appeal", "Das haben wir doch gestern besprochen."],
                 ["halt / eben", "pragmatic acceptance", "Es ist halt im Winter früh dunkel."]
             ],
-            wrong: "Komm her! (sounds harsh without particle)",
+            wrong: "Komm her!",
             right: "Komm doch mal kurz her!",
-            why: "Adding doch mal turns an order into a warm, natural invitation.",
+            why: "Without a particle 'Komm her!' sounds harsh — adding doch mal turns an order into a warm, natural invitation.",
             ear: "Modal particles are always UNSTRESSED — if you stress doch, it changes meaning to 'yes, on the contrary!'",
             phrases: [
                 ("Das weißt du doch eigentlich selbst am besten!", "You actually know that best yourself!", "doch + eigentlich"),
@@ -1129,9 +1129,9 @@ extension GermanPlayCatalog {
                 ["Alle fanden das selbstverständlich.", "Dies verstand sich gelinde gesagt von selbst."],
                 ["Sie lehnte sofort ab.", "Sie wies das Ansinnen unverzüglich zurück."]
             ],
-            wrong: "Changing 'vermutlich' (probably) into 'sicherlich' (surely) when paraphrasing.",
-            right: "Keep exact epistemic strength: vermutlich -> aller Wahrscheinlichkeit nach.",
-            why: "GDS examiners deduct marks immediately for subtle certainty or polarity drift!",
+            wrong: "Er kommt sicherlich morgen.",
+            right: "Er kommt aller Wahrscheinlichkeit nach morgen.",
+            why: "Keep exact epistemic strength (vermutlich → aller Wahrscheinlichkeit nach, not sicherlich) — GDS examiners deduct marks immediately for certainty or polarity drift!",
             ear: "Build synonym triads across registers: Alltag (sagen) -> Standard (äußern) -> Gehoben (darlegen).",
             phrases: [
                 ("Das versteht sich gelinde gesagt von selbst.", "That goes without saying, to put it mildly.", "gelinde gesagt"),
@@ -1217,9 +1217,9 @@ extension GermanPlayCatalog {
                 ["Fahrrad · parken", "Fahrrad · parken", "Velo · parkieren"],
                 ["Krankenhaus · Abitur", "Spital · Matura", "Spital · Matura"]
             ],
-            wrong: "Assuming 'Velo' or 'Matura' is incorrect dialect.",
-            right: "Recognize AT/CH standard variants effortlessly in GDS listening.",
-            why: "Goethe C2 & ÖSD C2 feature native Austrian and Swiss speakers at full conversational speed!",
+            wrong: "Velo und Matura sind bloß fehlerhafter Dialekt.",
+            right: "In Zürich fahren viele im Jänner mit dem Velo bis ans Spital.",
+            why: "Velo, Jänner, Matura, and Spital are official Austrian/Swiss Standard German — Goethe C2 & ÖSD C2 feature them at full conversational speed!",
             ear: "Swiss Standard writes 'ss' instead of 'ß' (Strasse, gross) and uses 'allfällig' (= any/potential).",
             phrases: [
                 ("Im Jänner beginnen in Wien die Vorbereitungen für die Matura.", "In January preparations for the Matura begin in Vienna.", "AT: Jänner, Matura"),
@@ -1261,9 +1261,9 @@ extension GermanPlayCatalog {
                 ["reinen Wein einschenken", "to tell the unvarnished truth"],
                 ["die Gretchenfrage stellen", "to ask the decisive core question (Goethe's Faust!)"]
             ],
-            wrong: "Cramming 5 idioms into one paragraph so it sounds artificial.",
-            right: "Anchor one razor-sharp idiom at the climax of your argument.",
-            why: "Native C2 speakers use idioms as precision punctuation, never as decoration.",
+            wrong: "Ich will Ihnen heute den Nagel auf den Kopf, reinen Wein und alle Karten auf den Tisch werfen.",
+            right: "Damit treffen Sie exakt den Nagel auf den Kopf.",
+            why: "Anchor one razor-sharp idiom at the climax instead of cramming several together — native C2 speakers use idioms as precision punctuation, never as decoration.",
             ear: "'Die Gretchenfrage' comes straight from Goethe's Faust — educated German speakers love it in debates!",
             phrases: [
                 ("Damit treffen Sie exakt den Nagel auf den Kopf.", "With that you hit the nail squarely on the head.", "Praise a sharp point"),
@@ -1481,9 +1481,9 @@ extension GermanPlayCatalog {
                 ["in Erwägung zu ziehen geneigt sein", "ernsthaft erwägen"],
                 ["von nicht unerheblicher Relevanz sein", "maßgeblich ins Gewicht fallen"]
             ],
-            wrong: "Stacking three -ung nouns in a single breathless clause.",
-            right: "Balance one anchor noun with a vivid, active verb (prägnant!).",
-            why: "Great German editors (FAZ, ZEIT, NZZ) prize Prägnanz — density of thought, not wordiness.",
+            wrong: "Wir nehmen eine Durchführung der Überprüfung der Kostensenkung vor.",
+            right: "Wir überprüfen die Kostensenkung sorgfältig und zügig.",
+            why: "Avoid stacking three -ung nouns in one clause — great German editors (FAZ, ZEIT, NZZ) prize Prägnanz with one anchor noun and vivid active verbs.",
             ear: "Read your draft aloud: if you run out of breath mid-sentence, split or swap a heavy noun for a strong verb.",
             phrases: [
                 ("Prägnante Sprache überzeugt stärker als aufgeblähter Amtsstil.", "Concise language convinces more than bloated bureaucratese.", "prägnant = crisp/incisive"),
@@ -1569,9 +1569,9 @@ extension GermanPlayCatalog {
                 ["Schreiben", "Zero-drift paraphrase + 350-word publishable essay"],
                 ["Sprechen", "Impromptu rhetoric & poised adversarial debate"]
             ],
-            wrong: "Treating C2 as a finish line instead of a living cultural home.",
-            right: "Sustain C2 through German literature, podcasts (DLF, Ö1, SRF), and real discourse.",
-            why: "Language mastery stays razor-sharp when woven into curiosity and daily reading.",
+            wrong: "Nach der Prüfung brauche ich kein Deutsch mehr zu lesen.",
+            right: "Sprachliche Souveränität wächst durch Literatur, Podcasts und lebendigen Austausch.",
+            why: "Don't treat C2 as a finish line — sustain it through German literature, podcasts (DLF, Ö1, SRF), and daily discourse.",
             ear: "You now command the entire A1 -> C2 German spectrum — 72 Topics, 432 Lessons!",
             phrases: [
                 ("Sprachliche Souveränität zeigt sich in müheloser Klarheit.", "Linguistic mastery shows itself in effortless clarity.", "Souveränität"),

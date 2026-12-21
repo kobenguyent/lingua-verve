@@ -417,18 +417,43 @@ public enum PlayCatalogService {
             }
         }
 
-        // Extract Watch Out trap from practiceQuestion
+        // Extract Watch Out trap from practiceQuestion (only when options are in the active learning language)
         let trapRight: String
         let trapWrong: String
         let trapReason: String
-        if let q = practiceQuestion, q.options.indices.contains(q.correctIndex) {
-            trapRight = q.options[q.correctIndex]
-            let wrongOpt = q.options.enumerated().first(where: { $0.offset != q.correctIndex })?.element
-            trapWrong = wrongOpt ?? "Avoid literal word-for-word translation."
-            trapReason = q.explanation
+        let validTargetQuestion: (right: String, wrong: String, reason: String)? = {
+            guard let q = practiceQuestion, q.options.indices.contains(q.correctIndex) else { return nil }
+            let rightOpt = q.options[q.correctIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !rightOpt.isEmpty else { return nil }
+            if language != .english,
+               NativeAudioEngine.isPredominantlyEnglish(rightOpt, targetLanguageId: language.rawValue) {
+                return nil
+            }
+            let wrongOpt = q.options.enumerated()
+                .first(where: { offset, opt in
+                    guard offset != q.correctIndex else { return false }
+                    let trimmed = opt.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return false }
+                    if language != .english,
+                       NativeAudioEngine.isPredominantlyEnglish(trimmed, targetLanguageId: language.rawValue) {
+                        return false
+                    }
+                    return true
+                })?.element.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let wrongOpt else { return nil }
+            return (rightOpt, wrongOpt, q.explanation)
+        }()
+
+        if let valid = validTargetQuestion {
+            trapRight = valid.right
+            trapWrong = valid.wrong
+            trapReason = valid.reason
         } else {
-            trapRight = section.examples.first?.target ?? module.title
-            trapWrong = "Literal translation without \(language.name) word order"
+            trapRight = section.examples.first?.target
+                ?? vocabCards.first?.example
+                ?? phrases.first?.german
+                ?? module.title
+            trapWrong = synthesizeTargetLanguageTrap(from: trapRight, language: language)
             trapReason = section.proTip ?? section.explanation
         }
 
@@ -453,6 +478,41 @@ public enum PlayCatalogService {
             phrases: phrases,
             visual: section.visual
         )
+    }
+
+    /// Synthesizes a plausible target-language word-order distractor from `rightSentence` so
+    /// Spot-the-Trap cards and Watch-Out guides never inject English placeholder text into non-English TTS.
+    private static func synthesizeTargetLanguageTrap(
+        from rightSentence: String,
+        language: LearningLanguage
+    ) -> String {
+        let tokens = PlayTextTokenizer.tokenize(rightSentence, languageId: language.rawValue)
+        let separator = (language == .japanese) ? "" : " "
+
+        if tokens.count >= 3 {
+            var swapped = tokens
+            for i in 1..<(swapped.count - 1) where swapped[i].lowercased() != swapped[i + 1].lowercased() {
+                swapped.swapAt(i, i + 1)
+                return swapped.joined(separator: separator)
+            }
+            if swapped[0].lowercased() != swapped[1].lowercased() {
+                swapped.swapAt(0, 1)
+                return swapped.joined(separator: separator)
+            }
+        } else if tokens.count == 2, tokens[0].lowercased() != tokens[1].lowercased() {
+            return "\(tokens[1])\(separator)\(tokens[0])"
+        }
+
+        switch language {
+        case .german:
+            return "\(rightSentence) nicht"
+        case .french:
+            return "ne \(rightSentence)"
+        case .japanese:
+            return "\(rightSentence)を"
+        case .english:
+            return "Literal translation without \(language.name) word order"
+        }
     }
 
     private static func buildAudioCloze(
@@ -663,14 +723,14 @@ public enum PlayCatalogService {
                 "Brilliant work — you nailed the register and structure!"
             ]
         case .french:
-            opening = "Bonjour ! Mettons en pratique « \(section.heading) ». \(section.examples.first?.target ?? "Comment répondriez-vous dans cette situation ?")"
+            opening = "Bonjour ! Mettons ce point en pratique. \(section.examples.first?.target ?? "Comment répondriez-vous dans cette situation ?")"
             replies = [
                 "Très bien ! Pouvez-vous préciser un peu plus avec une expression clé ?",
                 "C’est naturel et précis. Encore une petite phrase pour conclure ?",
                 "Bravo ! Vous maîtrisez parfaitement ce point !"
             ]
         case .japanese:
-            opening = "こんにちは！「\(section.heading)」を会話で使ってみましょう。\(section.examples.first?.target ?? "どう答えますか？")"
+            opening = "こんにちは！今日の表現を会話で使ってみましょう。\(section.examples.first?.target ?? "どう答えますか？")"
             replies = [
                 "いいですね！もう一つキーワードを使って説明してみてください。",
                 "とても自然です！最後に一言まとめてみましょう。",

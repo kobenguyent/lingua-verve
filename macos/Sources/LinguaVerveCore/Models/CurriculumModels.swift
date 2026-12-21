@@ -189,8 +189,18 @@ public struct TipExample: Codable, Equatable, Sendable {
         if let prompt = audioPrompt, !prompt.isEmpty {
             return prompt
         }
-        let beforeParen = source.components(separatedBy: "(").first ?? source
-        return beforeParen.replacingOccurrences(of: "vs.", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // Strip all parenthetical/bracketed grammar tags & phonetic glosses while keeping both sides of comparisons
+        let withoutParens = source
+            .replacingOccurrences(of: #"\([^()\n]*\)|\[[^\[\]\n]*\]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: " vs. ", with: ", ", options: .caseInsensitive)
+            .replacingOccurrences(of: " vs ", with: ", ", options: .caseInsensitive)
+            .replacingOccurrences(of: " -> ", with: ". ")
+            .replacingOccurrences(of: " → ", with: ". ")
+            .replacingOccurrences(of: " ↔ ", with: ". ")
+            .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+([.,!?;:])"#, with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return withoutParens.isEmpty ? source : withoutParens
     }
 }
 

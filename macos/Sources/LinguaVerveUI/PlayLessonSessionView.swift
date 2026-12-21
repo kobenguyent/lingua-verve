@@ -935,7 +935,8 @@ public struct PlayLessonSessionView: View {
     private func cardInteractiveBody(for card: PlayActivityCard, accent: Color) -> some View {
         switch card {
         case .newWordIntro:
-            tileAssemblyBody()
+            // Word-bank tiles on Card 1 are English meaning tokens, so only speak them when learning English.
+            tileAssemblyBody(speakTiles: LearningLanguage.normalize(topic.languageId) == "english")
 
         case .completeChat(_, let ex):
             indexedChoiceList(choices: ex.choices, correctIndex: ex.correctIndex, speakOnTap: true)
@@ -1035,7 +1036,7 @@ public struct PlayLessonSessionView: View {
 
     // MARK: - Tile Assembly Body (Single-Tile Pop Animation)
 
-    private func tileAssemblyBody() -> some View {
+    private func tileAssemblyBody(speakTiles: Bool = true) -> some View {
         VStack(spacing: 18) {
             LVAnswerShelf(hasSelection: !selectedTiles.isEmpty) {
                 if selectedTiles.isEmpty {
@@ -1070,7 +1071,9 @@ public struct PlayLessonSessionView: View {
                             selectedTiles.append(tile)
                             lastAppendedTileID = tile.id
                         }
-                        audio.speak(tile.text, languageId: topic.languageId)
+                        if speakTiles {
+                            audio.speak(tile.text, languageId: topic.languageId)
+                        }
                     }
                     .disabled(cardSolvedCorrectly != nil)
                 }

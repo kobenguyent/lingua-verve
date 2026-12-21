@@ -314,7 +314,7 @@ public struct AICoachNativeView: View {
     private func messageRow(_ msg: AIChatMessage, languageId: String, langName: String) -> some View {
         let isUser = msg.role == "user"
         let parsed = !isUser
-            ? AIClientService.parseCoachReply(msg.content, skill: store.aiCoachSkill)
+            ? AIClientService.parseCoachReply(msg.content, skill: store.aiCoachSkill, languageId: languageId)
             : nil
 
         return HStack {
@@ -587,7 +587,7 @@ public struct AICoachNativeView: View {
             )
 
             if autoSpeak && (store.aiCoachSkill == .listening || store.aiCoachSkill == .speaking) {
-                let parsed = AIClientService.parseCoachReply(reply, skill: store.aiCoachSkill)
+                let parsed = AIClientService.parseCoachReply(reply, skill: store.aiCoachSkill, languageId: lang)
                 if !parsed.spokenText.isEmpty {
                     NativeAudioEngine.shared.speak(String(parsed.spokenText.prefix(1200)), languageId: lang)
                 }

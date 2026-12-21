@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import CryptoKit
+import NaturalLanguage
 import Observation
 
 #if os(macOS)
@@ -937,6 +938,8 @@ public final class NativeAudioEngine {
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isMuted, !trimmed.isEmpty else { return }
+        let spoken = Self.sanitizeToTargetLanguage(trimmed, languageId: languageId)
+        guard !spoken.isEmpty else { return }
         let useSlow = slow ?? slowPace
         let bcp47 = accentOverride?.replacingOccurrences(of: "_", with: "-")
             ?? activeAccentCode(for: languageId)
@@ -950,12 +953,500 @@ public final class NativeAudioEngine {
         if isNeuralProviderReady(for: cfg) {
             neuralTask = Task { [weak self] in
                 guard let self else { return }
-                await self.speakWithNeuralProvider(text: trimmed, bcp47: bcp47, slow: useSlow, cfg: cfg)
+                await self.speakWithNeuralProvider(text: spoken, bcp47: bcp47, slow: useSlow, cfg: cfg)
             }
             return
         }
 
-        dispatchSystemSpeech(text: trimmed, bcp47: bcp47, slow: useSlow, cfg: cfg, generation: generation)
+        dispatchSystemSpeech(text: spoken, bcp47: bcp47, slow: useSlow, cfg: cfg, generation: generation)
+    }
+
+    // MARK: - Target-Language-Only Speech Sanitizer
+
+    private static let strictEnglishOnlyWords: Set<String> = [
+        "the", "this", "that", "these", "those", "is", "are", "were", "been", "being",
+        "have", "has", "had", "does", "did", "you", "your", "yours", "we", "our", "ours",
+        "they", "their", "theirs", "them", "she", "it", "its", "my", "his", "her", "hers",
+        "would", "should", "could", "must", "might", "please", "thank", "thanks", "hello",
+        "welcome", "good", "great", "nice", "awesome", "brilliant", "excellent", "correct",
+        "wrong", "try", "trying", "say", "saying", "speak", "speaking", "listen", "listening",
+        "answer", "question", "questions", "example", "examples", "meaning", "meanings",
+        "translation", "translate", "sentence", "sentences", "phrase", "phrases", "word",
+        "words", "order", "literal", "notice", "remember", "because", "although", "however",
+        "instead", "about", "with", "from", "into", "onto", "without", "between", "through",
+        "during", "before", "after", "under", "over", "again", "always", "never", "often",
+        "sometimes", "today", "tomorrow", "yesterday", "here", "there", "where", "when",
+        "why", "how", "what", "which", "who", "whose", "very", "really", "just", "only",
+        "also", "too", "don't", "doesn't", "didn't", "can't", "won't", "wouldn't",
+        "shouldn't", "couldn't", "isn't", "aren't", "wasn't", "weren't", "i'm", "you're",
+        "we're", "they're", "he's", "she's", "it's", "that's", "there's", "here's", "let's",
+        "what's", "i've", "you've", "i'd", "you'd", "i'll", "you'll", "english", "german",
+        "french", "japanese", "coffee", "friend", "avoid", "means", "refers", "implies",
+        "used", "using", "use", "expand", "wrap", "register", "structure", "sounded",
+        "spot", "can", "will", "not", "let", "put", "verb", "noun", "case", "dative",
+        "accusative", "subjunctive", "polite", "formal", "informal", "clause", "subject",
+        "object", "plural", "singular", "feminine", "masculine", "neuter", "prefix", "suffix"
+    ]
+
+    /// Words in `strictEnglishOnlyWords` that also exist as real words in German or French
+    /// and therefore must not be treated as English-only when evaluating that target language.
+    private static let germanSharedWords: Set<String> = [
+        "was", "will", "not", "order", "word", "art", "bad", "bar", "fast", "hell", "kind", "last", "list",
+        "also", "her", "formal", "verb", "register", "plural", "singular", "suffix", "spot", "wrap"
+    ]
+
+    private static let frenchSharedWords: Set<String> = [
+        "question", "questions", "phrase", "phrases", "structure", "action", "station",
+        "accent", "excellent", "just", "on", "or", "son", "ton", "car", "par", "pour", "but",
+        "nice", "correct", "notice", "case", "clause", "use", "spot", "wrap"
+    ]
+
+    private static let germanCoreWords: Set<String> = [
+        "ich", "du", "er", "sie", "es", "wir", "ihr", "man", "mich", "dich", "mir", "dir",
+        "ihnen", "mein", "meine", "meinen", "dein", "deine", "sein", "seine", "unser", "unsere",
+        "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer",
+        "kein", "keine", "keinen", "und", "oder", "aber", "denn", "weil", "dass", "wenn", "ob",
+        "obwohl", "aus", "mit", "nach", "von", "vom", "zu", "zum", "zur", "für", "bei", "beim",
+        "über", "unter", "vor", "seit", "bis", "um", "durch", "ohne", "nicht", "auch", "noch",
+        "schon", "nur", "sehr", "gut", "gern", "gerne", "hier", "dort", "heute", "morgen",
+        "gestern", "jetzt", "immer", "oft", "manchmal", "nie", "bitte", "danke", "hallo",
+        "guten", "tag", "abend", "nacht", "tschüss", "entschuldigung", "wie", "wo", "woher",
+        "wohin", "wann", "warum", "welche", "welcher", "bin", "bist", "ist", "sind", "seid",
+        "habe", "hast", "hat", "haben", "heiße", "heißt", "heißen", "komme", "kommst", "kommt",
+        "kommen", "wohne", "wohnst", "wohnt", "wohnen", "möchte", "möchten", "kann", "kannst",
+        "können", "könnten", "muss", "müssen", "gehe", "geht", "gehen", "fahre", "fährt",
+        "fahren", "nehme", "nimmt", "brauche", "suche", "finde", "kaufe", "bezahle", "bestelle",
+        "trinke", "esse", "mache", "macht", "machen", "gibt", "weiß", "verstehe", "spreche",
+        "spricht", "sprechen", "lerne", "lernen", "arbeite", "arbeiten", "deutsch", "uhr", "euro",
+        "wunderbar", "perfekt", "gelöst", "thema", "praktisch", "üben", "vielen", "dank", "ja", "nein", "doch"
+    ]
+
+    private static let frenchCoreWords: Set<String> = [
+        "je", "j'ai", "j'habite", "j'en", "j'y", "tu", "il", "elle", "on", "nous", "vous",
+        "ils", "elles", "suis", "es", "est", "sommes", "êtes", "sont", "ai", "as", "avons",
+        "avez", "ont", "le", "la", "les", "un", "une", "des", "du", "de", "d'un", "d'une",
+        "au", "aux", "en", "dans", "avec", "pour", "sur", "sous", "sans", "et", "ou", "mais",
+        "donc", "parce", "que", "qui", "quoi", "qu'est", "c'est", "s'il", "ne", "pas", "plus",
+        "très", "bien", "aussi", "toujours", "jamais", "aujourd'hui", "demain", "hier",
+        "maintenant", "ici", "là", "bonjour", "bonsoir", "salut", "merci", "oui", "non",
+        "beaucoup", "comment", "pourquoi", "où", "quand", "combien", "quel", "quelle",
+        "voudrais", "peux", "pouvez", "vais", "allez", "fais", "fait", "faire", "parle",
+        "parlez", "parler", "habite", "viens", "venir", "prends", "prendre", "vois", "voir",
+        "monsieur", "madame", "plaît", "français", "française", "bravo", "parfaitement"
+    ]
+
+    private static let englishMetaTagPattern: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"^\s*(?:akk(?:usativ)?|dat(?:iv)?|nom(?:inativ)?|gen(?:itiv)?|m|f|n|pl|sg|masc\.?|fem\.?|neut\.?|formal|informal|polite|casual|singular|plural|indicative|subjonctif|transitive|intransitive|kun|on|literal\s*:.*|=\s*.*|english\s*:.*|meaning\s*:.*|note\s*:.*|tip\s*:.*)\s*$"#,
+        options: [.caseInsensitive]
+    )
+
+    private static let parentheticalPattern: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"\(([^()\n]{1,160})\)|\[([^\[\]\n]{1,160})\]"#,
+        options: []
+    )
+
+    private static let leadingMetaLabelPattern: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"(?i)^(?:written|spoken|direct|indirect|verbal|nominal|standard\s+oral|standard|kansai|tokyo|osaka|colloquial|literal|polite|casual|formal|informal|example|translation|english|meaning|note|tip|hint|answer|review)\s*(?:[:：]|·)\s*"#,
+        options: []
+    )
+
+    private static let quotedTargetPattern: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"[„"«]([^"”»\n]{2,240})["”»]"#,
+        options: []
+    )
+
+    private static func containsJapaneseScript(_ text: String) -> Bool {
+        text.unicodeScalars.contains { s in
+            let v = s.value
+            return (0x3040...0x309F).contains(v) // Hiragana
+                || (0x30A0...0x30FF).contains(v) // Katakana
+                || (0x4E00...0x9FFF).contains(v) // CJK Unified Ideographs
+                || (0x3400...0x4DBF).contains(v) // CJK Extension A
+                || (0xFF66...0xFF9F).contains(v) // Halfwidth Katakana
+        }
+    }
+
+    private static func containsTargetDiacritics(_ text: String, languageId: String) -> Bool {
+        switch languageId {
+        case "german":
+            return text.contains(where: { "äöüßÄÖÜ".contains($0) })
+        case "french":
+            return text.contains(where: { "éèêëàâçîïôùûüœæÉÈÊËÀÂÇÎÏÔÙÛÜŒÆ".contains($0) })
+        case "japanese":
+            return containsJapaneseScript(text)
+        default:
+            return false
+        }
+    }
+
+    private static func lowercaseWords(in text: String) -> [String] {
+        var words: [String] = []
+        var current = ""
+        for ch in text.lowercased() {
+            if ch.isLetter || ((ch == "'" || ch == "’") && !current.isEmpty) {
+                current.append(ch == "’" ? "'" : ch)
+            } else if !current.isEmpty {
+                let cleaned = current.trimmingCharacters(in: CharacterSet(charactersIn: "'"))
+                if !cleaned.isEmpty { words.append(cleaned) }
+                current = ""
+            }
+        }
+        if !current.isEmpty {
+            let cleaned = current.trimmingCharacters(in: CharacterSet(charactersIn: "'"))
+            if !cleaned.isEmpty { words.append(cleaned) }
+        }
+        return words
+    }
+
+    /// Returns `true` when `text` is predominantly English rather than `targetLanguageId`.
+    /// Conservative on single-word cognates so valid German/French loanwords are never dropped.
+    public static func isPredominantlyEnglish(_ text: String, targetLanguageId: String) -> Bool {
+        let lang = LearningLanguage.normalize(targetLanguageId)
+        guard lang != "english" else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        if lang == "japanese" {
+            return !containsJapaneseScript(trimmed)
+        }
+
+        let words = lowercaseWords(in: trimmed)
+        guard !words.isEmpty else { return false }
+
+        let targetSet = (lang == "french") ? frenchCoreWords : germanCoreWords
+        let sharedSet = (lang == "french") ? frenchSharedWords : germanSharedWords
+        let hasDiacritics = containsTargetDiacritics(trimmed, languageId: lang)
+
+        var englishHits = 0
+        var targetHits = 0
+        for w in words {
+            if targetSet.contains(w) {
+                targetHits += 1
+            } else if strictEnglishOnlyWords.contains(w) && !sharedSet.contains(w) {
+                englishHits += 1
+            }
+        }
+
+        // Single-word guard: drop only unmistakable English-only words (never German/French cognates like Hotel/Taxi/Name)
+        if words.count == 1 {
+            return !hasDiacritics && targetHits == 0 && englishHits == 1
+        }
+
+        // Clear target-language content with no dominant English signal
+        if (targetHits > 0 || hasDiacritics) && englishHits == 0 {
+            return false
+        }
+
+        // Zero target-language signal + clear English stopwords -> English
+        if targetHits == 0 && !hasDiacritics {
+            if englishHits >= 2 { return true }
+            if words.count <= 4 && englishHits >= 1 { return true }
+        }
+
+        // Mixed sentence dominated by English commentary (e.g. English explanation mentioning 1 target word)
+        if englishHits >= 3 && englishHits > targetHits * 2 {
+            return true
+        }
+
+        // Use Apple's on-device NLLanguageRecognizer constrained strictly to English vs target language
+        guard words.count >= 3 else { return false }
+        let targetNL: NLLanguage = (lang == "french") ? .french : .german
+        let recognizer = NLLanguageRecognizer()
+        recognizer.languageConstraints = [.english, targetNL]
+        recognizer.processString(trimmed)
+        let probs = recognizer.languageHypotheses(withMaximum: 2)
+        let engProb = probs[.english] ?? 0
+        let tgtProb = probs[targetNL] ?? 0
+
+        if targetHits == 0 && !hasDiacritics {
+            return engProb >= 0.78 && tgtProb < 0.25
+        }
+        return englishHits >= 2 && engProb >= 0.85 && tgtProb < 0.15
+    }
+
+    /// Removes English glosses, translations, meta labels, and English sentences so voice-over speaks
+    /// strictly in the active learning language (`german`, `french`, `japanese`; unchanged when learning `english`).
+    public static func sanitizeToTargetLanguage(_ text: String, languageId: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let lang = LearningLanguage.normalize(languageId)
+        guard lang != "english" else { return trimmed }
+
+        let rawLines = trimmed
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+
+        var cleanedLines: [String] = []
+        for rawLine in rawLines {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+
+            // Preserve multi-speaker dialogue prefix ("Lena: ...") while filtering only the spoken body
+            var speakerPrefix = ""
+            var body = line
+            if let colonRange = line.range(of: ":") ?? line.range(of: "：") {
+                let candidateSpeaker = String(line[..<colonRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+                let afterColon = String(line[colonRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+                let lowerSpeaker = candidateSpeaker.lowercased()
+                let isMetaLabel = [
+                    "written", "spoken", "direct", "indirect", "verbal", "nominal",
+                    "standard oral", "standard", "kansai", "tokyo", "osaka", "colloquial", "literal",
+                    "polite", "casual", "formal", "informal",
+                    "example", "translation", "english", "meaning", "note", "tip", "hint", "answer"
+                ].contains(lowerSpeaker)
+                if isMetaLabel {
+                    body = afterColon
+                } else if !candidateSpeaker.isEmpty,
+                          candidateSpeaker.count <= 24,
+                          candidateSpeaker.split(whereSeparator: \.isWhitespace).count <= 3,
+                          !afterColon.isEmpty,
+                          !isPredominantlyEnglish(candidateSpeaker, targetLanguageId: lang) || candidateSpeaker.first?.isUppercase == true {
+                    // Check if speaker is an actual person/role label used in multi-speaker dialogue scripts
+                    let isRolePrefix = candidateSpeaker.range(
+                        of: #"^[A-ZÄÖÜÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ][A-Za-zÄÖÜäöüßÀ-ÿ.\- ]{0,22}$"#,
+                        options: .regularExpression
+                    ) != nil
+                    let isEnglishProseLead = candidateSpeaker.split(whereSeparator: \.isWhitespace).count >= 2
+                        && isPredominantlyEnglish(candidateSpeaker, targetLanguageId: lang)
+                    if isRolePrefix && !isEnglishProseLead {
+                        speakerPrefix = "\(candidateSpeaker): "
+                        body = afterColon
+                    } else if isEnglishProseLead {
+                        // Drop English prose lead-in before colon (e.g. "In German you say: ...")
+                        body = afterColon
+                    }
+                }
+            }
+
+            let filteredBody = filterTargetLanguageBody(body, languageId: lang)
+            if !filteredBody.isEmpty {
+                cleanedLines.append(speakerPrefix + filteredBody)
+            }
+        }
+
+        return cleanedLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func filterTargetLanguageBody(_ rawBody: String, languageId: String) -> String {
+        var s = rawBody
+
+        // 1. Strip English/meta parenthetical & bracketed glosses (keep genuine target-language parentheticals)
+        if let regex = parentheticalPattern {
+            let ns = s as NSString
+            let matches = regex.matches(in: s, range: NSRange(location: 0, length: ns.length))
+            if !matches.isEmpty {
+                let mutable = NSMutableString(string: s)
+                for match in matches.reversed() {
+                    let g1 = match.range(at: 1)
+                    let g2 = match.range(at: 2)
+                    let innerRange = g1.location != NSNotFound ? g1 : g2
+                    guard innerRange.location != NSNotFound else { continue }
+                    let inner = ns.substring(with: innerRange).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let isMetaTag = englishMetaTagPattern?.firstMatch(
+                        in: inner,
+                        range: NSRange(location: 0, length: (inner as NSString).length)
+                    ) != nil
+                    let hasArrowOrEq = inner.contains("->") || inner.contains("→") || inner.contains("=")
+                    if isMetaTag || hasArrowOrEq || isPredominantlyEnglish(inner, targetLanguageId: languageId) {
+                        mutable.replaceCharacters(in: match.range, with: " ")
+                    }
+                }
+                s = String(mutable)
+            }
+        }
+
+        // 2. Strip leading English meta labels & comparison arrows/symbols
+        if let labelRx = leadingMetaLabelPattern {
+            let ns = s as NSString
+            s = labelRx.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        }
+        s = s
+            .replacingOccurrences(of: " -> ", with: "\u{001E}")
+            .replacingOccurrences(of: "->", with: "\u{001E}")
+            .replacingOccurrences(of: " → ", with: "\u{001E}")
+            .replacingOccurrences(of: "→", with: "\u{001E}")
+            .replacingOccurrences(of: " ↔ ", with: "\u{001E}")
+            .replacingOccurrences(of: "↔", with: "\u{001E}")
+            .replacingOccurrences(of: " vs. ", with: ", ", options: .caseInsensitive)
+            .replacingOccurrences(of: " vs ", with: ", ", options: .caseInsensitive)
+
+        // 3. Split into sentences/clauses and keep strictly target-language segments
+        let segments = splitIntoFilterableSegments(s)
+        var kept: [String] = []
+        for rawSeg in segments {
+            var seg = rawSeg.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !seg.isEmpty else { continue }
+
+            if let labelRx = leadingMetaLabelPattern {
+                let ns = seg as NSString
+                seg = labelRx.stringByReplacingMatches(in: seg, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard seg.unicodeScalars.contains(where: { CharacterSet.alphanumerics.contains($0) }) else { continue }
+
+            // Handle "target — English translation" while preserving em-dashes when BOTH halves are target language
+            if let dashFiltered = filterDashSeparatedSegment(seg, languageId: languageId) {
+                kept.append(contentsOf: dashFiltered)
+                continue
+            }
+
+            // Handle "English lead-in: target phrase" inside a single sentence
+            if let colonRange = seg.range(of: ":") ?? seg.range(of: "：") {
+                let left = String(seg[..<colonRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let right = String(seg[colonRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !right.isEmpty && isPredominantlyEnglish(left, targetLanguageId: languageId) && !isPredominantlyEnglish(right, targetLanguageId: languageId) {
+                    seg = right.trimmingCharacters(in: CharacterSet(charactersIn: "\"„”«» "))
+                }
+            }
+
+            if !isPredominantlyEnglish(seg, targetLanguageId: languageId) {
+                kept.append(seg)
+            } else if let quotes = extractTargetLanguageQuotes(from: seg, languageId: languageId), !quotes.isEmpty {
+                // English explanation containing a quoted target-language example -> speak only the target quote!
+                kept.append(contentsOf: quotes)
+            }
+        }
+
+        let joinedRaw: String
+        if languageId == "japanese" {
+            joinedRaw = kept.reduce(into: "") { acc, seg in
+                guard !acc.isEmpty else {
+                    acc = seg
+                    return
+                }
+                if let last = acc.last, "。！？、」』）".contains(last) {
+                    acc += seg
+                } else {
+                    acc += " " + seg
+                }
+            }
+        } else {
+            joinedRaw = kept.joined(separator: " ")
+        }
+
+        let joined = joinedRaw
+            .replacingOccurrences(of: "\\s{2,}", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+([.,!?;:])", with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return joined
+    }
+
+    /// Handles ` — ` / ` – ` inside a sentence: keeps the original dash pause when all halves
+    /// belong to `languageId`, or drops English gloss halves cleanly.
+    private static func filterDashSeparatedSegment(_ seg: String, languageId: String) -> [String]? {
+        let separator: String
+        if seg.contains(" — ") {
+            separator = " — "
+        } else if seg.contains(" – ") {
+            separator = " – "
+        } else {
+            return nil
+        }
+
+        let parts = seg.components(separatedBy: separator)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard parts.count >= 2 else { return nil }
+
+        var keptParts: [String] = []
+        var droppedAny = false
+        for part in parts {
+            var cleanedPart = part
+            if let labelRx = leadingMetaLabelPattern {
+                let ns = cleanedPart as NSString
+                cleanedPart = labelRx.stringByReplacingMatches(in: cleanedPart, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if !cleanedPart.isEmpty && !isPredominantlyEnglish(cleanedPart, targetLanguageId: languageId) {
+                keptParts.append(cleanedPart)
+            } else {
+                droppedAny = true
+                if let quotes = extractTargetLanguageQuotes(from: cleanedPart, languageId: languageId) {
+                    keptParts.append(contentsOf: quotes)
+                }
+            }
+        }
+        if !droppedAny {
+            return [keptParts.joined(separator: separator)]
+        }
+        return keptParts
+    }
+
+    private static func splitIntoFilterableSegments(_ text: String) -> [String] {
+        // Split around arrow/comparison delimiter (\u{001E}) and standard sentence terminators (. ! ? 。 ！ ？)
+        // while respecting common abbreviations and closing quotation marks.
+        let arrowParts = text.components(separatedBy: "\u{001E}")
+
+        var out: [String] = []
+        let abbreviations: Set<String> = ["dr.", "mr.", "mrs.", "ms.", "prof.", "st.", "z.", "b.", "u.", "a.", "hr.", "fr.", "m.", "mme.", "mlle."]
+        let closingQuotes: Set<Character> = ["\"", "”", "»", "」"]
+        let endPuncts: Set<Character> = [".", "!", "?", "。", "！", "？"]
+
+        for part in arrowParts {
+            var current = ""
+            let chars = Array(part)
+            for i in chars.indices {
+                let ch = chars[i]
+                current.append(ch)
+
+                // Split right after a closing quote that immediately follows terminal punctuation (e.g. `."`, `. »`, `！」`)
+                if closingQuotes.contains(ch) {
+                    let prefixWithoutQuote = current.dropLast().trimmingCharacters(in: .whitespaces)
+                    if let prev = prefixWithoutQuote.last, endPuncts.contains(prev) {
+                        let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty { out.append(trimmed) }
+                        current = ""
+                    }
+                    continue
+                }
+
+                guard endPuncts.contains(ch) else { continue }
+
+                // Don't split inside ellipses or right before closing quote (handled when closing quote is read)
+                let nextChar: Character? = (i + 1 < chars.count) ? chars[i + 1] : nil
+                let nextNextChar: Character? = (i + 2 < chars.count) ? chars[i + 2] : nil
+                if let nextChar, (nextChar == "." || closingQuotes.contains(nextChar)) {
+                    continue
+                }
+                if nextChar == " ", let nextNextChar, closingQuotes.contains(nextNextChar) {
+                    continue
+                }
+                if ch == "." {
+                    let lastWord = current.split(whereSeparator: \.isWhitespace).last.map { String($0).lowercased() } ?? ""
+                    if abbreviations.contains(lastWord) {
+                        continue
+                    }
+                }
+                let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { out.append(trimmed) }
+                current = ""
+            }
+            let tail = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tail.isEmpty { out.append(tail) }
+        }
+        return out
+    }
+
+    private static func extractTargetLanguageQuotes(from text: String, languageId: String) -> [String]? {
+        guard let regex = quotedTargetPattern else { return nil }
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        var results: [String] = []
+        for match in matches {
+            let r = match.range(at: 1)
+            guard r.location != NSNotFound else { continue }
+            let quoted = ns.substring(with: r).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard quoted.count >= 2 else { continue }
+            let words = lowercaseWords(in: quoted)
+            // Require meaningful target-language content (not a single English grammar term)
+            if languageId == "japanese" {
+                if containsJapaneseScript(quoted) { results.append(quoted) }
+            } else if words.count >= 2 && !isPredominantlyEnglish(quoted, targetLanguageId: languageId) {
+                results.append(quoted)
+            }
+        }
+        return results.isEmpty ? nil : results
     }
 
     private func dispatchSystemSpeech(

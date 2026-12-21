@@ -1377,11 +1377,17 @@ public enum PlayTemplateEngine {
         var result: [TrapCandidate] = []
         var seen = Set<String>()
         let langName = LearningLanguage.from(topic.languageId).name
+        let isNonEnglish = LearningLanguage.normalize(topic.languageId) != "english"
 
         func appendTrap(_ ex: SpotTheTrapExercise, tier: Int) {
             let nat = ex.naturalSentence.trimmingCharacters(in: .whitespacesAndNewlines)
             let trp = ex.trapSentence.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !nat.isEmpty, !trp.isEmpty, normalizeSentence(nat) != normalizeSentence(trp) else { return }
+            if isNonEnglish,
+               (NativeAudioEngine.isPredominantlyEnglish(nat, targetLanguageId: topic.languageId)
+                || NativeAudioEngine.isPredominantlyEnglish(trp, targetLanguageId: topic.languageId)) {
+                return
+            }
             let key = normalizeSentence(nat)
             guard seen.insert(key).inserted else { return }
             result.append(TrapCandidate(exercise: ex, tier: tier, sentenceKey: key, promptKey: "trap::\(key)"))
@@ -1410,9 +1416,15 @@ public enum PlayTemplateEngine {
                       q.options.indices.contains(q.correctIndex) else { continue }
                 let right = q.options[q.correctIndex].trimmingCharacters(in: .whitespacesAndNewlines)
                 guard right.count >= 6 else { continue }
+                if isNonEnglish && NativeAudioEngine.isPredominantlyEnglish(right, targetLanguageId: topic.languageId) {
+                    continue
+                }
                 for (idx, opt) in q.options.enumerated() where idx != q.correctIndex {
                     let wrong = opt.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard wrong.count >= 6 else { continue }
+                    if isNonEnglish && NativeAudioEngine.isPredominantlyEnglish(wrong, targetLanguageId: topic.languageId) {
+                        continue
+                    }
                     appendTrap(
                         SpotTheTrapExercise(
                             prompt: q.prompt,

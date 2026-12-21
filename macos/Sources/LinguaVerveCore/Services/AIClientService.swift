@@ -541,7 +541,7 @@ public struct AIClientService: Sendable {
     /// optional extracted `[AUDIO SCRIPT]` (Listening), and separated `[COACH NOTE]` feedback so
     /// text-to-speech never reads role labels (`**Examiner:**`), markdown, or English coaching notes
     /// inside a non-English voice.
-    public static func parseCoachReply(_ raw: String, skill: SkillType) -> ParsedCoachReply {
+    public static func parseCoachReply(_ raw: String, skill: SkillType, languageId: String? = nil) -> ParsedCoachReply {
         let normalized = raw
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
@@ -666,11 +666,26 @@ public struct AIClientService: Sendable {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        let spokenText: String
+        let rawSpokenText: String
         if let script = audioScript, !script.isEmpty {
-            spokenText = script
+            rawSpokenText = script
         } else {
-            spokenText = sanitizeForSpeech(working, preserveSpeakerTurns: skill == .listening)
+            rawSpokenText = sanitizeForSpeech(working, preserveSpeakerTurns: skill == .listening)
+        }
+
+        let spokenText: String
+        if let languageId, LearningLanguage.normalize(languageId) != "english" {
+            spokenText = NativeAudioEngine.sanitizeToTargetLanguage(rawSpokenText, languageId: languageId)
+        } else {
+            spokenText = rawSpokenText
+        }
+
+        let finalAudioScript: String?
+        if let script = audioScript, let languageId, LearningLanguage.normalize(languageId) != "english" {
+            let cleanedScript = NativeAudioEngine.sanitizeToTargetLanguage(script, languageId: languageId)
+            finalAudioScript = cleanedScript.isEmpty ? nil : cleanedScript
+        } else {
+            finalAudioScript = audioScript
         }
 
         let combinedNote = noteParts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -679,7 +694,7 @@ public struct AIClientService: Sendable {
             spokenText: spokenText,
             displayBody: displayBody,
             coachNote: combinedNote.isEmpty ? nil : combinedNote,
-            audioScript: audioScript,
+            audioScript: finalAudioScript,
             speakerLabel: speakerLabel,
             visual: parsedVisual
         )
