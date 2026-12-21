@@ -833,6 +833,7 @@ public struct LearningHoursDashboardView: View {
         switch kind {
         case .playPath: return PlayPalette.readableEmerald(for: colorScheme)
         case .classicCourse: return PlayPalette.readableSky(for: colorScheme)
+        case .newsStories: return Color.teal
         case .examSimulator: return PlayPalette.readableFocusLilac(for: colorScheme)
         case .aiCoach: return PlayPalette.readableAmber(for: colorScheme)
         case .preTest: return Color.indigo

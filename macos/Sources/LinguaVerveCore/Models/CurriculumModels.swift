@@ -66,6 +66,7 @@ public enum SkillType: String, Codable, CaseIterable, Identifiable, Sendable {
 
 public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
     case courses
+    case newsStories
     case pretest
     case simulator
     case aiCoach
@@ -78,6 +79,7 @@ public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
     public var title: String {
         switch self {
         case .courses: return "Intensive Courses"
+        case .newsStories: return "News & Stories"
         case .pretest: return "Level Pre-Test"
         case .simulator: return "Exam Arena"
         case .aiCoach: return "AI 4-Skill Coach"
@@ -90,6 +92,7 @@ public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
     public var shortTitle: String {
         switch self {
         case .courses: return "Courses"
+        case .newsStories: return "News"
         case .pretest: return "Pre-Test"
         case .simulator: return "Exam"
         case .aiCoach: return "AI Coach"
@@ -102,6 +105,7 @@ public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
     public var systemImage: String {
         switch self {
         case .courses: return "graduationcap.fill"
+        case .newsStories: return "newspaper.fill"
         case .pretest: return "checklist"
         case .simulator: return "timer"
         case .aiCoach: return "sparkles"

@@ -6,6 +6,7 @@ import Foundation
 public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case playPath
     case classicCourse
+    case newsStories
     case examSimulator
     case preTest
     case aiCoach
@@ -18,6 +19,7 @@ public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Send
         switch self {
         case .playPath: return "Play Path"
         case .classicCourse: return "Courses"
+        case .newsStories: return "News & Stories"
         case .examSimulator: return "Exams"
         case .preTest: return "Pre-Test"
         case .aiCoach: return "AI Coach"
@@ -30,6 +32,7 @@ public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Send
         switch self {
         case .playPath: return "sparkles"
         case .classicCourse: return "graduationcap.fill"
+        case .newsStories: return "newspaper.fill"
         case .examSimulator: return "doc.text.magnifyingglass"
         case .preTest: return "checklist"
         case .aiCoach: return "bubble.left.and.waveform.fill"

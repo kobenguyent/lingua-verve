@@ -130,6 +130,9 @@ public final class CurriculumStore {
     public let materialStorage: LocalMaterialStorage
     public let playAICache: LocalPlayAICache
     public let aiPlayService: AIPlayContentService
+    public let newsStoriesCache: LocalNewsStoriesCache
+    public let newsStoriesService: NewsStoriesService
+    public private(set) var newsStoriesSnapshot: NewsStoriesCacheSnapshot
     @ObservationIgnored private var playTopicsCache: [String: [PlayTopicUnit]] = [:]
     @ObservationIgnored private var inFlightPlayPrefetches: Set<String> = []
     @ObservationIgnored private let persistSynchronously: Bool
@@ -182,6 +185,13 @@ public final class CurriculumStore {
             : resolvedBackupDir.appendingPathComponent("play-ai-cache", isDirectory: true)
         self.playAICache = LocalPlayAICache(directory: resolvedPlayCacheDir)
         self.aiPlayService = AIPlayContentService()
+        let resolvedNewsCacheDir = isStandardDefaults
+            ? LocalNewsStoriesCache.defaultCacheDirectory()
+            : resolvedBackupDir.appendingPathComponent("news-stories-cache", isDirectory: true)
+        let newsCache = LocalNewsStoriesCache(directory: resolvedNewsCacheDir)
+        self.newsStoriesCache = newsCache
+        self.newsStoriesService = NewsStoriesService()
+        self.newsStoriesSnapshot = newsCache.loadSnapshot()
         self.persistSynchronously = persistSynchronously ?? !isStandardDefaults
         self.updateService = updateService
         self.currentAppVersion = SemanticVersion.normalize(currentAppVersion)
@@ -3177,5 +3187,101 @@ public final class CurriculumStore {
     public func localPDFURL(for resource: LearningResourceItem) -> URL? {
         guard let name = resource.localPDFFileName else { return nil }
         return materialStorage.fileURL(for: name)
+    }
+
+    // MARK: - Rapid Immersion: News & Stories
+
+    /// Returns merged saved (live adapted + AI stories + custom) and curated built-in News & Stories
+    /// articles for the requested language and optional CEFR level.
+    public func newsStoryArticles(
+        for languageId: String,
+        level: CEFRLevel? = nil
+    ) -> [NewsStoryArticle] {
+        let lang = LearningLanguage.normalize(languageId)
+        let saved = newsStoriesSnapshot.articles.filter { article in
+            article.languageId == lang && (level == nil || article.cefrLevel == level)
+        }
+        let curated = NewsStoryCuratedCatalog.articles(for: lang, level: level)
+        var seen = Set(saved.map(\.id))
+        let merged = saved + curated.filter { seen.insert($0.id).inserted }
+        return merged
+    }
+
+    public func cachedNewsHeadlines(for languageId: String) -> [NewsHeadlineItem] {
+        let lang = LearningLanguage.normalize(languageId)
+        return newsStoriesSnapshot.cachedHeadlinesByLanguage[lang] ?? []
+    }
+
+    public func saveNewsHeadlines(_ headlines: [NewsHeadlineItem], languageId: String) {
+        newsStoriesSnapshot = newsStoriesCache.saveHeadlines(headlines, languageId: languageId)
+    }
+
+    public func saveNewsStoryArticle(_ article: NewsStoryArticle) {
+        newsStoriesSnapshot = newsStoriesCache.saveArticle(article)
+    }
+
+    public func deleteNewsStoryArticle(id: String) {
+        newsStoriesSnapshot = newsStoriesCache.deleteArticle(id: id)
+    }
+
+    public func newsStoryProgress(for articleId: String) -> NewsStoryProgressRecord {
+        newsStoriesSnapshot.progressByArticleId[articleId] ?? NewsStoryProgressRecord(articleId: articleId)
+    }
+
+    public func completedNewsStoryCount(for languageId: String? = nil) -> Int {
+        let targetLang = languageId.map { LearningLanguage.normalize($0) }
+        let allArticlesById = Dictionary(
+            uniqueKeysWithValues: (newsStoriesSnapshot.articles + NewsStoryCuratedCatalog.allArticles).map { ($0.id, $0) }
+        )
+        return newsStoriesSnapshot.progressByArticleId.values.filter { rec in
+            guard rec.isCompleted else { return false }
+            guard let targetLang else { return true }
+            return allArticlesById[rec.articleId]?.languageId == targetLang
+        }.count
+    }
+
+    @discardableResult
+    public func recordNewsStoryQuizCompletion(
+        article: NewsStoryArticle,
+        correctCount: Int,
+        totalCount: Int,
+        today: Date = Date()
+    ) -> Int {
+        let safeTotal = max(1, totalCount)
+        let clampedCorrect = max(0, min(correctCount, safeTotal))
+        let percent = Int((Double(clampedCorrect) / Double(safeTotal) * 100.0).rounded())
+
+        var record = newsStoryProgress(for: article.id)
+        let firstCompletion = !record.isCompleted
+        record.attempts += 1
+        record.bestQuizPercent = max(record.bestQuizPercent, percent)
+        if percent >= 60 {
+            record.isCompleted = true
+        }
+        record.lastStudiedISO = ISO8601DateFormatter().string(from: today)
+        newsStoriesSnapshot = newsStoriesCache.saveProgress(record)
+
+        let baseXP = firstCompletion ? (percent >= 80 ? 30 : 20) : 10
+        let gained = awardPlayXP(baseXP, comboMultiplier: 1, languageId: article.languageId, today: today)
+        recordLearningSessionOutcome(accuracyPercent: percent, xpEarned: gained)
+        return gained
+    }
+
+    public func toggleNewsStoryKeywordMastered(articleId: String, keywordId: String) {
+        var record = newsStoryProgress(for: articleId)
+        if let idx = record.masteredKeywordIds.firstIndex(of: keywordId) {
+            record.masteredKeywordIds.remove(at: idx)
+        } else {
+            record.masteredKeywordIds.append(keywordId)
+        }
+        record.lastStudiedISO = ISO8601DateFormatter().string(from: Date())
+        newsStoriesSnapshot = newsStoriesCache.saveProgress(record)
+    }
+
+    public func toggleNewsStoryBookmark(articleId: String) {
+        var record = newsStoryProgress(for: articleId)
+        record.isBookmarked.toggle()
+        record.lastStudiedISO = ISO8601DateFormatter().string(from: Date())
+        newsStoriesSnapshot = newsStoriesCache.saveProgress(record)
     }
 }

@@ -54,6 +54,8 @@ public struct RootNavigationView: View {
         switch target {
         case .courses:
             return "\(languageName) · \(store.courseLevel.rawValue) Mastery"
+        case .newsStories:
+            return "\(languageName) · \(store.courseLevel.rawValue) Rapid Immersion"
         case .pretest:
             return "\(languageName) · CEFR Placement"
         case .simulator:
@@ -371,6 +373,16 @@ public struct RootNavigationView: View {
             .tag(WorkspaceSection.courses)
 
             NavigationStack {
+                withDetailUpdateBanner(NewsAndStoriesNativeView(store: store, showAISettingsSheet: $showAISettingsSheet))
+                    .navigationTitle("News & Stories")
+                    .toolbar { sharedToolbarItems }
+            }
+            .tabItem {
+                Label("News", systemImage: WorkspaceSection.newsStories.systemImage)
+            }
+            .tag(WorkspaceSection.newsStories)
+
+            NavigationStack {
                 withDetailUpdateBanner(
                     PreTestNativeView(store: store)
                         .trackLearningSession(store: store, activity: .preTest, languageId: store.courseLanguageId)
@@ -447,6 +459,9 @@ public struct RootNavigationView: View {
         switch store.activeWorkspace {
         case .courses:
             IntensiveCoursesNativeView(store: store)
+        case .newsStories:
+            NewsAndStoriesNativeView(store: store, showAISettingsSheet: $showAISettingsSheet)
+                .trackLearningSession(store: store, activity: .newsStories, languageId: store.courseLanguageId, cefrLevel: store.courseLevel)
         case .pretest:
             PreTestNativeView(store: store)
                 .trackLearningSession(store: store, activity: .preTest, languageId: store.courseLanguageId)

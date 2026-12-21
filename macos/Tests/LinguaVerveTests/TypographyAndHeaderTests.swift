@@ -285,6 +285,8 @@ final class TypographyAndHeaderTests: XCTestCase {
             switch section {
             case .courses:
                 XCTAssertTrue(subtitle.contains("German") && subtitle.contains("B2"))
+            case .newsStories:
+                XCTAssertTrue(subtitle.contains("German") && subtitle.contains("B2"))
             case .pretest:
                 XCTAssertTrue(subtitle.contains("German"))
             case .simulator:
