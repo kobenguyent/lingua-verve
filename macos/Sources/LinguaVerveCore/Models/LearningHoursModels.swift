@@ -5,6 +5,7 @@ import Foundation
 /// High-level learning mode tracked for personal study-hour analytics.
 public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case playPath
+    case practiceLounge
     case classicCourse
     case newsStories
     case examSimulator
@@ -18,6 +19,7 @@ public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Send
     public var displayName: String {
         switch self {
         case .playPath: return "Play Path"
+        case .practiceLounge: return "Practice Lounge"
         case .classicCourse: return "Courses"
         case .newsStories: return "News & Stories"
         case .examSimulator: return "Exams"
@@ -31,6 +33,7 @@ public enum StudyActivityKind: String, Codable, CaseIterable, Identifiable, Send
     public var systemImage: String {
         switch self {
         case .playPath: return "sparkles"
+        case .practiceLounge: return "gamecontroller.fill"
         case .classicCourse: return "graduationcap.fill"
         case .newsStories: return "newspaper.fill"
         case .examSimulator: return "doc.text.magnifyingglass"

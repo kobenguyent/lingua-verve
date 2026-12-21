@@ -832,6 +832,7 @@ public struct LearningHoursDashboardView: View {
     private func activityColor(_ kind: StudyActivityKind) -> Color {
         switch kind {
         case .playPath: return PlayPalette.readableEmerald(for: colorScheme)
+        case .practiceLounge: return Color.teal
         case .classicCourse: return PlayPalette.readableSky(for: colorScheme)
         case .newsStories: return Color.teal
         case .examSimulator: return PlayPalette.readableFocusLilac(for: colorScheme)

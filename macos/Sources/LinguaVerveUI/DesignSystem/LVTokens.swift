@@ -34,6 +34,10 @@ public enum LVMotion {
     public static let popoverOpen: Animation = .spring(response: 0.24, dampingFraction: 0.88)
     public static let popoverClose: Animation = .easeOut(duration: 0.16)
     public static let stageTransition: Animation = .easeOut(duration: 0.18)
+    // Spec 005: Whisper-soft damped silk motion for Practice Lounge
+    public static let silkGlide: Animation = .spring(response: 0.44, dampingFraction: 0.90)
+    public static let softBloom: Animation = .spring(response: 0.34, dampingFraction: 0.88)
+    public static let stageDissolve: Animation = .easeInOut(duration: 0.24)
 
     public static func cardTransition(reduceMotion: Bool) -> AnyTransition {
         guard !reduceMotion else { return .opacity }
@@ -92,6 +96,12 @@ public enum LVPalette {
         scheme == .dark
             ? Color(.sRGB, red: 1.00, green: 0.62, blue: 0.04, opacity: 1)
             : Color(.sRGB, red: 0.85, green: 0.36, blue: 0.00, opacity: 1)
+    }
+
+    public static func plum(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(.sRGB, red: 0.75, green: 0.52, blue: 0.99, opacity: 1)
+            : Color(.sRGB, red: 0.49, green: 0.23, blue: 0.93, opacity: 1)
     }
 
     public static func hairline(for scheme: ColorScheme) -> Color {

@@ -183,6 +183,56 @@ public enum PlayXPCalculator {
             totalXP: finalXP
         )
     }
+
+    /// Calculates CEFR-scaled, daily-tapered XP for Practice Lounge mini-games (Spec 005).
+    public static func practiceLoungeXP(
+        for kind: PracticeLoungeGameKind,
+        cefrLevel: CEFRLevel,
+        isFirstStampToday: Bool,
+        overrideBaseXP: Int? = nil,
+        arcadeRushBonusXP: Int = 0,
+        includedWeakWords: Bool = false,
+        equippedAvatar: PlayAvatarID = .owl,
+        dailyXPEarnedBefore: Int = 0,
+        isSecondLanguageTodayBonus: Bool = false
+    ) -> PlayXPAwardBreakdown {
+        let baseRaw = isFirstStampToday ? (overrideBaseXP ?? kind.baseXP) : 10
+        let scaledBase = isFirstStampToday
+            ? Int((Double(baseRaw) * cefrMultiplier(for: cefrLevel)).rounded())
+            : baseRaw
+        let bonus = max(0, arcadeRushBonusXP)
+        let prePerk = scaledBase + bonus
+
+        var perkBonus = 0
+        switch equippedAvatar.perk {
+        case .mistakeSlayer:
+            if includedWeakWords {
+                perkBonus += max(5, Int((Double(prePerk) * 0.50).rounded()))
+            }
+        case .polyglotSpark:
+            if isSecondLanguageTodayBonus {
+                perkBonus += polyglotSparkBonusXP
+            }
+        case .grandmasterAura:
+            if cefrLevel == .B2 || cefrLevel == .C1 || cefrLevel == .C2 {
+                perkBonus += max(3, Int((Double(prePerk) * 0.15).rounded()))
+            }
+        default:
+            break
+        }
+
+        let gross = prePerk + perkBonus
+        let shouldTaper = dailyXPEarnedBefore >= softDailyTaperThresholdXP
+        let finalXP = shouldTaper ? max(5, Int((Double(gross) * 0.50).rounded())) : gross
+
+        return PlayXPAwardBreakdown(
+            baseXP: scaledBase,
+            accuracyBonusXP: bonus,
+            perkBonusXP: perkBonus,
+            wasSoftTapered: shouldTaper,
+            totalXP: finalXP
+        )
+    }
 }
 
 /// Evaluates permanent unlock eligibility and live progress for all 14 avatars and 4 prestige frames.

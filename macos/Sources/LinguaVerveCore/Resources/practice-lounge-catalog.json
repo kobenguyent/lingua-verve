@@ -1,0 +1,983 @@
+{
+  "schemaVersion": 1,
+  "crosswords": [
+    {
+      "id": "de-cw-a2",
+      "languageId": "german",
+      "cefrLevel": "A2",
+      "title": "Berlin Morning Mini",
+      "subtitle": "6 everyday German words with intersecting clues",
+      "rows": 6,
+      "cols": 6,
+      "grid": [
+        ["K", "A", "F", "F", "E", "E"],
+        ["A", null, "R", null, null, "R"],
+        ["T", "H", "E", "M", "E", "N"],
+        ["Z", null, "U", null, null, "S"],
+        ["E", "I", "N", "S", null, "T"],
+        [null, null, "D", null, null, null]
+      ],
+      "clues": [
+        { "number": 1, "direction": "across", "row": 0, "col": 0, "answer": "KAFFEE", "displayWord": "Kaffee", "clue": "Warm morning drink at a Berlin café", "spokenTarget": "Kaffee" },
+        { "number": 4, "direction": "across", "row": 2, "col": 0, "answer": "THEMEN", "displayWord": "Themen", "clue": "Topics or subjects to discuss (plural)", "spokenTarget": "Themen" },
+        { "number": 5, "direction": "across", "row": 4, "col": 0, "answer": "EINS", "displayWord": "eins", "clue": "The number 1 in German", "spokenTarget": "eins" },
+        { "number": 1, "direction": "down", "row": 0, "col": 0, "answer": "KATZE", "displayWord": "Katze", "clue": "Purring household pet (die ...)", "spokenTarget": "Katze" },
+        { "number": 2, "direction": "down", "row": 0, "col": 2, "answer": "FREUND", "displayWord": "Freund", "clue": "A close friend (der ...)", "spokenTarget": "Freund" },
+        { "number": 3, "direction": "down", "row": 0, "col": 5, "answer": "ERNST", "displayWord": "ernst", "clue": "Serious, not joking (\"Im ___?\")", "spokenTarget": "ernst" }
+      ],
+      "isKanaBoard": false,
+      "kanaBank": [],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "de-cw-b2",
+      "languageId": "german",
+      "cefrLevel": "B2",
+      "title": "Evening Reading Mini",
+      "subtitle": "5 crisp German words for calm evening study",
+      "rows": 5,
+      "cols": 5,
+      "grid": [
+        ["A", "B", "E", "N", "D"],
+        ["L", null, "R", null, "A"],
+        ["L", "E", "S", "E", "N"],
+        ["E", null, "T", null, "K"],
+        ["S", null, "E", null, null]
+      ],
+      "clues": [
+        { "number": 1, "direction": "across", "row": 0, "col": 0, "answer": "ABEND", "displayWord": "Abend", "clue": "The evening (Guten ___!)", "spokenTarget": "Abend" },
+        { "number": 4, "direction": "across", "row": 2, "col": 0, "answer": "LESEN", "displayWord": "lesen", "clue": "To read a good novel or article", "spokenTarget": "lesen" },
+        { "number": 1, "direction": "down", "row": 0, "col": 0, "answer": "ALLES", "displayWord": "alles", "clue": "Everything (\"___ Gute!\")", "spokenTarget": "alles" },
+        { "number": 2, "direction": "down", "row": 0, "col": 2, "answer": "ERSTE", "displayWord": "erste", "clue": "The first one (der/die ___)", "spokenTarget": "erste" },
+        { "number": 3, "direction": "down", "row": 0, "col": 4, "answer": "DANK", "displayWord": "Dank", "clue": "Gratitude / thanks (Vielen ___!)", "spokenTarget": "Dank" }
+      ],
+      "isKanaBoard": false,
+      "kanaBank": [],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "fr-cw-a2",
+      "languageId": "french",
+      "cefrLevel": "A2",
+      "title": "Parisian Café Mini",
+      "subtitle": "6 crisp French words with intersecting clues",
+      "rows": 6,
+      "cols": 6,
+      "grid": [
+        ["L", "I", "V", "R", "E", "S"],
+        ["A", null, "E", null, null, "O"],
+        ["P", "A", "R", "T", "I", "R"],
+        ["I", null, "R", null, null, "T"],
+        ["N", "O", "E", "L", null, "I"],
+        [null, null, null, null, null, "R"]
+      ],
+      "clues": [
+        { "number": 1, "direction": "across", "row": 0, "col": 0, "answer": "LIVRES", "displayWord": "livres", "clue": "Books you browse at a Seine bookstall", "spokenTarget": "livres" },
+        { "number": 4, "direction": "across", "row": 2, "col": 0, "answer": "PARTIR", "displayWord": "partir", "clue": "Verb meaning \"to leave / depart\"", "spokenTarget": "partir" },
+        { "number": 5, "direction": "across", "row": 4, "col": 0, "answer": "NOEL", "displayWord": "Noël", "clue": "December holiday (Joyeux ___!)", "spokenTarget": "Noël" },
+        { "number": 1, "direction": "down", "row": 0, "col": 0, "answer": "LAPIN", "displayWord": "lapin", "clue": "Fluffy rabbit with long ears", "spokenTarget": "lapin" },
+        { "number": 2, "direction": "down", "row": 0, "col": 2, "answer": "VERRE", "displayWord": "verre", "clue": "A drinking glass (un ___ d'eau)", "spokenTarget": "verre" },
+        { "number": 3, "direction": "down", "row": 0, "col": 5, "answer": "SORTIR", "displayWord": "sortir", "clue": "Verb meaning \"to go out\" with friends", "spokenTarget": "sortir" }
+      ],
+      "isKanaBoard": false,
+      "kanaBank": [],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "fr-cw-b2",
+      "languageId": "french",
+      "cefrLevel": "B2",
+      "title": "Boulangerie Morning Mini",
+      "subtitle": "5 warm French everyday essentials",
+      "rows": 5,
+      "cols": 5,
+      "grid": [
+        ["M", "A", "T", "I", "N"],
+        ["E", null, "A", null, "O"],
+        ["R", "A", "R", "E", "S"],
+        ["C", null, "T", null, null],
+        ["I", null, "E", null, null]
+      ],
+      "clues": [
+        { "number": 1, "direction": "across", "row": 0, "col": 0, "answer": "MATIN", "displayWord": "matin", "clue": "The morning (ce ___)", "spokenTarget": "matin" },
+        { "number": 4, "direction": "across", "row": 2, "col": 0, "answer": "RARES", "displayWord": "rares", "clue": "Uncommon or precious (plural)", "spokenTarget": "rares" },
+        { "number": 1, "direction": "down", "row": 0, "col": 0, "answer": "MERCI", "displayWord": "merci", "clue": "Warm polite \"thank you\"", "spokenTarget": "merci" },
+        { "number": 2, "direction": "down", "row": 0, "col": 2, "answer": "TARTE", "displayWord": "tarte", "clue": "Classic French baked fruit tart", "spokenTarget": "tarte" },
+        { "number": 3, "direction": "down", "row": 0, "col": 4, "answer": "NOS", "displayWord": "nos", "clue": "Possessive meaning \"our\" (plural)", "spokenTarget": "nos" }
+      ],
+      "isKanaBoard": false,
+      "kanaBank": [],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "en-cw-a2",
+      "languageId": "english",
+      "cefrLevel": "A2",
+      "title": "Bright Story Mini",
+      "subtitle": "5 expressive everyday English words",
+      "rows": 5,
+      "cols": 5,
+      "grid": [
+        ["S", "M", "I", "L", "E"],
+        ["T", null, "D", null, "A"],
+        ["O", "P", "E", "N", "S"],
+        ["R", null, "A", null, "Y"],
+        ["Y", null, "S", null, null]
+      ],
+      "clues": [
+        { "number": 1, "direction": "across", "row": 0, "col": 0, "answer": "SMILE", "displayWord": "smile", "clue": "Warm friendly expression on your face", "spokenTarget": "smile" },
+        { "number": 4, "direction": "across", "row": 2, "col": 0, "answer": "OPENS", "displayWord": "opens", "clue": "Unlocks a shop or begins a chapter", "spokenTarget": "opens" },
+        { "number": 1, "direction": "down", "row": 0, "col": 0, "answer": "STORY", "displayWord": "story", "clue": "A tale with characters and a twist", "spokenTarget": "story" },
+        { "number": 2, "direction": "down", "row": 0, "col": 2, "answer": "IDEAS", "displayWord": "ideas", "clue": "Creative sparks and bright thoughts", "spokenTarget": "ideas" },
+        { "number": 3, "direction": "down", "row": 0, "col": 4, "answer": "EASY", "displayWord": "easy", "clue": "Gentle and effortless", "spokenTarget": "easy" }
+      ],
+      "isKanaBoard": false,
+      "kanaBank": [],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "en-cw-b2",
+      "languageId": "english",
+      "cefrLevel": "B2",
+      "title": "London Rainy Day Mini",
+      "subtitle": "6 crisp English words with intersecting clues",
+      "rows": 5,
+      "cols": 6,
+      "grid": [
+        ["B", "R", "I", "D", "G", "E"],
+        ["A", null, "D", null, null, "A"],
+        ["K", "E", "E", "P", "E", "R"],
+        ["E", null, "A", null, null, "T"],
+        ["R", "O", "S", "E", null, "H"]
+      ],
+      "clues": [
+        { "number": 1, "direction": "across", "row": 0, "col": 0, "answer": "BRIDGE", "displayWord": "bridge", "clue": "Tower ___ spans the River Thames", "spokenTarget": "bridge" },
+        { "number": 4, "direction": "across", "row": 2, "col": 0, "answer": "KEEPER", "displayWord": "keeper", "clue": "A guardian — or someone worth holding onto (\"a ___\")", "spokenTarget": "keeper" },
+        { "number": 5, "direction": "across", "row": 4, "col": 0, "answer": "ROSE", "displayWord": "rose", "clue": "Fragrant classic garden flower", "spokenTarget": "rose" },
+        { "number": 1, "direction": "down", "row": 0, "col": 0, "answer": "BAKER", "displayWord": "baker", "clue": "Artisan who makes warm sourdough and scones", "spokenTarget": "baker" },
+        { "number": 2, "direction": "down", "row": 0, "col": 2, "answer": "IDEAS", "displayWord": "ideas", "clue": "Creative thoughts and bright sparks", "spokenTarget": "ideas" },
+        { "number": 3, "direction": "down", "row": 0, "col": 5, "answer": "EARTH", "displayWord": "earth", "clue": "Our blue home planet", "spokenTarget": "earth" }
+      ],
+      "isKanaBoard": false,
+      "kanaBank": [],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "ja-cw-a1",
+      "languageId": "japanese",
+      "cefrLevel": "A1",
+      "title": "Kyoto Kana Mini",
+      "subtitle": "5 essential Hiragana words — tap the Kana tray below",
+      "rows": 5,
+      "cols": 5,
+      "grid": [
+        ["あ", "り", "が", "と", "う"],
+        ["さ", null, "っ", null, "し"],
+        ["ご", null, "こ", "こ", "ろ"],
+        ["は", null, "う", null, null],
+        ["ん", null, null, null, null]
+      ],
+      "clues": [
+        { "number": 1, "direction": "across", "row": 0, "col": 0, "answer": "ありがとう", "displayWord": "ありがとう", "clue": "Warm \"Thank you\" (arigatou)", "spokenTarget": "ありがとう" },
+        { "number": 4, "direction": "across", "row": 2, "col": 2, "answer": "こころ", "displayWord": "こころ", "clue": "Heart, spirit, or mind (kokoro)", "spokenTarget": "こころ" },
+        { "number": 1, "direction": "down", "row": 0, "col": 0, "answer": "あさごはん", "displayWord": "あさごはん", "clue": "Morning meal / breakfast (asagohan)", "spokenTarget": "あさごはん" },
+        { "number": 2, "direction": "down", "row": 0, "col": 2, "answer": "がっこう", "displayWord": "がっこう", "clue": "Place of learning / school (gakkou)", "spokenTarget": "がっこう" },
+        { "number": 3, "direction": "down", "row": 0, "col": 4, "answer": "うしろ", "displayWord": "うしろ", "clue": "Behind / in back of (ushiro)", "spokenTarget": "うしろ" }
+      ],
+      "isKanaBoard": true,
+      "kanaBank": ["あ", "り", "が", "と", "う", "さ", "ご", "は", "ん", "っ", "こ", "し", "ろ", "ね", "す", "み"],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "ja-cw-b1",
+      "languageId": "japanese",
+      "cefrLevel": "B1",
+      "title": "Kissaten Tea Mini",
+      "subtitle": "3 cultural Japanese Kana words — no IME needed",
+      "rows": 4,
+      "cols": 5,
+      "grid": [
+        ["き", "っ", "さ", "て", "ん"],
+        ["ょ", null, "く", null, null],
+        ["う", null, "ら", null, null],
+        ["と", null, null, null, null]
+      ],
+      "clues": [
+        { "number": 1, "direction": "across", "row": 0, "col": 0, "answer": "きっさてん", "displayWord": "きっさてん", "clue": "Classic retro Japanese coffeehouse (kissaten)", "spokenTarget": "きっさてん" },
+        { "number": 1, "direction": "down", "row": 0, "col": 0, "answer": "きょうと", "displayWord": "きょうと", "clue": "Historic city of temples and matcha (Kyoto)", "spokenTarget": "きょうと" },
+        { "number": 2, "direction": "down", "row": 0, "col": 2, "answer": "さくら", "displayWord": "さくら", "clue": "Spring cherry blossom (sakura)", "spokenTarget": "さくら" }
+      ],
+      "isKanaBoard": true,
+      "kanaBank": ["き", "っ", "さ", "て", "ん", "ょ", "う", "と", "く", "ら", "お", "ちゃ", "ね", "こ"],
+      "source": "curatedOffline"
+    }
+  ],
+  "connections": [
+    {
+      "id": "de-conn-a2",
+      "languageId": "german",
+      "cefrLevel": "A2",
+      "title": "German Everyday Connections",
+      "subtitle": "Group 16 words into 4 hidden linguistic threads",
+      "groups": [
+        { "tier": 0, "title": "Morning Bakery Order", "explanation": "Classic German Frühstück staples", "words": ["Brötchen", "Kaffee", "Butter", "Honig"] },
+        { "tier": 1, "title": "Weather & Sky", "explanation": "Everyday small-talk nouns", "words": ["Sonne", "Regen", "Wolke", "Wind"] },
+        { "tier": 2, "title": "Warm Feelings", "explanation": "Positive everyday adjectives", "words": ["gemütlich", "glücklich", "ruhig", "dankbar"] },
+        { "tier": 3, "title": "Deceptive False Friends", "explanation": "Gift = poison, Chef = boss, bekommen = receive, Gymnasium = high school", "words": ["Gift", "Chef", "bekommen", "Gymnasium"] }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "de-conn-b2",
+      "languageId": "german",
+      "cefrLevel": "B2",
+      "title": "German Nuance & City Life",
+      "subtitle": "Sort 16 German words across transit, mood, and connectors",
+      "groups": [
+        { "tier": 0, "title": "At the Train Station", "explanation": "Essential Deutsche Bahn vocabulary", "words": ["Gleis", "Verspätung", "Umstieg", "Fahrkarte"] },
+        { "tier": 1, "title": "Logical Connectors", "explanation": "B2 writing and speaking glue words", "words": ["dennoch", "obwohl", "trotzdem", "außerdem"] },
+        { "tier": 2, "title": "Untranslatable Moods", "explanation": "Iconic compound nouns of feeling", "words": ["Fernweh", "Heimweh", "Feierabend", "Vorfreude"] },
+        { "tier": 3, "title": "Separable Prefix Verbs", "explanation": "Prefix jumps to the end in main clauses", "words": ["anfangen", "aufhören", "mitkommen", "vorstellen"] }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "fr-conn-a2",
+      "languageId": "french",
+      "cefrLevel": "A2",
+      "title": "French Café Connections",
+      "subtitle": "Sort 16 French words into 4 subtle themes",
+      "groups": [
+        { "tier": 0, "title": "At the Boulangerie", "explanation": "Morning bakery classics", "words": ["croissant", "baguette", "brioche", "tarte"] },
+        { "tier": 1, "title": "Parisian City Walk", "explanation": "Landmarks you pass on foot", "words": ["pont", "jardin", "fontaine", "musée"] },
+        { "tier": 2, "title": "Movement Verbs", "explanation": "Going out and strolling", "words": ["partir", "sortir", "flâner", "arriver"] },
+        { "tier": 3, "title": "Sneaky False Friends", "explanation": "librairie = bookshop, attendre = wait, blesser = injure, monnaie = change", "words": ["librairie", "attendre", "blesser", "monnaie"] }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "fr-conn-b2",
+      "languageId": "french",
+      "cefrLevel": "B2",
+      "title": "French Expression & Nuance",
+      "subtitle": "Connect 16 nuanced French words across 4 families",
+      "groups": [
+        { "tier": 0, "title": "Evening Bistro Order", "explanation": "Dinner table staples", "words": ["entrée", "fromage", "carafe", "addition"] },
+        { "tier": 1, "title": "Soft Textures & Light", "explanation": "Descriptive literary adjectives", "words": ["doux", "chaleureux", "lumineux", "paisible"] },
+        { "tier": 2, "title": "Nuance Connectors", "explanation": "Polish for DELF B2 essays", "words": ["pourtant", "néanmoins", "d’ailleurs", "afin que"] },
+        { "tier": 3, "title": "Time Expressions", "explanation": "Common temporal signposts", "words": ["jadis", "désormais", "aussitôt", "entre-temps"] }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "en-conn-a2",
+      "languageId": "english",
+      "cefrLevel": "A2",
+      "title": "English Nuance Connections",
+      "subtitle": "Find 4 hidden categories across 16 expressive words",
+      "groups": [
+        { "tier": 0, "title": "Shades of Rain", "explanation": "From soft mist to heavy downpour", "words": ["drizzle", "downpour", "mist", "shower"] },
+        { "tier": 1, "title": "Afternoon Tea Table", "explanation": "Cozy British tea essentials", "words": ["kettle", "scone", "mug", "biscuit"] },
+        { "tier": 2, "title": "Friendly Conversation", "explanation": "Nuanced verbs for talking warmly", "words": ["natter", "whisper", "banter", "chuckle"] },
+        { "tier": 3, "title": "Cheerfully British", "explanation": "Everyday UK slang and idioms", "words": ["chuffed", "brolly", "queue", "brilliant"] }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "en-conn-b2",
+      "languageId": "english",
+      "cefrLevel": "B2",
+      "title": "Precision & Idiom Connections",
+      "subtitle": "Cluster 16 elevated English words by nuance",
+      "groups": [
+        { "tier": 0, "title": "Lucky & Pleasant", "explanation": "Words for happy surprises", "words": ["serendipity", "fortuitous", "charming", "delightful"] },
+        { "tier": 1, "title": "Calm & Quiet", "explanation": "Refined synonyms for peacefulness", "words": ["serene", "tranquil", "mellow", "hushed"] },
+        { "tier": 2, "title": "Ways to Walk", "explanation": "Vivid verbs of motion", "words": ["stroll", "saunter", "wander", "amble"] },
+        { "tier": 3, "title": "Paired with \"Break\"", "explanation": "Common English collocations (break the ___)", "words": ["ice", "news", "habit", "silence"] }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "ja-conn-a1",
+      "languageId": "japanese",
+      "cefrLevel": "A1",
+      "title": "Japanese Everyday Connections",
+      "subtitle": "Group 16 Japanese words into 4 clean themes",
+      "groups": [
+        { "tier": 0, "title": "Warm Food & Drink", "explanation": "Everyday Japanese café and meals", "words": ["おちゃ", "らーめん", "すし", "あさごはん"] },
+        { "tier": 1, "title": "Nature & Seasons", "explanation": "Classic poetic nouns", "words": ["さくら", "うみ", "そら", "ゆき"] },
+        { "tier": 2, "title": "Daily Greetings", "explanation": "Polite everyday essentials", "words": ["おはよう", "ありがとう", "またね", "おやすみ"] },
+        { "tier": 3, "title": "Directions & Places", "explanation": "Spatial and city orientation", "words": ["うしろ", "まえ", "えき", "がっこう"] }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "ja-conn-b1",
+      "languageId": "japanese",
+      "cefrLevel": "B1",
+      "title": "Japanese Feeling & Travel",
+      "subtitle": "Connect 16 JLPT N3–N4 words by meaning",
+      "groups": [
+        { "tier": 0, "title": "Cozy Mood Words", "explanation": "Expressing comfort and calm", "words": ["おちつく", "やさしい", "あたたかい", "ほっとする"] },
+        { "tier": 1, "title": "Station & Journey", "explanation": "Getting around Japan smoothly", "words": ["でんしゃ", "きっぷ", "ホーム", "のりかえ"] },
+        { "tier": 2, "title": "Time Markers", "explanation": "Essential storytelling connectors", "words": ["きのう", "あした", "さいきん", "いつか"] },
+        { "tier": 3, "title": "Onomatopoeia (Sound/Feel)", "explanation": "Vivid everyday Japanese mimetics", "words": ["ぽかぽか", "わくわく", "のんびり", "きらきら"] }
+      ],
+      "source": "curatedOffline"
+    }
+  ],
+  "funnyReadings": [
+    {
+      "id": "de-story-bakery",
+      "languageId": "german",
+      "cefrLevel": "A2",
+      "title": "Die Verwechslung in der Bäckerei",
+      "englishTitle": "The Bakery Mix-Up",
+      "badge": "A2 Comedy · 2 min read",
+      "summary": "Leo tries to order a sweet pastry in Berlin — and accidentally asks for something wild.",
+      "paragraphs": [
+        [
+          { "text": "Am", "gloss": "On the", "baseWord": "am" },
+          { "text": "Sonntagmorgen", "gloss": "Sunday morning", "baseWord": "Sonntagmorgen" },
+          { "text": "ging", "gloss": "went", "baseWord": "gehen" },
+          { "text": "Leo", "gloss": "Leo", "baseWord": "Leo" },
+          { "text": "in", "gloss": "into", "baseWord": "in" },
+          { "text": "eine", "gloss": "a", "baseWord": "eine" },
+          { "text": "kleine", "gloss": "small", "baseWord": "klein" },
+          { "text": "Bäckerei", "gloss": "bakery", "baseWord": "Bäckerei" },
+          { "text": "in", "gloss": "in", "baseWord": "in" },
+          { "text": "Berlin.", "gloss": "Berlin", "baseWord": "Berlin" },
+          { "text": "Es", "gloss": "It", "baseWord": "es" },
+          { "text": "war", "gloss": "was", "baseWord": "sein" },
+          { "text": "warm", "gloss": "warm", "baseWord": "warm" },
+          { "text": "und", "gloss": "and", "baseWord": "und" },
+          { "text": "gemütlich.", "gloss": "cozy, comfortable", "baseWord": "gemütlich" }
+        ],
+        [
+          { "text": "Er", "gloss": "He", "baseWord": "er" },
+          { "text": "wollte", "gloss": "wanted", "baseWord": "wollen" },
+          { "text": "einen", "gloss": "a", "baseWord": "ein" },
+          { "text": "Berliner", "gloss": "jelly donut (pastry)", "baseWord": "Berliner" },
+          { "text": "bestellen,", "gloss": "to order", "baseWord": "bestellen" },
+          { "text": "aber", "gloss": "but", "baseWord": "aber" },
+          { "text": "er", "gloss": "he", "baseWord": "er" },
+          { "text": "sagte", "gloss": "said", "baseWord": "sagen" },
+          { "text": "lächelnd:", "gloss": "smilingly", "baseWord": "lächelnd" },
+          { "text": "„Ich", "gloss": "I", "baseWord": "ich" },
+          { "text": "möchte", "gloss": "would like", "baseWord": "möchten" },
+          { "text": "bitte", "gloss": "please", "baseWord": "bitte" },
+          { "text": "einen", "gloss": "one", "baseWord": "ein" },
+          { "text": "Bären.“", "gloss": "bear", "baseWord": "Bär" }
+        ],
+        [
+          { "text": "Die", "gloss": "The", "baseWord": "die" },
+          { "text": "Bäckerin", "gloss": "baker (female)", "baseWord": "Bäckerin" },
+          { "text": "war", "gloss": "was", "baseWord": "sein" },
+          { "text": "zuerst", "gloss": "at first", "baseWord": "zuerst" },
+          { "text": "überrascht,", "gloss": "surprised", "baseWord": "überrascht" },
+          { "text": "dann", "gloss": "then", "baseWord": "dann" },
+          { "text": "lachte", "gloss": "laughed", "baseWord": "lachen" },
+          { "text": "sie", "gloss": "she", "baseWord": "sie" },
+          { "text": "herzlich:", "gloss": "warmly", "baseWord": "herzlich" },
+          { "text": "„Bären", "gloss": "Bears", "baseWord": "Bär" },
+          { "text": "sind", "gloss": "are", "baseWord": "sein" },
+          { "text": "ausverkauft,", "gloss": "sold out", "baseWord": "ausverkauft" },
+          { "text": "aber", "gloss": "but", "baseWord": "aber" },
+          { "text": "Pfannkuchen", "gloss": "Berlin jelly donuts", "baseWord": "Pfannkuchen" },
+          { "text": "sind", "gloss": "are", "baseWord": "sein" },
+          { "text": "frisch!“", "gloss": "fresh", "baseWord": "frisch" }
+        ]
+      ],
+      "questions": [
+        {
+          "question": "Why did the baker burst out laughing?",
+          "options": ["Leo accidentally ordered a bear instead of a pastry", "Leo forgot his wallet at home", "The bakery only served coffee"],
+          "correctIndex": 0,
+          "culturalNote": "In Berlin, jelly donuts are actually called \"Pfannkuchen\" — never say \"Berliner\" unless you want a wink!"
+        },
+        {
+          "question": "Which word in the story meant \"cozy\"?",
+          "options": ["ausverkauft", "gemütlich", "herzlich"],
+          "correctIndex": 1,
+          "culturalNote": "\"Gemütlich\" captures warmth, belonging, and relaxed comfort all in one word."
+        }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "de-story-umbrella",
+      "languageId": "german",
+      "cefrLevel": "B2",
+      "title": "Der diplomatische Regenschirm",
+      "englishTitle": "The Diplomatic Umbrella",
+      "badge": "B2 Humor · 2 min read",
+      "summary": "A surprisingly polite negotiation unfolds on a rainy Munich tram platform.",
+      "paragraphs": [
+        [
+          { "text": "Obwohl", "gloss": "Although", "baseWord": "obwohl" },
+          { "text": "der", "gloss": "the", "baseWord": "der" },
+          { "text": "Wetterbericht", "gloss": "weather forecast", "baseWord": "Wetterbericht" },
+          { "text": "Sonnenschein", "gloss": "sunshine", "baseWord": "Sonnenschein" },
+          { "text": "versprochen", "gloss": "promised", "baseWord": "versprechen" },
+          { "text": "hatte,", "gloss": "had", "baseWord": "haben" },
+          { "text": "öffnete", "gloss": "opened", "baseWord": "öffnen" },
+          { "text": "der", "gloss": "the", "baseWord": "der" },
+          { "text": "Himmel", "gloss": "sky", "baseWord": "Himmel" },
+          { "text": "über", "gloss": "above", "baseWord": "über" },
+          { "text": "München", "gloss": "Munich", "baseWord": "München" },
+          { "text": "alle", "gloss": "all", "baseWord": "alle" },
+          { "text": "Schleusen.", "gloss": "floodgates", "baseWord": "Schleuse" }
+        ],
+        [
+          { "text": "Ein", "gloss": "A", "baseWord": "ein" },
+          { "text": "Herr", "gloss": "gentleman", "baseWord": "Herr" },
+          { "text": "mit", "gloss": "with", "baseWord": "mit" },
+          { "text": "einem", "gloss": "an", "baseWord": "ein" },
+          { "text": "riesigen", "gloss": "enormous", "baseWord": "riesig" },
+          { "text": "Regenschirm", "gloss": "umbrella", "baseWord": "Regenschirm" },
+          { "text": "flüsterte:", "gloss": "whispered", "baseWord": "flüstern" },
+          { "text": "„Verzeihung,", "gloss": "Excuse me", "baseWord": "Verzeihung" },
+          { "text": "Ihr", "gloss": "your", "baseWord": "Ihr" },
+          { "text": "Dackel", "gloss": "dachshund", "baseWord": "Dackel" },
+          { "text": "steht", "gloss": "is standing", "baseWord": "stehen" },
+          { "text": "trockener", "gloss": "drier", "baseWord": "trocken" },
+          { "text": "als", "gloss": "than", "baseWord": "als" },
+          { "text": "ich.“", "gloss": "I", "baseWord": "ich" }
+        ],
+        [
+          { "text": "Am", "gloss": "In the", "baseWord": "am" },
+          { "text": "Ende", "gloss": "end", "baseWord": "Ende" },
+          { "text": "teilten", "gloss": "shared", "baseWord": "teilen" },
+          { "text": "sich", "gloss": "together", "baseWord": "sich" },
+          { "text": "alle", "gloss": "everyone", "baseWord": "alle" },
+          { "text": "drei", "gloss": "three", "baseWord": "drei" },
+          { "text": "den", "gloss": "the", "baseWord": "der" },
+          { "text": "Schirm", "gloss": "umbrella", "baseWord": "Schirm" },
+          { "text": "voller", "gloss": "full of", "baseWord": "voll" },
+          { "text": "Vorfreude", "gloss": "joyful anticipation", "baseWord": "Vorfreude" },
+          { "text": "auf", "gloss": "for", "baseWord": "auf" },
+          { "text": "heiße", "gloss": "hot", "baseWord": "heiß" },
+          { "text": "Schokolade.", "gloss": "chocolate", "baseWord": "Schokolade" }
+        ]
+      ],
+      "questions": [
+        {
+          "question": "Who stayed drier than the gentleman with the giant umbrella?",
+          "options": ["The tram driver", "The dachshund", "A pigeon on the roof"],
+          "correctIndex": 1,
+          "culturalNote": "Notice \"Vorfreude\" — joyful anticipation of something pleasant yet to happen!"
+        },
+        {
+          "question": "What does \"obwohl\" introduce at the beginning?",
+          "options": ["A contrast / concession (\"although\")", "A final result", "A polite apology"],
+          "correctIndex": 0,
+          "culturalNote": "With \"obwohl\", the conjugated verb moves straight to the end of the clause (\"versprochen hatte\")."
+        }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "fr-story-cafe",
+      "languageId": "french",
+      "cefrLevel": "A2",
+      "title": "Le Café Trop Rapide",
+      "englishTitle": "The Coffee That Was Too Fast",
+      "badge": "A2 Humor · 2 min read",
+      "summary": "Maya orders a \"café allongé\" in Lyon — and discovers a charming local misunderstanding.",
+      "paragraphs": [
+        [
+          { "text": "Samedi,", "gloss": "On Saturday", "baseWord": "samedi" },
+          { "text": "Maya", "gloss": "Maya", "baseWord": "Maya" },
+          { "text": "voulait", "gloss": "wanted", "baseWord": "vouloir" },
+          { "text": "flâner", "gloss": "to stroll leisurely", "baseWord": "flâner" },
+          { "text": "dans", "gloss": "in", "baseWord": "dans" },
+          { "text": "un", "gloss": "a", "baseWord": "un" },
+          { "text": "quartier", "gloss": "neighborhood", "baseWord": "quartier" },
+          { "text": "chaleureux.", "gloss": "warm & welcoming", "baseWord": "chaleureux" }
+        ],
+        [
+          { "text": "Elle", "gloss": "She", "baseWord": "elle" },
+          { "text": "a", "gloss": "has", "baseWord": "avoir" },
+          { "text": "commandé", "gloss": "ordered", "baseWord": "commander" },
+          { "text": "un", "gloss": "a", "baseWord": "un" },
+          { "text": "«café", "gloss": "coffee", "baseWord": "café" },
+          { "text": "allongé»", "gloss": "lungo (literally stretched out)", "baseWord": "allongé" },
+          { "text": "pensant", "gloss": "thinking", "baseWord": "penser" },
+          { "text": "recevoir", "gloss": "to receive", "baseWord": "recevoir" },
+          { "text": "un", "gloss": "a", "baseWord": "un" },
+          { "text": "hamac.", "gloss": "hammock", "baseWord": "hamac" }
+        ],
+        [
+          { "text": "Le", "gloss": "The", "baseWord": "le" },
+          { "text": "serveur", "gloss": "waiter", "baseWord": "serveur" },
+          { "text": "sourit", "gloss": "smiled", "baseWord": "sourire" },
+          { "text": "et", "gloss": "and", "baseWord": "et" },
+          { "text": "apporta", "gloss": "brought", "baseWord": "apporter" },
+          { "text": "une", "gloss": "a", "baseWord": "une" },
+          { "text": "grande", "gloss": "large", "baseWord": "grand" },
+          { "text": "tasse", "gloss": "cup", "baseWord": "tasse" },
+          { "text": "avec", "gloss": "with", "baseWord": "avec" },
+          { "text": "un", "gloss": "a", "baseWord": "un" },
+          { "text": "croissant", "gloss": "croissant", "baseWord": "croissant" },
+          { "text": "gratuit.", "gloss": "complimentary", "baseWord": "gratuit" }
+        ]
+      ],
+      "questions": [
+        {
+          "question": "What does \"café allongé\" actually mean in France?",
+          "options": ["An espresso lengthened with hot water", "Coffee served in a hammock", "Iced coffee with lemon"],
+          "correctIndex": 0,
+          "culturalNote": "\"Allongé\" literally means lying down or stretched — one of the best café puns in French!"
+        },
+        {
+          "question": "Which word means \"to stroll leisurely\"?",
+          "options": ["commandé", "flâner", "gratuit"],
+          "correctIndex": 1,
+          "culturalNote": "A \"flâneur\" wanders a city purely for the joy of observing it."
+        }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "fr-story-librairie",
+      "languageId": "french",
+      "cefrLevel": "B2",
+      "title": "La Librairie Mystérieuse",
+      "englishTitle": "The False-Friend Bookshop",
+      "badge": "B2 Humor · 2 min read",
+      "summary": "A tourist walks into a Paris librairie hoping for a quiet library desk — and leaves with three novels.",
+      "paragraphs": [
+        [
+          { "text": "Persuadé", "gloss": "Convinced", "baseWord": "persuadé" },
+          { "text": "d’entrer", "gloss": "of entering", "baseWord": "entrer" },
+          { "text": "dans", "gloss": "into", "baseWord": "dans" },
+          { "text": "une", "gloss": "a", "baseWord": "une" },
+          { "text": "bibliothèque,", "gloss": "lending library", "baseWord": "bibliothèque" },
+          { "text": "Thomas", "gloss": "Thomas", "baseWord": "Thomas" },
+          { "text": "s’installa", "gloss": "settled in", "baseWord": "s'installer" },
+          { "text": "dans", "gloss": "inside", "baseWord": "dans" },
+          { "text": "une", "gloss": "a", "baseWord": "une" },
+          { "text": "librairie", "gloss": "bookshop (false friend!)", "baseWord": "librairie" },
+          { "text": "paisible.", "gloss": "peaceful", "baseWord": "paisible" }
+        ],
+        [
+          { "text": "Le", "gloss": "The", "baseWord": "le" },
+          { "text": "chat", "gloss": "cat", "baseWord": "chat" },
+          { "text": "du", "gloss": "of the", "baseWord": "du" },
+          { "text": "libraire", "gloss": "bookseller", "baseWord": "libraire" },
+          { "text": "ronronna", "gloss": "purred", "baseWord": "ronronner" },
+          { "text": "sur", "gloss": "on", "baseWord": "sur" },
+          { "text": "son", "gloss": "his", "baseWord": "son" },
+          { "text": "cahier,", "gloss": "notebook", "baseWord": "cahier" },
+          { "text": "pourtant", "gloss": "yet / however", "baseWord": "pourtant" },
+          { "text": "personne", "gloss": "nobody", "baseWord": "personne" },
+          { "text": "ne", "gloss": "not", "baseWord": "ne" },
+          { "text": "demanda", "gloss": "asked for", "baseWord": "demander" },
+          { "text": "sa", "gloss": "his", "baseWord": "sa" },
+          { "text": "carte.", "gloss": "card", "baseWord": "carte" }
+        ],
+        [
+          { "text": "Il", "gloss": "He", "baseWord": "il" },
+          { "text": "repartit", "gloss": "left again", "baseWord": "repartir" },
+          { "text": "finalement", "gloss": "in the end", "baseWord": "finalement" },
+          { "text": "avec", "gloss": "with", "baseWord": "avec" },
+          { "text": "trois", "gloss": "three", "baseWord": "trois" },
+          { "text": "romans", "gloss": "novels", "baseWord": "roman" },
+          { "text": "et", "gloss": "and", "baseWord": "et" },
+          { "text": "un", "gloss": "a", "baseWord": "un" },
+          { "text": "immense", "gloss": "huge", "baseWord": "immense" },
+          { "text": "sourire.", "gloss": "smile", "baseWord": "sourire" }
+        ]
+      ],
+      "questions": [
+        {
+          "question": "Why is \"librairie\" a famous false friend for English speakers?",
+          "options": ["It means bookshop (where you buy books), not library", "It only sells magazines", "It means train ticket office"],
+          "correctIndex": 0,
+          "culturalNote": "Use \"bibliothèque\" when borrowing books and \"librairie\" when buying them."
+        },
+        {
+          "question": "What does \"pourtant\" signal in paragraph two?",
+          "options": ["A gentle contrast (\"yet / however\")", "A final summary", "A direct quote"],
+          "correctIndex": 0,
+          "culturalNote": "Pairing \"pourtant\" with natural scenes helps you sound effortlessly fluent."
+        }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "en-story-queue",
+      "languageId": "english",
+      "cefrLevel": "B1",
+      "title": "The Most Polite Queue in London",
+      "englishTitle": "A Cozy British Comedy",
+      "badge": "B1 Comedy · 2 min read",
+      "summary": "Sam joins a remarkably orderly line in Soho — without knowing what anyone is waiting for.",
+      "paragraphs": [
+        [
+          { "text": "Under", "gloss": "Beneath", "baseWord": "under" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "gentle", "gloss": "soft", "baseWord": "gentle" },
+          { "text": "London", "gloss": "London", "baseWord": "London" },
+          { "text": "drizzle,", "gloss": "light misty rain", "baseWord": "drizzle" },
+          { "text": "Sam", "gloss": "Sam", "baseWord": "Sam" },
+          { "text": "spotted", "gloss": "noticed", "baseWord": "spot" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "neat", "gloss": "tidy", "baseWord": "neat" },
+          { "text": "queue", "gloss": "waiting line (UK)", "baseWord": "queue" },
+          { "text": "outside", "gloss": "in front of", "baseWord": "outside" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "blue", "gloss": "blue", "baseWord": "blue" },
+          { "text": "door.", "gloss": "door", "baseWord": "door" }
+        ],
+        [
+          { "text": "Assuming", "gloss": "Guessing", "baseWord": "assume" },
+          { "text": "it", "gloss": "it", "baseWord": "it" },
+          { "text": "was", "gloss": "was", "baseWord": "be" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "famous", "gloss": "well-known", "baseWord": "famous" },
+          { "text": "bakery,", "gloss": "bread shop", "baseWord": "bakery" },
+          { "text": "he", "gloss": "he", "baseWord": "he" },
+          { "text": "enjoyed", "gloss": "savored", "baseWord": "enjoy" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "natter", "gloss": "friendly chat", "baseWord": "natter" },
+          { "text": "about", "gloss": "about", "baseWord": "about" },
+          { "text": "the", "gloss": "the", "baseWord": "the" },
+          { "text": "weather.", "gloss": "weather", "baseWord": "weather" }
+        ],
+        [
+          { "text": "Inside,", "gloss": "Within", "baseWord": "inside" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "cat", "gloss": "cat", "baseWord": "cat" },
+          { "text": "in", "gloss": "wearing", "baseWord": "in" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "bowtie", "gloss": "bowtie", "baseWord": "bowtie" },
+          { "text": "welcomed", "gloss": "greeted", "baseWord": "welcome" },
+          { "text": "him", "gloss": "him", "baseWord": "him" },
+          { "text": "to", "gloss": "into", "baseWord": "to" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "bookshop.", "gloss": "bookshop", "baseWord": "bookshop" },
+          { "text": "Sam", "gloss": "Sam", "baseWord": "Sam" },
+          { "text": "was", "gloss": "was", "baseWord": "be" },
+          { "text": "chuffed", "gloss": "very pleased (UK)", "baseWord": "chuffed" },
+          { "text": "by", "gloss": "at", "baseWord": "by" },
+          { "text": "the", "gloss": "the", "baseWord": "the" },
+          { "text": "serendipity!", "gloss": "happy accidental find", "baseWord": "serendipity" }
+        ]
+      ],
+      "questions": [
+        {
+          "question": "What turned out to be behind the blue door?",
+          "options": ["A cozy bookshop with a bowtie-wearing cat", "A secret umbrella factory", "A crowded train platform"],
+          "correctIndex": 0,
+          "culturalNote": "\"Serendipity\" describes stumbling onto something delightful you never planned to find."
+        },
+        {
+          "question": "How did Sam feel at the end (\"chuffed\")?",
+          "options": ["Annoyed", "Very pleased and delighted", "Sleepy"],
+          "correctIndex": 1,
+          "culturalNote": "\"Chuffed\" is a warm British favorite for genuine pride or happiness."
+        }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "en-story-weather",
+      "languageId": "english",
+      "cefrLevel": "A2",
+      "title": "Five Minutes of British Sunshine",
+      "englishTitle": "The Optimistic Picnic",
+      "badge": "A2 Humor · 2 min read",
+      "summary": "Two friends plan a sunny park picnic — and pack gear for every season just in case.",
+      "paragraphs": [
+        [
+          { "text": "When", "gloss": "At the moment", "baseWord": "when" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "beam", "gloss": "ray", "baseWord": "beam" },
+          { "text": "of", "gloss": "of", "baseWord": "of" },
+          { "text": "sun", "gloss": "sun", "baseWord": "sun" },
+          { "text": "appeared,", "gloss": "showed up", "baseWord": "appear" },
+          { "text": "Maya", "gloss": "Maya", "baseWord": "Maya" },
+          { "text": "declared", "gloss": "announced", "baseWord": "declare" },
+          { "text": "it", "gloss": "it", "baseWord": "it" },
+          { "text": "officially", "gloss": "formally", "baseWord": "officially" },
+          { "text": "summer.", "gloss": "summer", "baseWord": "summer" }
+        ],
+        [
+          { "text": "Her", "gloss": "Her", "baseWord": "her" },
+          { "text": "friend", "gloss": "friend", "baseWord": "friend" },
+          { "text": "packed", "gloss": "put away", "baseWord": "pack" },
+          { "text": "sunglasses,", "gloss": "sunglasses", "baseWord": "sunglasses" },
+          { "text": "warm", "gloss": "warm", "baseWord": "warm" },
+          { "text": "scones,", "gloss": "tea pastries", "baseWord": "scone" },
+          { "text": "and", "gloss": "and", "baseWord": "and" },
+          { "text": "a", "gloss": "a", "baseWord": "a" },
+          { "text": "brolly", "gloss": "umbrella (UK)", "baseWord": "brolly" },
+          { "text": "with", "gloss": "with", "baseWord": "with" },
+          { "text": "zero", "gloss": "no", "baseWord": "zero" },
+          { "text": "hesitation.", "gloss": "doubt", "baseWord": "hesitation" }
+        ],
+        [
+          { "text": "They", "gloss": "They", "baseWord": "they" },
+          { "text": "laughed", "gloss": "laughed", "baseWord": "laugh" },
+          { "text": "through", "gloss": "during", "baseWord": "through" },
+          { "text": "one", "gloss": "one", "baseWord": "one" },
+          { "text": "passing", "gloss": "brief", "baseWord": "pass" },
+          { "text": "shower", "gloss": "light rain", "baseWord": "shower" },
+          { "text": "and", "gloss": "and", "baseWord": "and" },
+          { "text": "called", "gloss": "named", "baseWord": "call" },
+          { "text": "it", "gloss": "it", "baseWord": "it" },
+          { "text": "brilliant.", "gloss": "wonderful (UK)", "baseWord": "brilliant" }
+        ]
+      ],
+      "questions": [
+        {
+          "question": "Why did Maya's friend bring a brolly to a sunny picnic?",
+          "options": ["Because British weather changes quickly", "To play cricket", "Because it was snowing"],
+          "correctIndex": 0,
+          "culturalNote": "\"Brolly\" is affectionate UK slang for an umbrella — handy almost year-round!"
+        },
+        {
+          "question": "What does \"brilliant\" mean here?",
+          "options": ["Blindingly bright", "Wonderful / fantastic", "Too expensive"],
+          "correctIndex": 1,
+          "culturalNote": "In British English, \"brilliant\" is an everyday cheer for anything great."
+        }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "ja-story-kyoto-cat",
+      "languageId": "japanese",
+      "cefrLevel": "A1",
+      "title": "きょうとの ねこ カフェ",
+      "englishTitle": "The Kyoto Cat Café Surprise",
+      "badge": "N5–N4 Read · 2 min read",
+      "summary": "Ken visits a quiet tea shop in Kyoto and meets a surprisingly polite barista.",
+      "paragraphs": [
+        [
+          { "text": "きのう、", "gloss": "Yesterday (kinou)", "baseWord": "きのう" },
+          { "text": "けんさんは", "gloss": "Ken (topic)", "baseWord": "けんさん" },
+          { "text": "きょうとの", "gloss": "Kyoto's", "baseWord": "きょうと" },
+          { "text": "ちいさい", "gloss": "small (chiisai)", "baseWord": "ちいさい" },
+          { "text": "カフェに", "gloss": "to a café", "baseWord": "カフェ" },
+          { "text": "いきました。", "gloss": "went (ikimashita)", "baseWord": "いく" },
+          { "text": "とても", "gloss": "very (totemo)", "baseWord": "とても" },
+          { "text": "おちつく", "gloss": "calm & relaxing (ochitsuku)", "baseWord": "おちつく" },
+          { "text": "みせでした。", "gloss": "shop it was", "baseWord": "みせ" }
+        ],
+        [
+          { "text": "「おちゃを", "gloss": "Green tea (ocha)", "baseWord": "おちゃ" },
+          { "text": "ください」と", "gloss": "please (kudasai)", "baseWord": "ください" },
+          { "text": "いうと、", "gloss": "when he said", "baseWord": "いう" },
+          { "text": "しろい", "gloss": "white (shiroi)", "baseWord": "しろい" },
+          { "text": "ねこが", "gloss": "cat (neko)", "baseWord": "ねこ" },
+          { "text": "テーブルの", "gloss": "the table's", "baseWord": "テーブル" },
+          { "text": "うしろから", "gloss": "from behind (ushiro)", "baseWord": "うしろ" },
+          { "text": "あらわれました！", "gloss": "appeared!", "baseWord": "あらわれる" }
+        ],
+        [
+          { "text": "ねこは", "gloss": "The cat", "baseWord": "ねこ" },
+          { "text": "ていねいに", "gloss": "politely (teinei ni)", "baseWord": "ていねい" },
+          { "text": "おじぎをして、", "gloss": "bowed, and", "baseWord": "おじぎ" },
+          { "text": "けんさんの", "gloss": "Ken's", "baseWord": "けんさん" },
+          { "text": "こころは", "gloss": "heart / spirit (kokoro)", "baseWord": "こころ" },
+          { "text": "ぽかぽかに", "gloss": "warm & cozy (pokapoka)", "baseWord": "ぽかぽか" },
+          { "text": "なりました。", "gloss": "became (narimashita)", "baseWord": "なる" }
+        ]
+      ],
+      "questions": [
+        {
+          "question": "Where did the white cat appear from?",
+          "options": ["From behind the table (うしろ)", "From the train station", "From inside the teacup"],
+          "correctIndex": 0,
+          "culturalNote": "\"うしろ\" means behind — a handy spatial word right inside real scenery!"
+        },
+        {
+          "question": "What does おちつく describe in the opening sentence?",
+          "options": ["A loud crowded street", "A calm, cozy atmosphere", "A spicy dish"],
+          "correctIndex": 1,
+          "culturalNote": "\"ぽかぽか\" describes gentle warmth — both sunshine and a happy heart."
+        }
+      ],
+      "source": "curatedOffline"
+    },
+    {
+      "id": "ja-story-ramen",
+      "languageId": "japanese",
+      "cefrLevel": "B1",
+      "title": "えきまえの ふしぎな パンや",
+      "englishTitle": "The Surprising Station Bakery",
+      "badge": "N4–N3 Read · 2 min read",
+      "summary": "Hana follows a delicious scent near the station and discovers a cheerful baker's secret.",
+      "paragraphs": [
+        [
+          { "text": "あさの", "gloss": "Morning (asa)", "baseWord": "あさ" },
+          { "text": "えきの", "gloss": "station's (eki)", "baseWord": "えき" },
+          { "text": "まえで、", "gloss": "in front of (mae)", "baseWord": "まえ" },
+          { "text": "いい", "gloss": "nice (ii)", "baseWord": "いい" },
+          { "text": "かおりに", "gloss": "aroma (kaori)", "baseWord": "かおり" },
+          { "text": "つられて", "gloss": "drawn in by", "baseWord": "つられる" },
+          { "text": "パンやに", "gloss": "into a bakery", "baseWord": "パンや" },
+          { "text": "はいりました。", "gloss": "entered", "baseWord": "はいる" }
+        ],
+        [
+          { "text": "「あたたかい", "gloss": "Warm (atatakai)", "baseWord": "あたたかい" },
+          { "text": "メロンパンを", "gloss": "melonpan sweet bun", "baseWord": "メロンパン" },
+          { "text": "ひとつ」と", "gloss": "one please", "baseWord": "ひとつ" },
+          { "text": "たのむと、", "gloss": "when she ordered", "baseWord": "たのむ" },
+          { "text": "「きょうは", "gloss": "today", "baseWord": "きょう" },
+          { "text": "さくらの", "gloss": "cherry blossom (sakura)", "baseWord": "さくら" },
+          { "text": "かおりも", "gloss": "scent too", "baseWord": "かおり" },
+          { "text": "サービス！」と", "gloss": "on the house!", "baseWord": "サービス" },
+          { "text": "わらいました。", "gloss": "laughed/smiled", "baseWord": "わらう" }
+        ]
+      ],
+      "questions": [
+        {
+          "question": "What does 「サービス！」 mean in a Japanese bakery or café?",
+          "options": ["Complimentary / on the house", "Wait ten more minutes", "Cash only"],
+          "correctIndex": 0,
+          "culturalNote": "Fun cultural false friend: in Japan, \"サービス\" often means a free bonus gift!"
+        },
+        {
+          "question": "Which word tells you Hana stood in front of the station?",
+          "options": ["うしろ", "まえ", "よる"],
+          "correctIndex": 1,
+          "culturalNote": "Pair 「えきの まえ」(in front of the station) with 「テーブルの うしろ」(behind the table)."
+        }
+      ],
+      "source": "curatedOffline"
+    }
+  ],
+  "madLibs": [
+    {
+      "id": "de-mad-munich",
+      "languageId": "german",
+      "cefrLevel": "A2",
+      "title": "Mein verrückter Tag in München",
+      "subtitle": "Choose German words by grammar role, then hear your absurd story read aloud.",
+      "slots": [
+        { "slotKey": "adj", "grammarRole": "Adjective · Mood", "choices": [
+          { "word": "schläfrige", "meaning": "sleepy" },
+          { "word": "elegante", "meaning": "elegant" },
+          { "word": "verrückte", "meaning": "wild" }
+        ]},
+        { "slotKey": "animal", "grammarRole": "Noun · Animal", "choices": [
+          { "word": "Katze", "meaning": "cat" },
+          { "word": "Ente", "meaning": "duck" },
+          { "word": "Giraffe", "meaning": "giraffe" }
+        ]},
+        { "slotKey": "food", "grammarRole": "Noun · Treat", "choices": [
+          { "word": "Brezeln", "meaning": "pretzels" },
+          { "word": "Apfelkuchen", "meaning": "apple cake" },
+          { "word": "Käsespätzle", "meaning": "cheese noodles" }
+        ]},
+        { "slotKey": "verb", "grammarRole": "Verb · Past Tense", "choices": [
+          { "word": "tanzte", "meaning": "danced" },
+          { "word": "sang", "meaning": "sang" },
+          { "word": "jonglierte", "meaning": "juggled" }
+        ]}
+      ],
+      "targetTemplate": "Heute Morgen betrat meine {{adj}} {{animal}} ein Café in München. Sie bestellte sofort drei {{food}} und {{verb}} mitten auf dem Tisch! Alle Gäste klatschten begeistert.",
+      "englishTemplate": "This morning, my {{adj}} {{animal}} entered a Munich café. It immediately ordered three {{food}} and {{verb}} right on top of the table! Every guest applauded.",
+      "source": "curatedOffline"
+    },
+    {
+      "id": "fr-mad-paris",
+      "languageId": "french",
+      "cefrLevel": "A2",
+      "title": "Un Dimanche Fou à Paris",
+      "subtitle": "Select French words by part of speech, then listen to your creation aloud.",
+      "slots": [
+        { "slotKey": "adj", "grammarRole": "Adjective · Personality", "choices": [
+          { "word": "mystérieux", "meaning": "mysterious" },
+          { "word": "joyeux", "meaning": "cheerful" },
+          { "word": "timide", "meaning": "shy" }
+        ]},
+        { "slotKey": "animal", "grammarRole": "Noun · Animal", "choices": [
+          { "word": "chat", "meaning": "cat" },
+          { "word": "pigeon", "meaning": "pigeon" },
+          { "word": "caniche", "meaning": "poodle" }
+        ]},
+        { "slotKey": "food", "grammarRole": "Noun · Treat", "choices": [
+          { "word": "macarons", "meaning": "macarons" },
+          { "word": "croissants", "meaning": "croissants" },
+          { "word": "crêpes", "meaning": "crêpes" }
+        ]},
+        { "slotKey": "verb", "grammarRole": "Verb · Passé Composé", "choices": [
+          { "word": "a chanté", "meaning": "sang" },
+          { "word": "a dansé", "meaning": "danced" },
+          { "word": "a applaudi", "meaning": "applauded" }
+        ]}
+      ],
+      "targetTemplate": "Dimanche matin, un {{animal}} très {{adj}} est entré dans ma boulangerie. Il a mangé six {{food}} et {{verb}} devant la tour Eiffel !",
+      "englishTemplate": "Sunday morning, a very {{adj}} {{animal}} walked into my bakery. It ate six {{food}} and {{verb}} right in front of the Eiffel Tower!",
+      "source": "curatedOffline"
+    },
+    {
+      "id": "en-mad-teatime",
+      "languageId": "english",
+      "cefrLevel": "B1",
+      "title": "Tea Time Gone Wild",
+      "subtitle": "Pick expressive words by grammar role, then hear your funny British tale.",
+      "slots": [
+        { "slotKey": "adj", "grammarRole": "Adjective · Mood", "choices": [
+          { "word": "cheerful", "meaning": "happy & bright" },
+          { "word": "dramatic", "meaning": "over-the-top" },
+          { "word": "dapper", "meaning": "neatly dressed" }
+        ]},
+        { "slotKey": "animal", "grammarRole": "Noun · Animal", "choices": [
+          { "word": "corgi", "meaning": "short-legged dog" },
+          { "word": "hedgehog", "meaning": "spiky garden friend" },
+          { "word": "pigeon", "meaning": "city bird" }
+        ]},
+        { "slotKey": "food", "grammarRole": "Plural Noun · Treat", "choices": [
+          { "word": "scones", "meaning": "tea pastries" },
+          { "word": "cucumber sandwiches", "meaning": "tea snack" },
+          { "word": "chocolate biscuits", "meaning": "sweet cookies" }
+        ]},
+        { "slotKey": "verb", "grammarRole": "Verb · Past Tense", "choices": [
+          { "word": "waltzed", "meaning": "danced gracefully" },
+          { "word": "recited poetry", "meaning": "read poems aloud" },
+          { "word": "juggled teacups", "meaning": "tossed cups in the air" }
+        ]}
+      ],
+      "targetTemplate": "During a light London drizzle, a {{adj}} {{animal}} politely joined the tea queue. It ordered a tower of {{food}} and suddenly {{verb}} while everyone applauded.",
+      "englishTemplate": "Grammar spotlight: Adjective ({{adj}}) + Noun ({{animal}}) + Plural Noun ({{food}}) + Past Verb ({{verb}}).",
+      "source": "curatedOffline"
+    },
+    {
+      "id": "ja-mad-kyoto",
+      "languageId": "japanese",
+      "cefrLevel": "A1",
+      "title": "たのしい きょうとの いちにち",
+      "subtitle": "Pick Japanese words by role, then hear your funny story read aloud.",
+      "slots": [
+        { "slotKey": "adj", "grammarRole": "Adjective · Describing", "choices": [
+          { "word": "げんきな", "meaning": "energetic (genki na)" },
+          { "word": "ねむい", "meaning": "sleepy (nemui)" },
+          { "word": "やさしい", "meaning": "kind (yasashii)" }
+        ]},
+        { "slotKey": "animal", "grammarRole": "Noun · Animal", "choices": [
+          { "word": "ねこ", "meaning": "cat (neko)" },
+          { "word": "しばいぬ", "meaning": "Shiba Inu" },
+          { "word": "ぱんだ", "meaning": "panda" }
+        ]},
+        { "slotKey": "food", "grammarRole": "Noun · Food", "choices": [
+          { "word": "らーめん", "meaning": "ramen" },
+          { "word": "たいやき", "meaning": "taiyaki cake" },
+          { "word": "おにぎり", "meaning": "rice ball" }
+        ]},
+        { "slotKey": "verb", "grammarRole": "Verb · Past Polite", "choices": [
+          { "word": "おどりました", "meaning": "danced" },
+          { "word": "うたいました", "meaning": "sang" },
+          { "word": "わらいました", "meaning": "laughed" }
+        ]}
+      ],
+      "targetTemplate": "きょう、{{adj}} {{animal}}が えきの まえで {{food}}を さんこ たべて、たのしく {{verb}}！みんな「ありがとう！」といいました。",
+      "englishTemplate": "Today, a {{adj}} {{animal}} ate three {{food}} in front of the station and happily {{verb}}! Everyone said \"Thank you!\"",
+      "source": "curatedOffline"
+    }
+  ]
+}

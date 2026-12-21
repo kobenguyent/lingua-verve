@@ -857,6 +857,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
     public var cloudSyncEnabled: Bool
     public var mistakesBank: [PlayMistakeRecord]
     public var listeningMutedUntil: Date?
+    public var practiceLounge: PracticeLoungeState
 
     public static func generateWriteToken() -> String {
         "\(UUID().uuidString)\(UUID().uuidString)"
@@ -902,7 +903,8 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         cloudRoomCode: String = "global",
         cloudSyncEnabled: Bool = true,
         mistakesBank: [PlayMistakeRecord] = [],
-        listeningMutedUntil: Date? = nil
+        listeningMutedUntil: Date? = nil,
+        practiceLounge: PracticeLoungeState = PracticeLoungeState()
     ) {
         self.avatarId = avatarId
         self.avatarFrameId = avatarFrameId
@@ -942,6 +944,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.cloudSyncEnabled = cloudSyncEnabled
         self.mistakesBank = mistakesBank
         self.listeningMutedUntil = listeningMutedUntil
+        self.practiceLounge = practiceLounge
     }
 
     enum CodingKeys: String, CodingKey {
@@ -957,7 +960,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         case unlockedLevelRawValues, unlockedTopicIds
         case dailyQuests, leagueTier, leagueRivals, soundEffectsEnabled
         case cloudLearnerId, cloudWriteToken, cloudRoomCode, cloudSyncEnabled
-        case mistakesBank, listeningMutedUntil
+        case mistakesBank, listeningMutedUntil, practiceLounge
     }
 
     public init(from decoder: Decoder) throws {
@@ -1000,6 +1003,7 @@ public struct PlayProfileState: Codable, Equatable, Sendable {
         self.cloudSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .cloudSyncEnabled) ?? true
         self.mistakesBank = try c.decodeIfPresent([PlayMistakeRecord].self, forKey: .mistakesBank) ?? []
         self.listeningMutedUntil = try c.decodeIfPresent(Date.self, forKey: .listeningMutedUntil)
+        self.practiceLounge = try c.decodeIfPresent(PracticeLoungeState.self, forKey: .practiceLounge) ?? PracticeLoungeState()
     }
 }
 

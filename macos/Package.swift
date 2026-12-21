@@ -18,6 +18,7 @@ let package = Package(
             resources: [
                 .copy("Resources/curriculum.json"),
                 .copy("Resources/play-variations.json"),
+                .copy("Resources/practice-lounge-catalog.json"),
                 .copy("Resources/Avatars")
             ]
         ),

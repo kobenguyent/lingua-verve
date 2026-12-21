@@ -1800,6 +1800,157 @@ public final class CurriculumStore {
         return until > now
     }
 
+    // MARK: - Practice Lounge & Cozy Mini-Games (Spec 005 · Issue #8)
+
+    public var practiceLoungeState: PracticeLoungeState {
+        learnerState.playProfile.practiceLounge
+    }
+
+    public func practiceTodayISO(from date: Date = Date()) -> String {
+        Self.todayKey(from: date)
+    }
+
+    public func dailyPracticeStamps(today: Date = Date()) -> [PracticeLoungeGameKind] {
+        let iso = Self.todayKey(from: today)
+        guard learnerState.playProfile.practiceLounge.dailyStampDateISO == iso else { return [] }
+        return PracticeLoungeGameKind.allCases.filter {
+            learnerState.playProfile.practiceLounge.dailyStampedGames.contains($0.rawValue)
+        }
+    }
+
+    public func isPracticeGameStampedToday(_ kind: PracticeLoungeGameKind, today: Date = Date()) -> Bool {
+        learnerState.playProfile.practiceLounge.isStampedToday(kind, todayISO: Self.todayKey(from: today))
+    }
+
+    public func setPracticePaceMode(_ mode: PracticePaceMode) {
+        guard learnerState.playProfile.practiceLounge.paceMode != mode else { return }
+        learnerState.playProfile.practiceLounge.paceMode = mode
+        persistLearnerState()
+    }
+
+    public func setStealthMistakesEnabled(_ enabled: Bool) {
+        guard learnerState.playProfile.practiceLounge.stealthMistakesEnabled != enabled else { return }
+        learnerState.playProfile.practiceLounge.stealthMistakesEnabled = enabled
+        persistLearnerState()
+    }
+
+    public func saveLoungeWord(languageId: String, word: String, meaning: String) {
+        let record = SavedLoungeWord(languageId: languageId, word: word, meaning: meaning)
+        guard !record.word.isEmpty else { return }
+        var list = learnerState.playProfile.practiceLounge.savedLoungeWords
+        list.removeAll { $0.id == record.id }
+        list.insert(record, at: 0)
+        if list.count > 120 {
+            list = Array(list.prefix(120))
+        }
+        learnerState.playProfile.practiceLounge.savedLoungeWords = list
+        persistLearnerState()
+    }
+
+    public func removeSavedLoungeWord(id: String) {
+        let before = learnerState.playProfile.practiceLounge.savedLoungeWords.count
+        learnerState.playProfile.practiceLounge.savedLoungeWords.removeAll { $0.id == id }
+        if learnerState.playProfile.practiceLounge.savedLoungeWords.count != before {
+            persistLearnerState()
+        }
+    }
+
+    public func savedLoungeWords(for languageId: String? = nil) -> [SavedLoungeWord] {
+        let norm = LearningLanguage.normalize(languageId ?? courseLanguageId)
+        return learnerState.playProfile.practiceLounge.savedLoungeWords.filter { $0.languageId == norm }
+    }
+
+    @discardableResult
+    public func completePracticeLoungeGame(
+        kind: PracticeLoungeGameKind,
+        puzzleId: String,
+        languageId: String,
+        cefrLevel: CEFRLevel,
+        overrideBaseXP: Int? = nil,
+        arcadeRushBonusXP: Int = 0,
+        clearedMistakeIds: [String] = [],
+        stampToday: Bool = true,
+        today: Date = Date()
+    ) -> PlayXPAwardBreakdown {
+        let todayISO = Self.todayKey(from: today)
+        let normLang = LearningLanguage.normalize(languageId)
+
+        if learnerState.playProfile.lastPlayDateISO != todayISO {
+            learnerState.playProfile.dailyXPEarned = 0
+            learnerState.playProfile.dailyQuests = DailyQuestProgress.defaultQuests()
+            learnerState.playProfile.lastPlayDateISO = todayISO
+            learnerState.playProfile.firstLanguageStudiedToday = normLang
+        } else if learnerState.playProfile.firstLanguageStudiedToday == nil {
+            learnerState.playProfile.firstLanguageStudiedToday = normLang
+        }
+
+        if learnerState.playProfile.practiceLounge.dailyStampDateISO != todayISO {
+            learnerState.playProfile.practiceLounge.dailyStampDateISO = todayISO
+            learnerState.playProfile.practiceLounge.dailyStampedGames = []
+        }
+
+        let isFirstStamp = stampToday && !learnerState.playProfile.practiceLounge.dailyStampedGames.contains(kind.rawValue)
+        let isSecondLanguageBonus = (learnerState.playProfile.firstLanguageStudiedToday != normLang)
+            && (learnerState.playProfile.lastPolyglotBonusDateISO != todayISO)
+
+        let breakdown = PlayXPCalculator.practiceLoungeXP(
+            for: kind,
+            cefrLevel: cefrLevel,
+            isFirstStampToday: isFirstStamp,
+            overrideBaseXP: overrideBaseXP,
+            arcadeRushBonusXP: arcadeRushBonusXP,
+            includedWeakWords: !clearedMistakeIds.isEmpty,
+            equippedAvatar: learnerState.playProfile.avatarId,
+            dailyXPEarnedBefore: learnerState.playProfile.dailyXPEarned,
+            isSecondLanguageTodayBonus: isSecondLanguageBonus
+        )
+
+        if isFirstStamp {
+            learnerState.playProfile.practiceLounge.dailyStampedGames.append(kind.rawValue)
+        }
+        if isSecondLanguageBonus && learnerState.playProfile.avatarId.perk == .polyglotSpark {
+            learnerState.playProfile.lastPolyglotBonusDateISO = todayISO
+        }
+
+        if !puzzleId.isEmpty {
+            var completed = learnerState.playProfile.practiceLounge.completedPuzzleIds
+            completed.removeAll { $0 == puzzleId }
+            completed.insert(puzzleId, at: 0)
+            if completed.count > 120 {
+                completed = Array(completed.prefix(120))
+            }
+            learnerState.playProfile.practiceLounge.completedPuzzleIds = completed
+        }
+        learnerState.playProfile.practiceLounge.totalGamesPlayed += 1
+
+        // Stealth weak-word mastery: 2 clean in-game hits resolves the mistake automatically
+        for mistakeId in clearedMistakeIds {
+            let nextHits = (learnerState.playProfile.practiceLounge.stealthWordClearCounts[mistakeId] ?? 0) + 1
+            if nextHits >= 2 {
+                learnerState.playProfile.practiceLounge.stealthWordClearCounts.removeValue(forKey: mistakeId)
+                let before = learnerState.playProfile.mistakesBank.count
+                learnerState.playProfile.mistakesBank.removeAll { $0.id == mistakeId }
+                if learnerState.playProfile.mistakesBank.count != before {
+                    learnerState.playProfile.resolvedMistakesCount += (before - learnerState.playProfile.mistakesBank.count)
+                }
+            } else {
+                learnerState.playProfile.practiceLounge.stealthWordClearCounts[mistakeId] = nextHits
+            }
+        }
+
+        learnerState.playProfile.dailyXPEarned += breakdown.totalXP
+        learnerState.playProfile.weeklyXP += breakdown.totalXP
+        learnerState.playProfile.totalXP += breakdown.totalXP
+        learnerState.playProfile.xpByLanguage[normLang, default: 0] += breakdown.totalXP
+        learnerState.playProfile.leagueTier = LeagueTier.tier(forTotalXP: learnerState.playProfile.totalXP)
+        touchStudyDay(date: today)
+        learnerState.playProfile.currentStreak = max(1, studyStreak(referenceDate: today))
+        evaluateCollectorUnlocks(referenceDate: today)
+        persistLearnerState()
+        scheduleCloudSync()
+        return breakdown
+    }
+
     /// Resets Play Path XP, streak, hearts, completed lessons, chests, quests, and level/topic unlocks to fresh defaults.
     public func resetPlayProgress() {
         let keptAvatar = learnerState.playProfile.avatarId
