@@ -3349,9 +3349,11 @@ public final class CurriculumStore {
         level: CEFRLevel? = nil
     ) -> [NewsStoryArticle] {
         let lang = LearningLanguage.normalize(languageId)
-        let saved = newsStoriesSnapshot.articles.filter { article in
-            article.languageId == lang && (level == nil || article.cefrLevel == level)
-        }
+        let saved = newsStoriesSnapshot.articles
+            .filter { article in
+                article.languageId == lang && (level == nil || article.cefrLevel == level)
+            }
+            .map { NewsStoriesService.ensureMinimumQuizQuestions(for: $0, minimum: 3) }
         let curated = NewsStoryCuratedCatalog.articles(for: lang, level: level)
         var seen = Set(saved.map(\.id))
         let merged = saved + curated.filter { seen.insert($0.id).inserted }

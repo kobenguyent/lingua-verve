@@ -295,7 +295,8 @@ final class NewsStoriesTests: XCTestCase {
         """
 
         let transport = MockNewsAIHTTPTransport(responses: [.success(attempt1JSON), .success(attempt2JSON)])
-        let service = NewsStoriesService(aiClient: AIClientService(transport: transport))
+        let offlineLoader: NewsFeedDataLoader = { _ in throw URLError(.notConnectedToInternet) }
+        let service = NewsStoriesService(aiClient: AIClientService(transport: transport), feedLoader: offlineLoader)
 
         let adapted = await service.adaptLiveNewsHeadline(
             headline,
@@ -311,6 +312,11 @@ final class NewsStoriesTests: XCTestCase {
         XCTAssertTrue(adapted.originalSourceExcerpt?.contains("500 Arbeitsplätzen") == true)
         XCTAssertEqual(adapted.groundingReport?.ungroundedNumbersFlagged, [])
         XCTAssertEqual(adapted.keywords.count, 2)
+        XCTAssertGreaterThanOrEqual(adapted.quiz.count, 3, "Even if AI returns only 1 question, pack must be topped up to at least 3 grounded German questions")
+        for q in adapted.quiz {
+            XCTAssertEqual(q.options.count, 4)
+            XCTAssertFalse(NativeAudioEngine.isPredominantlyEnglish(q.prompt, targetLanguageId: "german"))
+        }
         XCTAssertTrue(adapted.isAIAdapted)
         XCTAssertFalse(adapted.isVerbatimWithoutAIAdaptation)
     }
@@ -364,7 +370,29 @@ final class NewsStoriesTests: XCTestCase {
             publishedAtISO: "2026-12-21T09:00:00Z"
         )
         let disabledConfig = AIProviderConfig(provider: .openai, apiKey: "", enabled: false)
-        let service = NewsStoriesService()
+        let tagesschauFullHTML = """
+        <html>
+          <head><style>p { color: red; }</style></head>
+          <body>
+            <nav><p>Navigation item that must be ignored completely here.</p></nav>
+            <article>
+              <p class="textabsatz m-ten">Mehrere Gemeinden im Süden bauen gemeinsam neue Solarparks, um Haushalte und Schulen zuverlässig mit sauberem Strom zu versorgen.</p>
+              <p class="textabsatz m-ten">Die neuen Anlagen sollen bereits im kommenden Herbst ans Netz gehen und die kommunalen Energiekosten deutlich senken.</p>
+              <p class="textabsatz m-ten">Bürgerinnen und Bürger können sich über lokale Energiegenossenschaften direkt an der Finanzierung der Projekte beteiligen.</p>
+            </article>
+            <footer><p>Cookie-Einstellungen und Datenschutzerklärung für alle Nutzer.</p></footer>
+          </body>
+        </html>
+        """
+        let mockFeedLoader: NewsFeedDataLoader = { req in
+            let url = req.url ?? URL(string: "https://example.com")!
+            if url.host?.contains("dw.com") == true {
+                let res = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                return (Data(tagesschauFullHTML.utf8), res)
+            }
+            throw URLError(.notConnectedToInternet)
+        }
+        let service = NewsStoriesService(feedLoader: mockFeedLoader)
         let pack = await service.adaptLiveNewsHeadline(headline, targetLevel: .B1, config: disabledConfig)
 
         XCTAssertEqual(pack.kind, .liveNews)
@@ -376,19 +404,62 @@ final class NewsStoriesTests: XCTestCase {
         XCTAssertTrue(pack.isVerbatimWithoutAIAdaptation)
         XCTAssertFalse(pack.isAIAdapted)
 
-        // Direct fallback quiz for German is also strictly in German
+        // When publisher HTML is reachable, verbatim pack loads ALL full extracted paragraphs (not just the RSS teaser!)
         let germanHeadline = NewsHeadlineItem(
             id: "dw::1",
             languageId: "german",
             sourceName: "Deutsche Welle",
             title: "Neue Solarprojekte starten im Süden",
-            summary: "Mehrere Gemeinden bauen gemeinsam neue Solarparks für sauberen Strom.",
-            linkURL: "https://www.dw.com/de/example"
+            summary: "Kurzer Teaser.",
+            linkURL: "https://www.dw.com/de/solarprojekte-pläne/a-12345"
         )
         let germanPack = await service.adaptLiveNewsHeadline(germanHeadline, targetLevel: .A2, config: disabledConfig)
         XCTAssertTrue(germanPack.isVerbatimWithoutAIAdaptation)
-        XCTAssertEqual(germanPack.quiz.count, 1)
-        XCTAssertFalse(NativeAudioEngine.isPredominantlyEnglish(germanPack.quiz[0].prompt, targetLanguageId: "german"))
+        XCTAssertEqual(germanPack.paragraphs.count, 3, "Must extract all 3 full article paragraphs instead of 1-line RSS teaser")
+        XCTAssertTrue(germanPack.paragraphs[2].targetText.contains("Energiegenossenschaften"))
+        XCTAssertGreaterThanOrEqual(germanPack.quiz.count, 3, "Verbatim full article must generate at least 3-4 German context-cloze quiz questions, never just 1")
+        for q in germanPack.quiz {
+            XCTAssertEqual(q.options.count, 4)
+            XCTAssertTrue((0..<q.options.count).contains(q.correctIndex))
+            XCTAssertFalse(NativeAudioEngine.isPredominantlyEnglish(q.prompt, targetLanguageId: "german"))
+        }
+    }
+
+    // 6b. NewsArticleContentExtractor handles DW UTF-8 umlaut URLs, JSON-LD articleBody, and strips noise/boilerplate
+    func testFullArticleExtractorHandlesUmlautURLsJSONLDAndStripsBoilerplate() {
+        // DW URL with raw German umlaut `ä`
+        let encodedURL = NewsArticleContentExtractor.safeURL(
+            from: "https://www.dw.com/de/sachsen-anhalt-wie-weit-reichen-pläne/a-80270353?maca=de-rss"
+        )
+        XCTAssertNotNil(encodedURL)
+        XCTAssertEqual(encodedURL?.host, "www.dw.com")
+
+        // JSON-LD NewsArticle extraction (DW style with newlines)
+        let dwHTML = """
+        <html>
+        <head>
+        <script type="application/ld+json">
+        {
+          "@context": "https://schema.org",
+          "@type": "NewsArticle",
+          "headline": "Neue Bahnverbindung im Norden",
+          "articleBody": "Die Deutsche Bahn eröffnet im Herbst eine schnellere Direktverbindung zwischen Hamburg und Kopenhagen.\\nReisende sparen dadurch fast zwei Stunden Fahrzeit pro Richtung und profitieren von neuen Zügen.\\nVerkehrsexperten erwarten, dass deutlich mehr Pendler vom Auto auf die Schiene umsteigen."
+        }
+        </script>
+        </head>
+        <body>
+          <article>
+            <p>https://p.dw.com/p/shortlink DW auf Google bevorzugen</p>
+            <p>Kurzer Teaser.</p>
+          </article>
+        </body>
+        </html>
+        """
+        let extracted = NewsArticleContentExtractor.extractParagraphs(fromHTML: dwHTML, languageId: "german")
+        XCTAssertEqual(extracted.count, 3)
+        XCTAssertTrue(extracted[0].contains("Hamburg und Kopenhagen"))
+        XCTAssertTrue(extracted[2].contains("Verkehrsexperten"))
+        XCTAssertFalse(extracted.joined().contains("DW auf Google"))
     }
 
     // 7. CurriculumStore persists News & Stories articles, quiz completions, keyword mastery, bookmarks, and awards XP

@@ -60,8 +60,8 @@ public enum NewsRSSFeedCatalog {
                 ),
                 NewsRSSFeedSource(
                     languageId: "english",
-                    publisherName: "NPR News",
-                    feedURL: URL(string: "https://feeds.npr.org/1001/rss.xml")!
+                    publisherName: "The Guardian",
+                    feedURL: URL(string: "https://www.theguardian.com/world/rss")!
                 )
             ]
         }
@@ -156,14 +156,15 @@ public final class NewsRSSXMLParser: NSObject, XMLParserDelegate {
             let pubISO = Self.normalizeDateISO(currentPubDate.trimmingCharacters(in: .whitespacesAndNewlines))
 
             guard !title.isEmpty,
-                  let url = URL(string: link),
+                  let url = NewsArticleContentExtractor.safeURL(from: link),
                   let scheme = url.scheme?.lowercased(),
                   scheme == "https" || scheme == "http" else {
                 return
             }
 
+            let canonicalLink = url.absoluteString
             let effectiveSummary = summary.isEmpty ? title : summary
-            let stableID = "\(sourceName.lowercased())::\(link)"
+            let stableID = "\(sourceName.lowercased())::\(canonicalLink)"
             items.append(
                 NewsHeadlineItem(
                     id: stableID,
@@ -171,7 +172,7 @@ public final class NewsRSSXMLParser: NSObject, XMLParserDelegate {
                     sourceName: sourceName,
                     title: title,
                     summary: effectiveSummary,
-                    linkURL: link,
+                    linkURL: canonicalLink,
                     publishedAtISO: pubISO
                 )
             )
@@ -243,6 +244,265 @@ public final class NewsRSSXMLParser: NSObject, XMLParserDelegate {
             }
         }
         return nil
+    }
+}
+
+// MARK: - Full-Article HTML & JSON-LD Extractor (Tagesschau, DW, BBC, Guardian, RFI, France 24, NHK)
+
+/// Extracts clean, multi-paragraph journalistic prose directly from publisher HTML pages
+/// so learners study the full story instead of a 1-sentence RSS teaser.
+public enum NewsArticleContentExtractor {
+
+    /// Safely constructs an `http`/`https` URL even when RSS paths contain raw UTF-8 characters
+    /// (e.g., German umlauts in Deutsche Welle links like `remigrationspläne`).
+    public static func safeURL(from raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let direct = URL(string: trimmed),
+           let scheme = direct.scheme?.lowercased(),
+           (scheme == "https" || scheme == "http"),
+           direct.host != nil {
+            return direct
+        }
+        // Percent-encode non-ASCII characters in path/query while preserving URL delimiters
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.insert(charactersIn: ":/?#[]@!$&'()*+,;=%")
+        guard let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: allowed),
+              let url = URL(string: encoded),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "https" || scheme == "http"),
+              url.host != nil else {
+            return nil
+        }
+        return url
+    }
+
+    private static let boilerplateSubstrings: [String] = [
+        "dw auf google bevorzugen",
+        "image source,",
+        "getty images",
+        "cookie-einstellungen",
+        "datenschutzerklärung",
+        "alle rechte vorbehalten",
+        "sign up for our newsletter",
+        "newsletter abonnieren",
+        "mehr zum thema",
+        "lesen sie auch",
+        "sendung vom",
+        "dieses video wurde",
+        "skip to main content"
+    ]
+
+    public static func extractParagraphs(
+        fromHTML html: String,
+        languageId: String,
+        maxParagraphs: Int = 12
+    ) -> [String] {
+        guard !html.isEmpty else { return [] }
+        let lang = LearningLanguage.normalize(languageId)
+        let minParagraphLength = (lang == "japanese") ? 18 : 40
+
+        // Strategy 1: Dedicated Tagesschau body paragraphs (<p class="...textabsatz...">)
+        let tagesschauParas = extractMatchingParagraphs(
+            pattern: #"<p\b[^>]*class="[^"]*textabsatz[^"]*"[^>]*>([\s\S]*?)</p>"#,
+            in: stripNoiseTags(html),
+            minLength: minParagraphLength
+        )
+        if tagesschauParas.count >= 2 && totalCharCount(tagesschauParas) >= 240 {
+            return Array(deduplicate(tagesschauParas).prefix(maxParagraphs))
+        }
+
+        // Strategy 2: Structured JSON-LD `NewsArticle.articleBody` (DW, Tagesschau fallback, many publishers)
+        if let articleBody = extractJSONLDArticleBody(from: html), articleBody.count >= 240 {
+            let splitParas = splitArticleBodyIntoParagraphs(articleBody, minLength: minParagraphLength)
+            if !splitParas.isEmpty {
+                return Array(deduplicate(splitParas).prefix(maxParagraphs))
+            }
+        }
+
+        // Strategy 3: Semantic <article> or <main> <p> extraction after stripping non-prose tags
+        let cleanedHTML = stripNoiseTags(html)
+        let scopeHTML = firstMatchGroup(pattern: #"<article\b[^>]*>([\s\S]*?)</article>"#, in: cleanedHTML)
+            ?? firstMatchGroup(pattern: #"<main\b[^>]*>([\s\S]*?)</main>"#, in: cleanedHTML)
+            ?? cleanedHTML
+
+        let semanticParas = extractMatchingParagraphs(
+            pattern: #"<p\b[^>]*>([\s\S]*?)</p>"#,
+            in: scopeHTML,
+            minLength: minParagraphLength
+        )
+        return Array(deduplicate(semanticParas).prefix(maxParagraphs))
+    }
+
+    private static func stripNoiseTags(_ html: String) -> String {
+        let noiseTags = [
+            "script", "style", "noscript", "svg", "nav", "header",
+            "footer", "aside", "figure", "figcaption", "form", "button", "iframe"
+        ]
+        var cleaned = html
+        for tag in noiseTags {
+            cleaned = cleaned.replacingOccurrences(
+                of: "<\(tag)\\b[^>]*>[\\s\\S]*?</\(tag)>",
+                with: " ",
+                options: [.regularExpression, .caseInsensitive]
+            )
+        }
+        return cleaned
+    }
+
+    private static func extractJSONLDArticleBody(from html: String) -> String? {
+        guard let rx = try? NSRegularExpression(
+            pattern: #"<script\b[^>]*type=["']application/ld\+json["'][^>]*>([\s\S]*?)</script>"#,
+            options: [.caseInsensitive]
+        ) else {
+            return nil
+        }
+        let ns = html as NSString
+        let matches = rx.matches(in: html, range: NSRange(location: 0, length: ns.length))
+        var bestBody: String? = nil
+
+        for match in matches {
+            let range = match.range(at: 1)
+            guard range.location != NSNotFound else { continue }
+            let jsonRaw = ns.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let data = jsonRaw.data(using: .utf8),
+                  let parsed = try? JSONSerialization.jsonObject(with: data) else {
+                continue
+            }
+            for body in collectArticleBodies(from: parsed) {
+                let cleaned = decodePreservingNewlines(body)
+                if cleaned.count > (bestBody?.count ?? 0) {
+                    bestBody = cleaned
+                }
+            }
+        }
+        return bestBody
+    }
+
+    private static func collectArticleBodies(from jsonObject: Any) -> [String] {
+        var found: [String] = []
+        if let dict = jsonObject as? [String: Any] {
+            if let body = dict["articleBody"] as? String, !body.isEmpty {
+                found.append(body)
+            }
+            if let graph = dict["@graph"] as? [Any] {
+                for item in graph {
+                    found.append(contentsOf: collectArticleBodies(from: item))
+                }
+            }
+        } else if let array = jsonObject as? [Any] {
+            for item in array {
+                found.append(contentsOf: collectArticleBodies(from: item))
+            }
+        }
+        return found
+    }
+
+    private static func decodePreservingNewlines(_ raw: String) -> String {
+        let lines = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+            .map { NewsRSSXMLParser.cleanXMLText($0) }
+            .filter { !$0.isEmpty }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func splitArticleBodyIntoParagraphs(_ body: String, minLength: Int) -> [String] {
+        let explicitLines = body
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { isCleanProseParagraph($0, minLength: minLength) }
+
+        if explicitLines.count >= 2 {
+            return explicitLines
+        }
+
+        // If the publisher flattened `articleBody` onto one line (like Tagesschau JSON-LD),
+        // group every 2–3 sentences cleanly into readable paragraphs (~360 chars).
+        var sentences: [String] = []
+        var current = ""
+        for ch in body {
+            current.append(ch)
+            if ".!?。！？".contains(ch) {
+                let s = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if s.count >= 12 {
+                    sentences.append(s)
+                    current = ""
+                }
+            }
+        }
+        let tail = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if tail.count >= 12 { sentences.append(tail) }
+
+        var grouped: [String] = []
+        var buffer = ""
+        for s in sentences {
+            if buffer.isEmpty {
+                buffer = s
+            } else if buffer.count + s.count <= 420 {
+                buffer += " " + s
+            } else {
+                if isCleanProseParagraph(buffer, minLength: minLength) {
+                    grouped.append(buffer)
+                }
+                buffer = s
+            }
+        }
+        if isCleanProseParagraph(buffer, minLength: minLength) {
+            grouped.append(buffer)
+        }
+        return grouped.isEmpty ? [body] : grouped
+    }
+
+    private static func extractMatchingParagraphs(pattern: String, in html: String, minLength: Int) -> [String] {
+        guard let rx = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return []
+        }
+        let ns = html as NSString
+        let matches = rx.matches(in: html, range: NSRange(location: 0, length: ns.length))
+        var out: [String] = []
+        for match in matches {
+            let r = match.range(at: 1)
+            guard r.location != NSNotFound else { continue }
+            let rawInner = ns.substring(with: r)
+            let clean = NewsRSSXMLParser.cleanXMLText(rawInner)
+            if isCleanProseParagraph(clean, minLength: minLength) {
+                out.append(clean)
+            }
+        }
+        return out
+    }
+
+    private static func isCleanProseParagraph(_ text: String, minLength: Int) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= minLength else { return false }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return false }
+        if lower.contains("{") && lower.contains("}") && lower.contains(":") { return false }
+        if boilerplateSubstrings.contains(where: { lower.contains($0) }) { return false }
+        return true
+    }
+
+    private static func firstMatchGroup(pattern: String, in text: String) -> String? {
+        guard let rx = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = rx.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)),
+              match.range(at: 1).location != NSNotFound else {
+            return nil
+        }
+        return (text as NSString).substring(with: match.range(at: 1))
+    }
+
+    private static func deduplicate(_ paragraphs: [String]) -> [String] {
+        var seen = Set<String>()
+        return paragraphs.filter { p in
+            let key = p.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            return !key.isEmpty && seen.insert(key).inserted
+        }
+    }
+
+    private static func totalCharCount(_ paragraphs: [String]) -> Int {
+        paragraphs.reduce(0) { $0 + $1.count }
     }
 }
 
@@ -662,7 +922,7 @@ public final class LocalNewsStoriesCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let lang = LearningLanguage.normalize(languageId)
-        snapshot.cachedHeadlinesByLanguage[lang] = Array(headlines.prefix(15))
+        snapshot.cachedHeadlinesByLanguage[lang] = Array(headlines.prefix(20))
         snapshot.updatedAtISO = ISO8601DateFormatter().string(from: Date())
         persistLocked()
         return snapshot
@@ -735,7 +995,7 @@ public struct NewsStoriesService: Sendable {
         let feeds = NewsRSSFeedCatalog.feeds(for: lang)
         guard !feeds.isEmpty else { throw NewsStoriesServiceError.noFeedsAvailable }
 
-        var collected: [NewsHeadlineItem] = []
+        var batches: [[NewsHeadlineItem]] = []
         await withTaskGroup(of: [NewsHeadlineItem].self) { group in
             for feed in feeds {
                 group.addTask {
@@ -752,28 +1012,61 @@ public struct NewsStoriesService: Sendable {
                         data: data,
                         languageId: lang,
                         sourceName: feed.publisherName,
-                        limit: max(6, limit)
+                        limit: max(8, limit)
                     )
                 }
             }
-            for await batch in group {
-                collected.append(contentsOf: batch)
+            for await batch in group where !batch.isEmpty {
+                batches.append(batch.sorted { ($0.publishedAtISO ?? "") > ($1.publishedAtISO ?? "") })
             }
         }
 
-        // Deduplicate by normalized headline title and sort newest first
+        // Interleave publishers round-robin so learners see diverse sources (e.g., Tagesschau + Deutsche Welle)
+        var interleaved: [NewsHeadlineItem] = []
+        let maxCount = batches.map(\.count).max() ?? 0
+        for idx in 0..<maxCount {
+            for batch in batches where idx < batch.count {
+                interleaved.append(batch[idx])
+            }
+        }
+
         var seen = Set<String>()
-        let unique = collected.filter { item in
+        let unique = interleaved.filter { item in
             let key = item.title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
             return !key.isEmpty && seen.insert(key).inserted
         }
-        let sorted = unique.sorted { lhs, rhs in
-            (lhs.publishedAtISO ?? "") > (rhs.publishedAtISO ?? "")
-        }
-        if sorted.isEmpty {
+        if unique.isEmpty {
             throw NewsStoriesServiceError.noFeedsAvailable
         }
-        return Array(sorted.prefix(limit))
+        return Array(unique.prefix(limit))
+    }
+
+    // MARK: - 1b. Fetch Full Article Body from Publisher Page (Zero Truncated Teasers)
+
+    public func fetchFullArticleParagraphs(
+        from urlString: String,
+        languageId: String,
+        maxParagraphs: Int = 12
+    ) async -> [String] {
+        guard let url = NewsArticleContentExtractor.safeURL(from: urlString) else { return [] }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 14
+        req.setValue("LinguaVerve/1.0 (macOS Language Reader)", forHTTPHeaderField: "User-Agent")
+        req.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        req.setValue("de-DE,de;q=0.9,en;q=0.8,fr;q=0.7,ja;q=0.7", forHTTPHeaderField: "Accept-Language")
+
+        guard let (data, response) = try? await feedLoader(req),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+            return []
+        }
+
+        return NewsArticleContentExtractor.extractParagraphs(
+            fromHTML: html,
+            languageId: languageId,
+            maxParagraphs: maxParagraphs
+        )
     }
 
     // MARK: - 2. Grounded Adaptation of Real Live News Headline -> CEFR Study Pack
@@ -785,27 +1078,71 @@ public struct NewsStoriesService: Sendable {
     ) async -> NewsStoryArticle {
         let lang = LearningLanguage.normalize(headline.languageId)
         let effective = config.resolved(for: lang)
-        let sourceBundle = "\(headline.title)\n\(headline.summary)"
 
+        // Fetch full publisher article body so both AI adaptation and verbatim reading have the complete story!
+        let fetchedParagraphs = await fetchFullArticleParagraphs(
+            from: headline.linkURL,
+            languageId: lang,
+            maxParagraphs: 12
+        )
+        let sourceParagraphs: [String]
+        if !fetchedParagraphs.isEmpty {
+            sourceParagraphs = fetchedParagraphs
+        } else {
+            let fallbackSummary = headline.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+            sourceParagraphs = fallbackSummary.isEmpty ? [headline.title] : [fallbackSummary]
+        }
+
+        let sourceCharBudget = (effective.provider == .appleFoundation) ? 1800 : 4200
+        let fullSourceText = Self.assembleBoundedSourceText(
+            title: headline.title,
+            paragraphs: sourceParagraphs,
+            maxChars: sourceCharBudget
+        )
+
+        var aiFallbackError: String? = nil
         if effective.isReady {
-            if let adapted = try? await generateValidatedPackWithAI(
-                kind: .liveNews,
-                languageId: lang,
-                level: targetLevel,
-                topicTag: "Live News · \(headline.sourceName)",
-                sourceText: sourceBundle,
-                sourceName: headline.sourceName,
-                sourceURL: headline.linkURL,
-                publishedAtISO: headline.publishedAtISO,
-                config: effective,
-                temperature: 0.2
-            ) {
-                return adapted
+            do {
+                let adapted = try await generateValidatedPackWithAI(
+                    kind: .liveNews,
+                    languageId: lang,
+                    level: targetLevel,
+                    topicTag: "Live News · \(headline.sourceName)",
+                    sourceText: fullSourceText,
+                    sourceName: headline.sourceName,
+                    sourceURL: headline.linkURL,
+                    publishedAtISO: headline.publishedAtISO,
+                    config: effective,
+                    temperature: 0.2
+                )
+                return Self.ensureMinimumQuizQuestions(for: adapted, minimum: 3)
+            } catch {
+                aiFallbackError = error.localizedDescription
             }
         }
 
-        // Zero-hallucination deterministic fallback directly from the verified RSS text
-        return buildDirectGroundedNewsPack(from: headline, targetLevel: targetLevel)
+        // Zero-hallucination deterministic fallback displaying the FULL fetched publisher paragraphs verbatim
+        // with 3-4 grounded target-language context-cloze quiz questions.
+        return buildDirectGroundedNewsPack(
+            from: headline,
+            fullParagraphs: sourceParagraphs,
+            fetchedFullArticle: !fetchedParagraphs.isEmpty,
+            targetLevel: targetLevel,
+            aiFallbackReason: aiFallbackError
+        )
+    }
+
+    private static func assembleBoundedSourceText(title: String, paragraphs: [String], maxChars: Int) -> String {
+        var result = title
+        for p in paragraphs {
+            let trimmed = p.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if result.count + trimmed.count + 2 > maxChars && result.count > title.count + 400 {
+                break
+            }
+            result += "\n\n" + trimmed
+        }
+        return result
     }
 
     // MARK: - 3. Grounded Adaptation of User-Pasted Article Text
@@ -825,7 +1162,7 @@ public struct NewsStoriesService: Sendable {
         let effective = config.resolved(for: lang)
 
         if effective.isReady {
-            return try await generateValidatedPackWithAI(
+            let adapted = try await generateValidatedPackWithAI(
                 kind: .customArticle,
                 languageId: lang,
                 level: targetLevel,
@@ -837,6 +1174,7 @@ public struct NewsStoriesService: Sendable {
                 config: effective,
                 temperature: 0.2
             )
+            return Self.ensureMinimumQuizQuestions(for: adapted, minimum: 3)
         }
 
         let syntheticHeadline = NewsHeadlineItem(
@@ -848,7 +1186,17 @@ public struct NewsStoriesService: Sendable {
             linkURL: "",
             publishedAtISO: ISO8601DateFormatter().string(from: Date())
         )
-        let direct = buildDirectGroundedNewsPack(from: syntheticHeadline, targetLevel: targetLevel)
+        let pastedParagraphs = trimmed
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let direct = buildDirectGroundedNewsPack(
+            from: syntheticHeadline,
+            fullParagraphs: pastedParagraphs.isEmpty ? [trimmed] : pastedParagraphs,
+            fetchedFullArticle: true,
+            targetLevel: targetLevel
+        )
         return NewsStoryArticle(
             id: direct.id,
             languageId: direct.languageId,
@@ -889,7 +1237,7 @@ public struct NewsStoriesService: Sendable {
             ? NewsStoryTopicPreset.dailyLife.rawValue
             : topic.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        return try await generateValidatedPackWithAI(
+        let story = try await generateValidatedPackWithAI(
             kind: .aiStory,
             languageId: lang,
             level: level,
@@ -901,6 +1249,7 @@ public struct NewsStoriesService: Sendable {
             config: effective,
             temperature: 0.35
         )
+        return Self.ensureMinimumQuizQuestions(for: story, minimum: 3)
     }
 
     // MARK: - Structured AI Request + Deterministic Validation & Corrective Retry
@@ -966,6 +1315,7 @@ public struct NewsStoriesService: Sendable {
             groundingRules = """
             STRICT ANTI-HALLUCINATION GROUNDING RULES:
             - Adapt ONLY the facts explicitly stated in the SOURCE ARTICLE below into natural \(lang.name) at CEFR \(level.rawValue).
+            - Cover all main points from the full SOURCE ARTICLE across 3–5 well-structured paragraphs so the learner gets the full story (not just a 1-sentence teaser).
             - NEVER invent new statistics, numbers, years, percentages, people, quotes, locations, or events not present in the SOURCE ARTICLE.
             - If the source excerpt is brief, keep the adapted article concise (2–3 crisp paragraphs) rather than fabricating extra facts.
             """
@@ -1016,7 +1366,7 @@ public struct NewsStoriesService: Sendable {
             {"prompt": "Clear \(lang.name) comprehension question at CEFR \(level.rawValue)", "options": ["\(lang.name) option 1", "\(lang.name) option 2", "\(lang.name) option 3", "\(lang.name) option 4"], "correctIndex": 0, "explanation": "Brief \(lang.name) reason", "evidenceQuote": "verbatim sentence from paragraphs"}
           ]
         }
-        Generate 2–3 paragraphs, 5–6 keywords, 2–3 grammarPoints, and 3 quiz questions.
+        Generate 3–5 paragraphs (covering the full story without truncating), 6–8 keywords, 2–3 grammarPoints, and 3–4 quiz questions.
         """
 
         var lastError: Error = NewsStoriesServiceError.generationFailed("AI did not return a valid study pack.")
@@ -1088,9 +1438,10 @@ public struct NewsStoriesService: Sendable {
 
                 let outcome = NewsStoryValidator.validateAndRepair(candidate, sourceTextForGrounding: sourceText)
                 let hasNumberDrift = !(outcome.article.groundingReport?.ungroundedNumbersFlagged.isEmpty ?? true)
+                let hasEnoughQuiz = outcome.article.quiz.count >= 3
 
-                if outcome.passedHardGate && (!hasNumberDrift || attempt == 1) {
-                    return outcome.article
+                if outcome.passedHardGate && ((!hasNumberDrift && hasEnoughQuiz) || attempt == 1) {
+                    return Self.ensureMinimumQuizQuestions(for: outcome.article, minimum: 3)
                 }
 
                 var reasons = outcome.failureReasons
@@ -1100,8 +1451,8 @@ public struct NewsStoriesService: Sendable {
                 if outcome.article.keywords.isEmpty {
                     reasons.append("Ensure all keywords appear verbatim in paragraphs[].targetText.")
                 }
-                if outcome.article.quiz.isEmpty {
-                    reasons.append("Include 3 valid 4-option comprehension questions written strictly in \(lang.name).")
+                if outcome.article.quiz.count < 3 {
+                    reasons.append("Include at least 3 to 4 distinct 4-option comprehension questions written strictly in \(lang.name) (you only returned \(outcome.article.quiz.count)).")
                 }
                 correctionFeedback = reasons.joined(separator: " ")
                 lastError = NewsStoriesServiceError.generationFailed(correctionFeedback)
@@ -1131,101 +1482,380 @@ public struct NewsStoriesService: Sendable {
         return try JSONDecoder().decode(RawAIStudyPackDTO.self, from: data)
     }
 
-    // MARK: - Zero-AI Deterministic Grounded Reader Fallback (100% Verbatim RSS Facts)
+    // MARK: - Zero-AI Deterministic Grounded Reader Fallback & Multi-Question Quiz Synthesizer
+
+    /// Guarantees every News & Stories pack has at least `minimum` (typically 3–4) grounded,
+    /// target-language quiz questions by synthesizing context-cloze items directly from real paragraphs.
+    public static func ensureMinimumQuizQuestions(
+        for article: NewsStoryArticle,
+        minimum: Int = 3
+    ) -> NewsStoryArticle {
+        guard article.quiz.count < minimum else { return article }
+        let targetCount = max(minimum, 4)
+        let needed = targetCount - article.quiz.count
+        let existingPrompts = Set(article.quiz.map { $0.prompt.lowercased() })
+        let synthesized = buildGroundedContextQuizQuestions(
+            title: article.title,
+            paragraphs: article.paragraphs.map(\.targetText),
+            sourceName: article.sourceName,
+            languageId: article.languageId,
+            targetCount: targetCount
+        ).filter { !existingPrompts.contains($0.prompt.lowercased()) }
+
+        let combined = article.quiz + Array(synthesized.prefix(needed))
+        guard combined.count > article.quiz.count else { return article }
+
+        return NewsStoryArticle(
+            id: article.id,
+            languageId: article.languageId,
+            cefrLevel: article.cefrLevel,
+            kind: article.kind,
+            topicTag: article.topicTag,
+            title: article.title,
+            englishSubtitle: article.englishSubtitle,
+            summary: article.summary,
+            paragraphs: article.paragraphs,
+            keywords: article.keywords,
+            grammarPoints: article.grammarPoints,
+            quiz: combined,
+            estimatedReadMinutes: article.estimatedReadMinutes,
+            sourceName: article.sourceName,
+            sourceURL: article.sourceURL,
+            publishedAtISO: article.publishedAtISO,
+            originalSourceExcerpt: article.originalSourceExcerpt,
+            createdAtISO: article.createdAtISO,
+            modelLabel: article.modelLabel,
+            groundingReport: article.groundingReport
+        )
+    }
+
+    private static let quizStopWordsByLang: [String: Set<String>] = [
+        "german": [
+            "nicht", "immer", "wieder", "einem", "einer", "einen", "eines", "durch", "unter",
+            "gegen", "diese", "dieser", "dieses", "diesem", "diesen", "haben", "werden", "wurde",
+            "wurden", "können", "müssen", "sollen", "hatte", "hatten", "damit", "jedoch", "allerdings",
+            "sondern", "bereits", "zwischen", "während", "selbst", "etwas", "viele", "mehrere",
+            "heute", "gestern", "morgen", "waren", "seien", "würde", "würden", "ihrer", "ihren",
+            "seine", "seiner", "seinen", "unser", "unsere", "dabei", "davon", "dafür", "darauf"
+        ],
+        "french": [
+            "cette", "comme", "après", "avant", "entre", "depuis", "pendant", "selon", "autres",
+            "encore", "aussi", "alors", "toujours", "jamais", "avoir", "étaient", "serait", "notre",
+            "leurs", "elles", "chaque", "toute", "toutes", "plusieurs", "ainsi", "donc"
+        ],
+        "english": [
+            "their", "there", "these", "those", "which", "where", "while", "about", "after",
+            "before", "under", "between", "through", "could", "would", "should", "being", "having",
+            "other", "every", "never", "always", "because", "although", "however", "during"
+        ]
+    ]
+
+    private static let fallbackDistractorsByLang: [String: (capitalized: [String], lowercase: [String])] = [
+        "german": (
+            capitalized: ["Entscheidung", "Veränderung", "Entwicklung", "Regierung", "Gesellschaft", "Wirtschaft", "Verkehr", "Bildung"],
+            lowercase: ["geplant", "verhindert", "beschlossen", "verändert", "gestiegen", "kritisiert", "erwartet", "gefordert"]
+        ),
+        "french": (
+            capitalized: ["Décision", "Évolution", "Société", "Économie", "Gouvernement", "Transport"],
+            lowercase: ["nouvelle", "importante", "prévue", "proposée", "difficile", "rapide", "durable", "locale"]
+        ),
+        "japanese": (
+            capitalized: ["発表", "計画", "影響", "対策", "変化", "調査", "地域", "課題"],
+            lowercase: ["発表", "計画", "影響", "対策", "変化", "調査", "地域", "課題"]
+        ),
+        "english": (
+            capitalized: ["Agreement", "Policy", "Report", "Committee", "Proposal", "Economy"],
+            lowercase: ["expected", "planned", "reported", "proposed", "reduced", "expanded", "delayed", "approved"]
+        )
+    ]
+
+    /// Builds up to `targetCount` 100%-grounded, target-language context-cloze quiz questions directly
+    /// from the real article paragraphs (plus a publisher check only if needed to reach `targetCount`).
+    public static func buildGroundedContextQuizQuestions(
+        title: String,
+        paragraphs: [String],
+        sourceName: String?,
+        languageId: String,
+        targetCount: Int = 4
+    ) -> [NewsStoryQuizQuestion] {
+        let lang = LearningLanguage.normalize(languageId)
+        let stopWords = quizStopWordsByLang[lang] ?? []
+        let minWordLen = (lang == "japanese") ? 2 : 5
+
+        // Extract clean sentences tagged with their paragraph index so we spread questions across the article
+        var sentences: [(paraIndex: Int, text: String)] = []
+        for (pIdx, para) in paragraphs.enumerated() {
+            var current = ""
+            for ch in para {
+                current.append(ch)
+                if ".!?。！？".contains(ch) {
+                    let s = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let minLen = (lang == "japanese") ? 14 : 28
+                    if s.count >= minLen && s.count <= 240 {
+                        sentences.append((pIdx, s))
+                    }
+                    current = ""
+                }
+            }
+            let tail = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            let minLen = (lang == "japanese") ? 14 : 28
+            if tail.count >= minLen && tail.count <= 240 {
+                sentences.append((pIdx, tail))
+            }
+        }
+        if sentences.isEmpty {
+            let fallbackText = paragraphs.first ?? title
+            if !fallbackText.isEmpty {
+                sentences.append((0, String(fallbackText.prefix(220))))
+            }
+        }
+
+        // Gather verified content words across the whole article for authentic, same-register distractors
+        var articleWords: [String] = []
+        var seenWordKeys = Set<String>()
+        for (_, sent) in sentences {
+            for rawTok in PlayTextTokenizer.tokenize(sent, languageId: lang) {
+                let cleaned = rawTok.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+                guard cleaned.count >= minWordLen,
+                      cleaned.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) || $0 == "-" }),
+                      !stopWords.contains(cleaned.lowercased()) else {
+                    continue
+                }
+                if seenWordKeys.insert(cleaned.lowercased()).inserted {
+                    articleWords.append(cleaned)
+                }
+            }
+        }
+
+        var questions: [NewsStoryQuizQuestion] = []
+        var usedSentences = Set<String>()
+        var usedAnswers = Set<String>()
+        var usedParagraphs = Set<Int>()
+
+        // Prefer 1 question per distinct paragraph first, then allow second sentence from longer paragraphs
+        let orderedPasses = [true, false]
+        for distinctParaOnly in orderedPasses {
+            for (pIdx, sentence) in sentences {
+                guard questions.count < targetCount else { break }
+                if distinctParaOnly && usedParagraphs.contains(pIdx) { continue }
+                guard !usedSentences.contains(sentence) else { continue }
+
+                let candidates = PlayTextTokenizer.tokenize(sentence, languageId: lang)
+                    .map { $0.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines)) }
+                    .filter { tok in
+                        tok.count >= minWordLen
+                        && tok.unicodeScalars.allSatisfy({ CharacterSet.letters.contains($0) || $0 == "-" })
+                        && !stopWords.contains(tok.lowercased())
+                        && !usedAnswers.contains(tok.lowercased())
+                    }
+                    .sorted { $0.count > $1.count }
+
+                guard let targetWord = candidates.first,
+                      let blanked = replaceFirstWholeWord(targetWord, in: sentence, with: "_____", languageId: lang),
+                      blanked != sentence else {
+                    continue
+                }
+
+                let isCapitalized = targetWord.first?.isUppercase == true
+                let sameCaseArticleDistractors = articleWords.filter { w in
+                    w.lowercased() != targetWord.lowercased()
+                    && !sentence.lowercased().contains(w.lowercased())
+                    && (lang == "japanese" || (w.first?.isUppercase == true) == isCapitalized)
+                }
+                let fallbackBank = fallbackDistractorsByLang[lang] ?? fallbackDistractorsByLang["english"]!
+                let sameCaseFallbacks = (isCapitalized ? fallbackBank.capitalized : fallbackBank.lowercase)
+                    .filter { $0.lowercased() != targetWord.lowercased() && !sentence.lowercased().contains($0.lowercased()) }
+
+                var distractors: [String] = []
+                var seenOpt = Set<String>([targetWord.lowercased()])
+                for poolWord in sameCaseArticleDistractors + sameCaseFallbacks {
+                    guard distractors.count < 3 else { break }
+                    if seenOpt.insert(poolWord.lowercased()).inserted {
+                        distractors.append(poolWord)
+                    }
+                }
+                guard distractors.count == 3 else { continue }
+
+                // Deterministically place the correct answer across indices 0...3
+                var options = distractors
+                let insertIdx = abs(sentence.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }) % 4
+                options.insert(targetWord, at: insertIdx)
+
+                let prompt: String
+                let explanation: String
+                switch lang {
+                case "german":
+                    prompt = "„\(blanked)“ — Welches Wort passt laut Artikel genau in diese Lücke?"
+                    explanation = "Im Artikel steht an dieser Stelle genau das Wort „\(targetWord)“."
+                case "french":
+                    prompt = "« \(blanked) » — Quel mot convient exactement selon l'article ?"
+                    explanation = "Dans l'article, le mot exact employé ici est « \(targetWord) »."
+                case "japanese":
+                    prompt = "「\(blanked)」— 記事の本文に合う言葉はどれですか。"
+                    explanation = "記事の本文では「\(targetWord)」が使われています。"
+                default:
+                    prompt = "\"\(blanked)\" — Which word fits this blank according to the article?"
+                    explanation = "The article uses \"\(targetWord)\" in this sentence."
+                }
+
+                questions.append(
+                    NewsStoryQuizQuestion(
+                        id: "ctx-q-\(questions.count)-\(abs(targetWord.hashValue) % 10000)",
+                        prompt: prompt,
+                        options: options,
+                        correctIndex: insertIdx,
+                        explanation: explanation,
+                        evidenceQuote: sentence
+                    )
+                )
+                usedSentences.insert(sentence)
+                usedAnswers.insert(targetWord.lowercased())
+                usedParagraphs.insert(pIdx)
+            }
+        }
+
+        // If the source was a very short 1-sentence teaser (< targetCount cloze questions), add a source attribution question
+        if questions.count < targetCount, let publisher = sourceName, !publisher.isEmpty {
+            let sourceQuestion: NewsStoryQuizQuestion
+            switch lang {
+            case "german":
+                sourceQuestion = NewsStoryQuizQuestion(
+                    id: "direct-source-q",
+                    prompt: "Von welcher Nachrichtenquelle stammt dieser Artikel?",
+                    options: ["Ein ungeprüfter Beitrag", publisher, "Ein fiktiver Beispieltext", "Ein Offline-Lehrbuch"],
+                    correctIndex: 1,
+                    explanation: "Dieser Artikel wurde direkt von \(publisher) geladen.",
+                    evidenceQuote: title
+                )
+            case "french":
+                sourceQuestion = NewsStoryQuizQuestion(
+                    id: "direct-source-q",
+                    prompt: "De quel média provient cet article ?",
+                    options: ["Une publication non vérifiée", publisher, "Un texte fictif de démonstration", "Un manuel hors ligne"],
+                    correctIndex: 1,
+                    explanation: "Cet article provient directement de \(publisher).",
+                    evidenceQuote: title
+                )
+            case "japanese":
+                sourceQuestion = NewsStoryQuizQuestion(
+                    id: "direct-source-q",
+                    prompt: "この記事はどのニュースメディアから配信されましたか。",
+                    options: ["未確認の投稿", publisher, "架空のデモ記事", "オフライン教材"],
+                    correctIndex: 1,
+                    explanation: "この記事は\(publisher)から直接取得されました。",
+                    evidenceQuote: title
+                )
+            default:
+                sourceQuestion = NewsStoryQuizQuestion(
+                    id: "direct-source-q",
+                    prompt: "Which publisher originally reported this article?",
+                    options: ["Unverified Social Post", publisher, "Fictional Demo Feed", "Offline Textbook"],
+                    correctIndex: 1,
+                    explanation: "This article was fetched directly from \(publisher).",
+                    evidenceQuote: title
+                )
+            }
+            questions.append(sourceQuestion)
+        }
+
+        return questions
+    }
+
+    private static func replaceFirstWholeWord(
+        _ word: String,
+        in sentence: String,
+        with replacement: String,
+        languageId: String
+    ) -> String? {
+        if languageId == "japanese" {
+            guard let range = sentence.range(of: word) else { return nil }
+            var copy = sentence
+            copy.replaceSubrange(range, with: replacement)
+            return copy
+        }
+        let escaped = NSRegularExpression.escapedPattern(for: word)
+        guard let rx = try? NSRegularExpression(pattern: "(?<!\\p{L})\(escaped)(?!\\p{L})"),
+              let match = rx.firstMatch(in: sentence, range: NSRange(location: 0, length: (sentence as NSString).length)) else {
+            return nil
+        }
+        let mutable = NSMutableString(string: sentence)
+        mutable.replaceCharacters(in: match.range, with: replacement)
+        return String(mutable)
+    }
 
     public func buildDirectGroundedNewsPack(
         from headline: NewsHeadlineItem,
-        targetLevel: CEFRLevel
+        fullParagraphs: [String] = [],
+        fetchedFullArticle: Bool = false,
+        targetLevel: CEFRLevel,
+        aiFallbackReason: String? = nil
     ) -> NewsStoryArticle {
         let lang = LearningLanguage.normalize(headline.languageId)
-        let bodyText = headline.summary.trimmingCharacters(in: .whitespacesAndNewlines)
-        let paragraphs: [NewsStoryParagraph] = [
+        let fallbackBody = headline.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawParas = fullParagraphs.isEmpty
+            ? [fallbackBody.isEmpty ? headline.title : fallbackBody]
+            : fullParagraphs
+
+        let paragraphs: [NewsStoryParagraph] = rawParas.enumerated().map { idx, para in
             NewsStoryParagraph(
-                id: "direct-p0",
-                targetText: bodyText.isEmpty ? headline.title : bodyText,
+                id: "direct-p\(idx)",
+                targetText: para,
                 englishTranslation: "Connect an AI provider (CPU icon in toolbar) to generate line-by-line English translations and CEFR \(targetLevel.rawValue) adaptation."
             )
-        ]
+        }
 
-        // Extract top distinctive target-language tokens verbatim from the real headline + excerpt
-        let combined = "\(headline.title) \(bodyText)"
-        let tokens = PlayTextTokenizer.tokenize(combined, languageId: lang)
+        // Extract distinctive target-language tokens verbatim across the full article, anchored to their exact paragraph
+        let fullJoined = ([headline.title] + rawParas).joined(separator: "\n")
+        let tokens = PlayTextTokenizer.tokenize(fullJoined, languageId: lang)
             .map { $0.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines)) }
             .filter { token in
-                lang == "japanese" ? token.count >= 2 : token.count >= 5
+                lang == "japanese" ? token.count >= 2 : token.count >= 6
             }
 
         var seen = Set<String>()
         let uniqueTokens = tokens.filter { seen.insert($0.lowercased()).inserted }
-        let keywords: [NewsStoryKeyword] = uniqueTokens.prefix(5).enumerated().map { idx, term in
-            NewsStoryKeyword(
+        let keywords: [NewsStoryKeyword] = uniqueTokens.prefix(8).enumerated().map { idx, term in
+            let contextSentence = rawParas.first { NewsStoryValidator.termAppearsInText(term, text: $0, languageId: lang) }
+                ?? rawParas.first
+                ?? headline.title
+            return NewsStoryKeyword(
                 id: "direct-k-\(idx)",
                 term: term,
                 partOfSpeech: "Key Term",
                 meaning: "Connect AI for instant gloss or tap to hear native pronunciation",
                 cefrLevel: targetLevel,
-                exampleInContext: bodyText.isEmpty ? headline.title : bodyText
+                exampleInContext: contextSentence
             )
         }
 
         let grammar = [
             NewsStoryGrammarPoint(
                 id: "direct-g-0",
-                title: "Authentic \(LearningLanguage.from(lang).name) News Headline Register",
-                formula: "Verbatim \(headline.sourceName) Dispatch",
-                explanation: "This dispatch is shown verbatim from \(headline.sourceName) with zero AI rewriting. Notice how journalistic headlines pack key actors and actions upfront.",
-                exampleFromText: headline.title,
+                title: "Authentic \(LearningLanguage.from(lang).name) News Register",
+                formula: "Verbatim \(headline.sourceName) Article (\(paragraphs.count) \(paragraphs.count == 1 ? "paragraph" : "paragraphs"))",
+                explanation: "This article is shown verbatim from \(headline.sourceName) with zero AI rewriting. Notice how native journalism presents the lead facts in paragraph 1 before unpacking context and quotes.",
+                exampleFromText: rawParas.first ?? headline.title,
                 pitfallTip: "Tap 0.75× slow audio first to shadow natural news cadence, then connect AI to adapt to \(targetLevel.rawValue)."
             )
         ]
 
-        let quiz: [NewsStoryQuizQuestion]
-        switch lang {
-        case "german":
-            quiz = [
-                NewsStoryQuizQuestion(
-                    id: "direct-q-0",
-                    prompt: "Von welcher Nachrichtenquelle stammt diese Meldung?",
-                    options: [headline.sourceName, "Ein ungeprüfter Beitrag", "Ein fiktiver Beispieltext", "Ein Offline-Lehrbuch"],
-                    correctIndex: 0,
-                    explanation: "Diese Meldung wurde direkt aus dem offiziellen RSS-Feed von \(headline.sourceName) geladen.",
-                    evidenceQuote: headline.title
-                )
-            ]
-        case "french":
-            quiz = [
-                NewsStoryQuizQuestion(
-                    id: "direct-q-0",
-                    prompt: "De quel média provient cet article ?",
-                    options: [headline.sourceName, "Une publication non vérifiée", "Un texte fictif de démonstration", "Un manuel hors ligne"],
-                    correctIndex: 0,
-                    explanation: "Cet article provient directement du flux RSS officiel de \(headline.sourceName).",
-                    evidenceQuote: headline.title
-                )
-            ]
-        case "japanese":
-            quiz = [
-                NewsStoryQuizQuestion(
-                    id: "direct-q-0",
-                    prompt: "この記事はどのニュースメディアから配信されましたか。",
-                    options: [headline.sourceName, "未確認の投稿", "架空のデモ記事", "オフライン教材"],
-                    correctIndex: 0,
-                    explanation: "この記事は\(headline.sourceName)の公式RSSフィードから直接取得されました。",
-                    evidenceQuote: headline.title
-                )
-            ]
-        default:
-            quiz = [
-                NewsStoryQuizQuestion(
-                    id: "direct-q-0",
-                    prompt: "Which publisher originally reported this headline?",
-                    options: [headline.sourceName, "Unverified Social Post", "Fictional Demo Feed", "Offline Textbook"],
-                    correctIndex: 0,
-                    explanation: "This item was fetched verbatim from \(headline.sourceName)'s official RSS feed.",
-                    evidenceQuote: headline.title
-                )
-            ]
+        let quiz = Self.buildGroundedContextQuizQuestions(
+            title: headline.title,
+            paragraphs: rawParas,
+            sourceName: headline.sourceName,
+            languageId: lang,
+            targetCount: 4
+        )
+
+        var notes: [String] = []
+        if let aiFallbackReason, !aiFallbackReason.isEmpty {
+            notes.append("AI adaptation fell back to the full verbatim article (\(aiFallbackReason)).")
         }
+        notes.append(
+            fetchedFullArticle
+                ? "Loaded full article directly from \(headline.sourceName) (\(paragraphs.count) paragraphs, \(fullJoined.count) chars · zero AI rewriting)."
+                : "Loaded RSS teaser from \(headline.sourceName) (publisher article page was unavailable)."
+        )
 
         let report = NewsStoryGroundingReport(
             isSourceGrounded: true,
@@ -1234,9 +1864,10 @@ public struct NewsStoriesService: Sendable {
             verifiedGrammarExamples: 1,
             totalGrammarPoints: 1,
             ungroundedNumbersFlagged: [],
-            notes: ["Displayed verbatim from \(headline.sourceName) RSS feed (zero AI rewriting)."]
+            notes: notes
         )
 
+        let readMinutes = max(1, (fullJoined.count / 850) + 1)
         return NewsStoryArticle(
             id: "direct-\(abs(headline.id.hashValue))-\(targetLevel.rawValue.lowercased())",
             languageId: lang,
@@ -1244,17 +1875,19 @@ public struct NewsStoriesService: Sendable {
             kind: .liveNews,
             topicTag: "Live News · \(headline.sourceName)",
             title: headline.title,
-            englishSubtitle: "Verbatim \(headline.sourceName) Dispatch · Connect AI for \(targetLevel.rawValue) Adaptation",
+            englishSubtitle: fetchedFullArticle
+                ? "Full Verbatim \(headline.sourceName) Article (\(paragraphs.count) paragraphs) · Connect AI for \(targetLevel.rawValue) Adaptation"
+                : "Verbatim \(headline.sourceName) Dispatch · Connect AI for \(targetLevel.rawValue) Adaptation",
             summary: headline.summary,
             paragraphs: paragraphs,
             keywords: keywords,
             grammarPoints: grammar,
             quiz: quiz,
-            estimatedReadMinutes: 1,
+            estimatedReadMinutes: readMinutes,
             sourceName: headline.sourceName,
             sourceURL: headline.linkURL,
             publishedAtISO: headline.publishedAtISO,
-            originalSourceExcerpt: "\(headline.title)\n\(headline.summary)",
+            originalSourceExcerpt: fullJoined,
             modelLabel: "Verbatim RSS Feed",
             groundingReport: report
         )

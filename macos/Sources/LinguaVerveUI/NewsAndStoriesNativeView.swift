@@ -18,6 +18,7 @@ public struct NewsAndStoriesNativeView: View {
     @State private var liveHeadlines: [NewsHeadlineItem] = []
     @State private var isFetchingHeadlines: Bool = false
     @State private var showHeadlinesDrawer: Bool = false
+    @State private var showAllHeadlines: Bool = false
     @State private var adaptingHeadlineId: String? = nil
     @State private var isReAdaptingOpenArticle: Bool = false
     @State private var statusBanner: String? = nil
@@ -141,12 +142,12 @@ public struct NewsAndStoriesNativeView: View {
                         ProgressView().controlSize(.small)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(isAIAdaptationReady
-                                 ? "AI Adapting Live News to CEFR \(store.courseLevel.rawValue)…"
-                                 : "Loading Verbatim News Dispatch…")
+                                 ? "Fetching Full Article & AI Adapting to CEFR \(store.courseLevel.rawValue)…"
+                                 : "Fetching Full Publisher Article…")
                                 .scaledFont(.footnote, weight: .bold)
                             Text(isAIAdaptationReady
-                                 ? "Using \(effectiveAIConfig.provider.label) (\(effectiveAIConfig.model)) · Grounding facts & generating \(activeLanguage.name) quiz, keywords, and grammar."
-                                 : "No AI provider connected — opening verbatim publisher excerpt.")
+                                 ? "Pulling full article paragraphs from the source, then adapting with \(effectiveAIConfig.provider.label) (\(effectiveAIConfig.model)) + \(activeLanguage.name) quiz."
+                                 : "Pulling full multi-paragraph article verbatim from the publisher page (no AI connected).")
                                 .scaledFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -409,9 +410,26 @@ public struct NewsAndStoriesNativeView: View {
                     }
                     .padding(.vertical, 8)
                 } else {
+                    let visibleItems = showAllHeadlines ? liveHeadlines : Array(liveHeadlines.prefix(8))
                     VStack(spacing: 10) {
-                        ForEach(liveHeadlines.prefix(6)) { item in
+                        ForEach(visibleItems) { item in
                             liveHeadlineRow(item)
+                        }
+
+                        if liveHeadlines.count > 8 {
+                            Button {
+                                withAnimation(GoldenGateMetrics.panelAnimation) {
+                                    showAllHeadlines.toggle()
+                                }
+                            } label: {
+                                Label(
+                                    showAllHeadlines ? "Show Fewer Headlines" : "Show All \(liveHeadlines.count) Live Headlines",
+                                    systemImage: showAllHeadlines ? "chevron.up" : "chevron.down"
+                                )
+                                .scaledFont(.caption, weight: .semibold)
+                            }
+                            .buttonStyle(GoldenGateGlassPillButtonStyle())
+                            .padding(.top, 2)
                         }
                     }
                 }
@@ -466,8 +484,8 @@ public struct NewsAndStoriesNativeView: View {
                             Image(systemName: aiReady ? "wand.and.stars" : "book.fill")
                         }
                         Text(isAdapting
-                             ? (aiReady ? "AI Adapting…" : "Opening…")
-                             : (aiReady ? "AI Adapt · \(store.courseLevel.rawValue)" : "Read Verbatim (No AI)"))
+                             ? (aiReady ? "Fetching & Adapting…" : "Fetching Article…")
+                             : (aiReady ? "Full Article · AI \(store.courseLevel.rawValue)" : "Read Full (No AI)"))
                             .scaledFont(.caption, weight: .semibold)
                     }
                 }
@@ -791,9 +809,11 @@ public struct NewsAndStoriesNativeView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Verbatim Source Mode (AI Adaptation Not Applied)")
                                 .scaledFont(.footnote, weight: .bold)
-                            Text(isAIAdaptationReady
-                                 ? "Your AI provider (\(effectiveAIConfig.model)) is ready — adapt this article to CEFR \(article.cefrLevel.rawValue) with line-by-line translations and a full \(activeLanguage.name) quiz."
-                                 : "Connect an AI provider to simplify this source text to CEFR \(article.cefrLevel.rawValue), add English translations, keywords, grammar notes, and a \(activeLanguage.name) quiz.")
+                            let fallbackNote = article.groundingReport?.notes.first(where: { $0.contains("AI adaptation fell back") })
+                            Text(fallbackNote
+                                 ?? (isAIAdaptationReady
+                                     ? "Your AI provider (\(effectiveAIConfig.model)) is ready — adapt this article to CEFR \(article.cefrLevel.rawValue) with line-by-line translations and a tailored \(activeLanguage.name) quiz."
+                                     : "Connect an AI provider to simplify this source text to CEFR \(article.cefrLevel.rawValue), add English translations, keywords, and grammar notes."))
                                 .scaledFont(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -1698,14 +1718,15 @@ public struct NewsAndStoriesNativeView: View {
         defer { isFetchingHeadlines = false }
 
         do {
-            let fetched = try await store.newsStoriesService.fetchLiveHeadlines(languageId: activeLanguageId, limit: 10)
+            let fetched = try await store.newsStoriesService.fetchLiveHeadlines(languageId: activeLanguageId, limit: 16)
             liveHeadlines = fetched
             store.saveNewsHeadlines(fetched, languageId: activeLanguageId)
             withAnimation(GoldenGateMetrics.panelAnimation) {
                 showHeadlinesDrawer = true
+                showAllHeadlines = false
             }
             let sources = Array(Set(fetched.map(\.sourceName))).sorted().joined(separator: " & ")
-            statusBanner = "Loaded \(fetched.count) real \(activeLanguage.name) headlines from \(sources)."
+            statusBanner = "Loaded \(fetched.count) real \(activeLanguage.name) headlines from \(sources) — click any headline to fetch the full article."
         } catch {
             errorBanner = error.localizedDescription
         }
