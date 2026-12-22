@@ -1,0 +1,31 @@
+[project]
+name = "linguaverve-studio-audio"
+version = "1.0.0"
+description = "100% free open-source offline Studio Audio Pack generator for LinguaVerve (Kokoro-82M / Piper / Qwen3-TTS + ffmpeg)"
+requires-python = ">=3.10,<3.13"
+dependencies = []
+
+[project.optional-dependencies]
+kokoro = [
+    "mlx-audio>=0.2.0",
+    "soundfile>=0.12.1",
+    "numpy>=1.26.0",
+]
+piper = [
+    "piper-tts>=1.2.0",
+    "soundfile>=0.12.1",
+]
+qwen3 = [
+    "mlx-audio>=0.2.0",
+    "soundfile>=0.12.1",
+    "numpy>=1.26.0",
+]
+all = [
+    "mlx-audio>=0.2.0",
+    "piper-tts>=1.2.0",
+    "soundfile>=0.12.1",
+    "numpy>=1.26.0",
+]
+
+[tool.uv]
+package = false

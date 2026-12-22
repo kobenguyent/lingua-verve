@@ -217,7 +217,7 @@ public struct PreTestNativeView: View {
                     Button {
                         guard used < 2 else { return }
                         audioPlays[q.id] = used + 1
-                        NativeAudioEngine.shared.speak(script, languageId: languageId, slow: false)
+                        NativeAudioEngine.shared.speak(script, languageId: languageId, slow: false, trackId: "pretest:\(q.id)")
                     } label: {
                         Label(
                             used >= 2 ? "Replays Used (2/2)" : "Play Spoken Audio (\(2 - used) left)",

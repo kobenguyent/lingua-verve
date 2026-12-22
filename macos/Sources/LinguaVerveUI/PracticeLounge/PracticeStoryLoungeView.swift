@@ -201,7 +201,12 @@ public struct PracticeStoryLoungeView: View {
                 HStack(spacing: 8) {
                     Button {
                         PlaySoundFXEngine.shared.play(.tileTap, enabled: store.playProfile.soundEffectsEnabled)
-                        audio.speak(episode.spokenFullText, languageId: episode.languageId, slow: slowPlayback)
+                        audio.speak(
+                            episode.spokenFullText,
+                            languageId: episode.languageId,
+                            slow: slowPlayback,
+                            trackId: "story:\(episode.id)"
+                        )
                     } label: {
                         Label("Read Aloud", systemImage: "speaker.wave.2.fill")
                             .lvFont(13, weight: .semibold)
@@ -222,6 +227,13 @@ public struct PracticeStoryLoungeView: View {
                     .buttonStyle(.plain)
                 }
             }
+
+            ShadowCompareStripView(
+                targetText: episode.spokenFullText,
+                languageId: episode.languageId,
+                trackId: "story:\(episode.id)",
+                allowShadowing: true
+            )
 
             // Inline Tap-Any-Word Gloss Bar
             HStack(spacing: 12) {

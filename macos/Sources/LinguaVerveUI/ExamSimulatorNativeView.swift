@@ -1021,7 +1021,8 @@ public struct ExamSimulatorNativeView: View {
                             track.audioScript,
                             languageId: exam.languageId,
                             slow: false,
-                            accentOverride: track.accentCode
+                            accentOverride: track.accentCode,
+                            trackId: "exam:\(track.id)"
                         )
                     } label: {
                         Label(locked ? "All Official Plays Used" : "Play Official Audio Track", systemImage: "speaker.wave.2.fill")
@@ -1050,6 +1051,16 @@ public struct ExamSimulatorNativeView: View {
                 Label("Hearing Focus: \(track.hearingFocusTrap)", systemImage: "ear")
                     .scaledFont(.caption)
                     .foregroundStyle(BrandTheme.deepGold)
+
+                if mode != "strict" {
+                    ShadowCompareStripView(
+                        targetText: track.audioScript,
+                        languageId: exam.languageId,
+                        trackId: "exam:\(track.id)",
+                        accentOverride: track.accentCode,
+                        allowShadowing: true
+                    )
+                }
 
                 if mode == "strict" {
                     Label("Transcript locked in Strict Mode — unlocked in Score Report.", systemImage: "lock.fill")

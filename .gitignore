@@ -11,6 +11,10 @@ node_modules
 dist
 dist-ssr
 dist-macos
+dist-audio/
+scripts/studio-audio/.venv/
+__pycache__/
+*.pyc
 macos/.build
 macos/.swiftpm
 xcuserdata/

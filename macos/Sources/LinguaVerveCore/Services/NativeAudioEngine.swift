@@ -191,6 +191,8 @@ public struct VoiceSettings: Codable, Equatable, Sendable {
     public var neuralVoice: String
     public var reuseOpenAIKey: Bool
     public var reuseGeminiKey: Bool
+    public var preferStudioPacks: Bool
+    public var preferredNeuralVoices: [String: String]
 
     public init(
         provider: VoiceProviderType = .system,
@@ -209,7 +211,9 @@ public struct VoiceSettings: Codable, Equatable, Sendable {
         model: String = VoiceProviderType.openai.defaultModel,
         neuralVoice: String = VoiceProviderType.openai.defaultVoice,
         reuseOpenAIKey: Bool = true,
-        reuseGeminiKey: Bool = true
+        reuseGeminiKey: Bool = true,
+        preferStudioPacks: Bool = true,
+        preferredNeuralVoices: [String: String] = [:]
     ) {
         self.provider = provider
         self.accents = accents
@@ -222,6 +226,8 @@ public struct VoiceSettings: Codable, Equatable, Sendable {
         self.neuralVoice = neuralVoice
         self.reuseOpenAIKey = reuseOpenAIKey
         self.reuseGeminiKey = reuseGeminiKey
+        self.preferStudioPacks = preferStudioPacks
+        self.preferredNeuralVoices = preferredNeuralVoices
     }
 
     public init(from decoder: Decoder) throws {
@@ -241,6 +247,8 @@ public struct VoiceSettings: Codable, Equatable, Sendable {
         self.neuralVoice = try container.decodeIfPresent(String.self, forKey: .neuralVoice) ?? VoiceProviderType.openai.defaultVoice
         self.reuseOpenAIKey = try container.decodeIfPresent(Bool.self, forKey: .reuseOpenAIKey) ?? true
         self.reuseGeminiKey = try container.decodeIfPresent(Bool.self, forKey: .reuseGeminiKey) ?? true
+        self.preferStudioPacks = try container.decodeIfPresent(Bool.self, forKey: .preferStudioPacks) ?? true
+        self.preferredNeuralVoices = try container.decodeIfPresent([String: String].self, forKey: .preferredNeuralVoices) ?? [:]
     }
 }
 
@@ -557,12 +565,20 @@ public final class NativeAudioEngine {
 
     public static let localServerPresets: [LocalTTSServerPreset] = [
         LocalTTSServerPreset(
+            id: "mlx-audio-qwen3",
+            label: "Qwen3-TTS 1.7B (MLX-Audio · DE/FR/EN/JA)",
+            endpoint: "http://localhost:8000/v1/audio/speech",
+            model: "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit",
+            voice: "Serena",
+            note: "Ultra-natural expressive local voices across German, French, English & Japanese (Apache 2.0, zero cloud cost)."
+        ),
+        LocalTTSServerPreset(
             id: "mlx-audio",
-            label: "MLX-Audio (Apple Silicon)",
+            label: "MLX-Audio Kokoro-82M (Apple Silicon)",
             endpoint: "http://localhost:8000/v1/audio/speech",
             model: "mlx-community/Kokoro-82M-bf16",
             voice: "bf_emma",
-            note: "Native Apple Silicon GPU speech server (Kokoro-82M EN + Chatterbox Multilingual EN/DE)."
+            note: "Ultra-fast local Apple Silicon GPU speech server (Kokoro-82M EN/FR/JA)."
         ),
         LocalTTSServerPreset(
             id: "kokoro-fastapi",
@@ -583,6 +599,11 @@ public final class NativeAudioEngine {
     ]
 
     public static let localNeuralVoices: [NeuralVoicePreset] = [
+        NeuralVoicePreset(id: "Serena", label: "Qwen3 Serena (Warm Female · DE/FR/EN/JA)", note: "Expressive human warmth via Qwen3-TTS 1.7B CustomVoice"),
+        NeuralVoicePreset(id: "Vivian", label: "Qwen3 Vivian (Bright Female · DE/FR/EN/JA)", note: "Natural conversational female via Qwen3-TTS 1.7B"),
+        NeuralVoicePreset(id: "Ryan", label: "Qwen3 Ryan (Natural Male · DE/FR/EN/JA)", note: "Warm conversational male via Qwen3-TTS 1.7B"),
+        NeuralVoicePreset(id: "Aiden", label: "Qwen3 Aiden (Clear Male · DE/FR/EN/JA)", note: "Crisp studio male via Qwen3-TTS 1.7B"),
+        NeuralVoicePreset(id: "Ono_Anna", label: "Qwen3 Ono Anna (Japanese Female)", note: "Native Standard Tokyo Japanese via Qwen3-TTS 1.7B"),
         NeuralVoicePreset(id: "de_DE-thorsten-high", label: "Thorsten High (German M · Piper/Speaches)", note: "Ultra-natural studio German male neural voice (Piper / OpenedAI-Speech)"),
         NeuralVoicePreset(id: "de_DE-eva_k-x_low", label: "Eva K (German F · Piper/Speaches)", note: "Warm German female neural voice (Piper / Speaches)"),
         NeuralVoicePreset(id: "de_DE-kerstin-low", label: "Kerstin (German F · Piper/Speaches)", note: "Clear German female conversational neural voice"),
@@ -633,10 +654,13 @@ public final class NativeAudioEngine {
     @ObservationIgnored private let playbackDelegate = AudioPlaybackDelegate()
     @ObservationIgnored private var audioPlayer: AVAudioPlayer?
     @ObservationIgnored private var neuralTask: Task<Void, Never>?
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var progressTimer: Timer?
     @ObservationIgnored private var neuralCache: [String: Data] = [:]
     @ObservationIgnored private var neuralCacheOrder: [String] = []
     @ObservationIgnored private let cacheDirectory: URL?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored public var studioPackManager: StudioAudioPackManager = .shared
     #if os(macOS)
     @ObservationIgnored private var cachedTinkSound: NSSound?
     @ObservationIgnored private var didLoadTinkSound: Bool = false
@@ -646,6 +670,11 @@ public final class NativeAudioEngine {
 
     public var isMuted: Bool = false
     public var slowPace: Bool = false
+    public var isPaused: Bool = false
+    public var isLooping: Bool = false
+    public var playbackProgress: Double = 0.0
+    public var playbackDuration: Double = 0.0
+    public var activePlaybackSource: AudioPlaybackSource?
     public var currentlySpeakingText: String?
     public var activeSpeakerName: String?
     public var isLoadingNeuralAudio: Bool = false
@@ -928,13 +957,163 @@ public final class NativeAudioEngine {
         #endif
     }
 
-    // MARK: - Speak & Neural TTS Dispatch
+    // MARK: - Per-Language Neural Voice Routing & Studio Pack Resolution
+
+    public static func defaultNeuralVoice(for provider: VoiceProviderType, languageId: String) -> String {
+        let lang = normalizeLanguageKey(languageId)
+        switch provider {
+        case .localOpenAI:
+            switch lang {
+            case "german": return "de_DE-thorsten-high"
+            case "french": return "ff_siwis"
+            case "japanese": return "jf_alpha"
+            default: return "bf_emma"
+            }
+        case .elevenlabs:
+            switch lang {
+            case "german": return "XB0fDUnXU5powFXDhCwa"
+            case "french": return "EXAVITQu4vr4xnSDxMaL"
+            case "japanese": return "9BWtsMINqrJLrRacOk9x"
+            default: return "JBFqnCBsd6RMkjVDRZzb"
+            }
+        case .gemini:
+            switch lang {
+            case "german": return "Kore"
+            case "french": return "Aoede"
+            case "japanese": return "Zephyr"
+            default: return "Aoede"
+            }
+        case .openai:
+            switch lang {
+            case "german": return "sage"
+            case "french": return "coral"
+            case "japanese": return "nova"
+            default: return "coral"
+            }
+        case .system:
+            return ""
+        }
+    }
+
+    public static func resolveSingleSpeakerVoice(cfg: VoiceSettings, bcp47: String) -> String {
+        let langKey = normalizeLanguageKey(bcp47)
+        if let override = cfg.preferredNeuralVoices[langKey]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !override.isEmpty {
+            return override
+        }
+        if cfg.provider == .localOpenAI {
+            // Qwen3-TTS CustomVoice speakers natively work across all 4 languages
+            let qwenVoices: Set<String> = ["serena", "vivian", "ryan", "aiden", "ono_anna", "sohee", "uncle_fu", "dylan", "eric"]
+            let lower = cfg.neuralVoice.lowercased()
+            if qwenVoices.contains(lower) {
+                return cfg.neuralVoice
+            }
+            // Avoid sending an English Kokoro voice ID to German/French/Japanese
+            let matchesLang =
+                (langKey == "german" && (lower.hasPrefix("de_") || lower.hasPrefix("dm_") || lower.hasPrefix("df_") || lower.contains("chatterbox"))) ||
+                (langKey == "french" && (lower.hasPrefix("fr_") || lower.hasPrefix("ff_") || lower.hasPrefix("fm_") || lower.contains("chatterbox"))) ||
+                (langKey == "japanese" && (lower.hasPrefix("jf_") || lower.hasPrefix("jm_") || lower.contains("chatterbox"))) ||
+                (langKey == "english" && (lower.hasPrefix("af_") || lower.hasPrefix("am_") || lower.hasPrefix("bf_") || lower.hasPrefix("bm_") || lower.hasPrefix("en_") || lower.contains("chatterbox")))
+            if matchesLang {
+                return cfg.neuralVoice
+            }
+            return defaultNeuralVoice(for: .localOpenAI, languageId: langKey)
+        }
+        let configured = cfg.neuralVoice.trimmingCharacters(in: .whitespacesAndNewlines)
+        return configured.isEmpty ? defaultNeuralVoice(for: cfg.provider, languageId: langKey) : configured
+    }
+
+    public func resolvePlaybackSource(
+        text: String,
+        languageId: String,
+        trackId: String? = nil,
+        cfg: VoiceSettings? = nil
+    ) -> AudioPlaybackSource {
+        let settings = cfg ?? voiceSettings
+        let spoken = Self.sanitizeToTargetLanguage(text, languageId: languageId)
+        if settings.preferStudioPacks,
+           studioPackManager.resolveAudioFileURL(
+               trackId: trackId,
+               text: spoken,
+               rawText: text,
+               languageId: languageId
+           ) != nil {
+            return .studioPack
+        }
+        if isNeuralProviderReady(for: settings) {
+            return .neuralLive
+        }
+        return .systemVoice
+    }
+
+    public static func clampedStudioPlaybackRate(slow: Bool, rateMultiplier: Double) -> Float {
+        let base: Double = slow ? 0.82 : 1.0
+        return Float(max(0.75, min(1.25, base * rateMultiplier)))
+    }
+
+    // MARK: - Transport Controls (Pause/Resume, Seek, Loop, Prefetch)
+
+    public func togglePauseResume() {
+        guard let player = audioPlayer else { return }
+        if player.isPlaying {
+            player.pause()
+            isPaused = true
+        } else {
+            player.play()
+            isPaused = false
+        }
+    }
+
+    public func seek(by deltaSeconds: Double) {
+        guard let player = audioPlayer, player.duration > 0 else { return }
+        let target = max(0, min(player.duration - 0.05, player.currentTime + deltaSeconds))
+        player.currentTime = target
+        playbackProgress = target / player.duration
+    }
+
+    public func setLooping(_ enabled: Bool) {
+        isLooping = enabled
+        audioPlayer?.numberOfLoops = enabled ? -1 : 0
+    }
+
+    /// Background prefetch for upcoming live neural clips (no-op when Studio pack or system voice covers it).
+    public func prefetch(texts: [String], languageId: String) {
+        let cfg = voiceSettings
+        guard isNeuralProviderReady(for: cfg), !isMuted else { return }
+        let bcp47 = activeAccentCode(for: languageId)
+        let manager = studioPackManager
+        prefetchTask?.cancel()
+        prefetchTask = Task.detached(priority: .utility) { [weak self] in
+            guard let self else { return }
+            for raw in texts.prefix(4) {
+                if Task.isCancelled { return }
+                let spoken = Self.sanitizeToTargetLanguage(raw, languageId: languageId)
+                guard !spoken.isEmpty else { continue }
+                if cfg.preferStudioPacks,
+                   manager.resolveAudioFileURL(text: spoken, rawText: raw, languageId: languageId) != nil {
+                    continue
+                }
+                let voice = Self.resolveSingleSpeakerVoice(cfg: cfg, bcp47: bcp47)
+                _ = try? await self.fetchNeuralAudioData(
+                    text: spoken,
+                    bcp47: bcp47,
+                    slow: false,
+                    cfg: cfg,
+                    voiceOverride: voice,
+                    instructionsOverride: nil
+                )
+            }
+        }
+    }
+
+    // MARK: - Speak & 3-Layer AudioPlaybackChain Dispatch
 
     public func speak(
         _ text: String,
         languageId: String = "english",
         slow: Bool? = nil,
-        accentOverride: String? = nil
+        accentOverride: String? = nil,
+        trackId: String? = nil
     ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isMuted, !trimmed.isEmpty else { return }
@@ -950,7 +1129,26 @@ public final class NativeAudioEngine {
             currentlySpeakingText = trimmed
         }
 
+        // Layer 1: Installed offline StudioVoicePack MP3 (0ms lag, $0 forever)
+        if cfg.preferStudioPacks,
+           let studioURL = studioPackManager.resolveAudioFileURL(
+               trackId: trackId,
+               text: spoken,
+               rawText: trimmed,
+               languageId: languageId
+           ) {
+            activePlaybackSource = .studioPack
+            let rate = Self.clampedStudioPlaybackRate(slow: useSlow, rateMultiplier: cfg.rateMultiplier)
+            neuralTask = Task { [weak self] in
+                guard let self else { return }
+                await self.playStudioFile(url: studioURL, playbackRate: rate, generation: generation)
+            }
+            return
+        }
+
+        // Layer 2: Live Neural Provider + Disk Cache (with per-language voice auto-routing)
         if isNeuralProviderReady(for: cfg) {
+            activePlaybackSource = .neuralLive
             neuralTask = Task { [weak self] in
                 guard let self else { return }
                 await self.speakWithNeuralProvider(text: spoken, bcp47: bcp47, slow: useSlow, cfg: cfg)
@@ -958,6 +1156,8 @@ public final class NativeAudioEngine {
             return
         }
 
+        // Layer 3: Apple Siri / Enhanced / Premium offline voice
+        activePlaybackSource = .systemVoice
         dispatchSystemSpeech(text: spoken, bcp47: bcp47, slow: useSlow, cfg: cfg, generation: generation)
     }
 
@@ -1514,6 +1714,8 @@ public final class NativeAudioEngine {
         let generation = nextSpeechGeneration()
         neuralTask?.cancel()
         neuralTask = nil
+        progressTimer?.invalidate()
+        progressTimer = nil
         audioPlayer?.stop()
         audioPlayer = nil
         playbackDelegate.resumeOnce()
@@ -1527,9 +1729,13 @@ public final class NativeAudioEngine {
         if isLoadingNeuralAudio {
             isLoadingNeuralAudio = false
         }
+        if isPaused { isPaused = false }
+        if playbackProgress != 0 { playbackProgress = 0 }
+        if playbackDuration != 0 { playbackDuration = 0 }
         if clearDisplayState {
             if currentlySpeakingText != nil { currentlySpeakingText = nil }
             if activeSpeakerName != nil { activeSpeakerName = nil }
+            if activePlaybackSource != nil { activePlaybackSource = nil }
         } else if activeSpeakerName != nil {
             activeSpeakerName = nil
         }
@@ -2416,12 +2622,13 @@ public final class NativeAudioEngine {
         if !dialogueTurns.isEmpty {
             return await speakDialogueWithNeuralProvider(turns: dialogueTurns, bcp47: bcp47, slow: slow, cfg: cfg)
         }
+        let singleVoice = Self.resolveSingleSpeakerVoice(cfg: cfg, bcp47: bcp47)
         return await fetchAndPlaySingleNeuralSegment(
             text: text,
             bcp47: bcp47,
             slow: slow,
             cfg: cfg,
-            voiceOverride: nil,
+            voiceOverride: singleVoice,
             instructionsOverride: nil,
             speakerLabel: nil,
             fallbackFullText: text
@@ -2858,7 +3065,69 @@ public final class NativeAudioEngine {
         return (count, bytes)
     }
 
+    private func playStudioFile(url: URL, playbackRate: Float, generation: UInt64) async {
+        do {
+            let player = try await MainActor.run { () -> AVAudioPlayer in
+                #if os(iOS)
+                let session = AVAudioSession.sharedInstance()
+                try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                try? session.setActive(true)
+                #endif
+                self.audioPlayer?.stop()
+                self.playbackDelegate.resumeOnce()
+                let p = try AVAudioPlayer(contentsOf: url)
+                p.enableRate = true
+                p.rate = max(0.75, min(1.25, playbackRate))
+                p.numberOfLoops = self.isLooping ? -1 : 0
+                p.delegate = self.playbackDelegate
+                p.prepareToPlay()
+                self.playbackDuration = p.duration
+                self.playbackProgress = 0
+                self.isPaused = false
+                p.play()
+                self.audioPlayer = p
+                self.startProgressTimer(generation: generation)
+                return p
+            }
+            await playbackDelegate.waitForFinish(player: player)
+            await MainActor.run {
+                guard self.currentSpeechGeneration() == generation else { return }
+                self.progressTimer?.invalidate()
+                self.progressTimer = nil
+                self.playbackProgress = 0
+                self.playbackDuration = 0
+                self.isPaused = false
+                self.currentlySpeakingText = nil
+                self.activeSpeakerName = nil
+            }
+        } catch {
+            await MainActor.run {
+                guard self.currentSpeechGeneration() == generation else { return }
+                self.lastVoiceNotice = "Studio MP3 playback failed (\(error.localizedDescription))."
+                self.activePlaybackSource = .systemVoice
+            }
+        }
+    }
+
+    @MainActor
+    private func startProgressTimer(generation: UInt64) {
+        progressTimer?.invalidate()
+        guard let activePlayer = audioPlayer else { return }
+        nonisolated(unsafe) let trackedPlayer = activePlayer
+        progressTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            let duration = trackedPlayer.duration
+            let current = trackedPlayer.currentTime
+            guard duration > 0 else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.currentSpeechGeneration() == generation else { return }
+                self.playbackDuration = duration
+                self.playbackProgress = min(1.0, max(0.0, current / duration))
+            }
+        }
+    }
+
     private func playAudioDataAndWait(_ data: Data, playbackRate: Float = 1.0) async throws {
+        let gen = currentSpeechGeneration()
         let player = try await MainActor.run { () -> AVAudioPlayer in
             #if os(iOS)
             let session = AVAudioSession.sharedInstance()
@@ -2873,12 +3142,25 @@ public final class NativeAudioEngine {
                 p.enableRate = true
                 p.rate = max(0.75, min(1.25, playbackRate))
             }
+            p.numberOfLoops = self.isLooping ? -1 : 0
             p.delegate = self.playbackDelegate
             p.prepareToPlay()
+            self.playbackDuration = p.duration
+            self.playbackProgress = 0
+            self.isPaused = false
             p.play()
             self.audioPlayer = p
+            self.startProgressTimer(generation: gen)
             return p
         }
         await playbackDelegate.waitForFinish(player: player)
+        await MainActor.run {
+            guard self.currentSpeechGeneration() == gen else { return }
+            self.progressTimer?.invalidate()
+            self.progressTimer = nil
+            self.playbackProgress = 0
+            self.playbackDuration = 0
+            self.isPaused = false
+        }
     }
 }

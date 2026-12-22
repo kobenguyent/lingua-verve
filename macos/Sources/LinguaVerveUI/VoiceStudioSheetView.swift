@@ -83,6 +83,8 @@ public struct VoiceStudioSheetView: View {
 
         NavigationStack {
             Form {
+                StudioAudioPackSectionView(preferStudioPacks: $draft.preferStudioPacks)
+
                 Section("1. Target Accents (EN · DE · FR · JA)") {
                     GoldenGateSegmentedControl(
                         items: VoiceLanguageTab.allCases,
@@ -361,6 +363,30 @@ public struct VoiceStudioSheetView: View {
 
                         TextField("Custom Voice ID", text: $draft.neuralVoice)
                             .scaledFont(size: 12.5, design: .monospaced)
+
+                        let perLangBinding = Binding<String>(
+                            get: { draft.preferredNeuralVoices[accentLanguageTab] ?? "" },
+                            set: { draft.preferredNeuralVoices[accentLanguageTab] = $0 }
+                        )
+                        let perLangOptions = [
+                            GoldenGateDropdownOption(
+                                value: "",
+                                title: "Auto-Route Best \(accentLanguageTab.capitalized) Voice (\(NativeAudioEngine.defaultNeuralVoice(for: draft.provider, languageId: accentLanguageTab)))",
+                                icon: "sparkles"
+                            )
+                        ] + neuralPresets.map { vp in
+                            GoldenGateDropdownOption(value: vp.id, title: vp.label, subtitle: vp.note)
+                        }
+                        LabeledContent("\(accentLanguageTab.capitalized) Voice Override") {
+                            GoldenGateDropdownMenu(
+                                title: "\(accentLanguageTab.capitalized) Voice Override",
+                                leadingIcon: "globe",
+                                options: perLangOptions,
+                                selection: perLangBinding,
+                                fullWidth: true
+                            )
+                            .frame(maxWidth: 320, alignment: .trailing)
+                        }
                     }
                 }
 

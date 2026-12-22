@@ -693,13 +693,12 @@ public struct UnitLessonPlayerView: View {
             }
 
             if let audioScript = q.audioScript {
-                Button {
-                    NativeAudioEngine.shared.playClickSound()
-                    NativeAudioEngine.shared.speak(audioScript, languageId: course.languageId)
-                } label: {
-                    Label("Play Listening Clip", systemImage: "speaker.wave.2.fill")
-                }
-                .buttonStyle(GoldenGateGlassPillButtonStyle())
+                ShadowCompareStripView(
+                    targetText: audioScript,
+                    languageId: course.languageId,
+                    trackId: "unit:\(module.id):\(q.id)",
+                    allowShadowing: true
+                )
 
                 if isAnswered {
                     GoldenGateEditorialDisclosure("View Audio Transcript") {
@@ -1058,6 +1057,12 @@ public struct UnitLessonPlayerView: View {
                         Text(lesson.checkpointModelAnswer)
                             .scaledFont(.body)
                             .lineSpacing(3)
+                        ShadowCompareStripView(
+                            targetText: lesson.checkpointModelAnswer,
+                            languageId: course.languageId,
+                            trackId: nil,
+                            allowShadowing: true
+                        )
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)

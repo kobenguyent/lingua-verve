@@ -17,6 +17,9 @@
     "macos:launch": "npm run macos:app && bash scripts/launch-macos-app.sh",
     "macos:launch:fast": "npm run macos:app:fast && bash scripts/launch-macos-app.sh",
     "macos:open": "bash scripts/launch-macos-app.sh",
+    "audio:generate": "python3 scripts/studio-audio/generate_packs.py",
+    "audio:verify": "python3 scripts/studio-audio/generate_packs.py --dry-run --lang all",
+    "audio:publish": "bash scripts/studio-audio/publish_packs.sh",
     "release:next": "node scripts/next-release-version.mjs"
   },
   "dependencies": {
