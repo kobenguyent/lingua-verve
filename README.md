@@ -6,7 +6,7 @@
 
 **A calm, scholarly CEFR A1–C2 language academy for macOS and Web.**
 
-English · German · French · Japanese — native SwiftUI on macOS 14+ and zero-backend React on the web.
+Flagship native SwiftUI app (`PlayPath`, `PracticeLounge`, `News & Stories`, `StudioVoicePack`) alongside a zero-backend React Web Studio — for English, German, French, and Japanese.
 
 <p>
   <a href="https://github.com/kobenguyent/lingua-verve/releases"><img src="https://img.shields.io/github/v/release/kobenguyent/lingua-verve?style=flat-square&color=111827&label=release" alt="Latest release" /></a>
@@ -17,8 +17,9 @@ English · German · French · Japanese — native SwiftUI on macOS 14+ and zero
 
 <p>
   <a href="#overview">Overview</a> ·
-  <a href="#workspace">Workspace</a> ·
+  <a href="#native-macos-app">Native macOS</a> ·
   <a href="#audio--pronunciation">Audio</a> ·
+  <a href="#web-studio">Web Studio</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#reference">Reference</a>
@@ -31,44 +32,49 @@ English · German · French · Japanese — native SwiftUI on macOS 14+ and zero
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/screenshots/macos-workspace.png" alt="LinguaVerve native macOS PlayPath in GoldenGate Editorial UI" />
+      <img src="./docs/screenshots/macos-workspace.png" alt="LinguaVerve native macOS PlayPath orbital A1-C2 curriculum" />
       <br />
-      <sub><strong>Native macOS</strong> — PlayPath &amp; GoldenGate Editorial UI (macOS 14+)</sub>
+      <sub><strong>Native macOS · PlayPath</strong> — 288 orbital A1–C2 topics in GoldenGate UI</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/macos-practice-lounge.png" alt="LinguaVerve native macOS PracticeLounge with 4 cozy mini-games" />
+      <br />
+      <sub><strong>Native macOS · PracticeLounge</strong> — 4 cozy mini-games &amp; StealthWeakWord review</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/macos-detail-phonetics.png" alt="LinguaVerve interactive articulatory phonetics cross-section" />
+      <br />
+      <sub><strong>Native macOS · Interactive Phonetics</strong> — Live articulatory cross-section &amp; waveform</sub>
     </td>
     <td width="50%" align="center">
       <img src="./docs/screenshots/web-desktop-hero.png" alt="LinguaVerve Web Studio Intensive Courses" />
       <br />
-      <sub><strong>Web Studio</strong> — Intensive Courses &amp; 4-Skill Exam Prep</sub>
+      <sub><strong>Web Studio · Intensive Courses</strong> — Zero-backend React A1–C2 curriculum</sub>
     </td>
   </tr>
 </table>
 
 <details>
-<summary>More screenshots — PracticeLounge, Phonetics &amp; Field Manual</summary>
+<summary>More screenshots — Web Field Manual, Mobile &amp; Menu Bar</summary>
 
 <table>
   <tr>
-    <td width="50%" align="center">
-      <img src="./docs/screenshots/macos-practice-lounge.png" alt="LinguaVerve PracticeLounge with 4 cozy mini-games and StealthWeakWord review" />
-      <br />
-      <sub><strong>PracticeLounge</strong> — 4 cozy mini-games &amp; StealthWeakWord review</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="./docs/screenshots/macos-detail-phonetics.png" alt="LinguaVerve Field Manual interactive articulatory phonetics" />
-      <br />
-      <sub><strong>Field Manual</strong> — Interactive articulatory phonetics</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
+    <td width="40%" align="center">
       <img src="./docs/screenshots/web-desktop-cards.png" alt="LinguaVerve Web Studio Field Manual" />
       <br />
-      <sub><strong>Web Field Manual</strong> — 52 blueprints across CEFR A1–C2</sub>
+      <sub><strong>Web Field Manual</strong> — 52 blueprints across A1–C2</sub>
     </td>
-    <td width="50%" align="center">
-      <img src="./docs/screenshots/web-mobile.png" alt="LinguaVerve Web Studio on mobile" width="240" />
+    <td width="30%" align="center">
+      <img src="./docs/screenshots/web-mobile.png" alt="LinguaVerve Web Studio mobile layout" width="220" />
       <br />
       <sub><strong>Web Mobile</strong> — Responsive study layout</sub>
+    </td>
+    <td width="30%" align="center">
+      <img src="./docs/screenshots/macos-menubar.png" alt="LinguaVerve macOS Menu Bar quick-study popover" width="240" />
+      <br />
+      <sub><strong>macOS Menu Bar</strong> — Quick-study popover</sub>
     </td>
   </tr>
 </table>
@@ -79,41 +85,46 @@ English · German · French · Japanese — native SwiftUI on macOS 14+ and zero
 
 ## Overview
 
-| Pillar | Included |
-| :--- | :--- |
-| **Languages** | 4 active tracks — English, German, French (`DELF`/`DALF`), Japanese (`JLPT N5–N1`) |
-| **PlayPath** | 288 `A1–C2` topics · 1,728 nodes · 3-step `SubLessonTier` (`Learn → Practice → Master`) |
-| **PracticeLounge** | 4 cozy mini-games · `StealthWeakWord` recycling · `DailyStampConstellation` |
-| **Intensive & Exams** | 24 courses · 144 guided units · 24 timed 4-skill mock exams + AI generator · 48 pre-tests |
-| **Reading & Reference** | Graded News & Stories · Learning Resources (`PDFKit`) · 52 Field Manual blueprints · 40 exam portals |
-| **Automated Tests** | 271 passing (`93` Web Vitest across 10 files + `178` Swift XCTest across 20 files) |
+| Pillar | Included | Surface |
+| :--- | :--- | :--- |
+| **Languages** | 4 active tracks — English, German, French (`DELF`/`DALF`), Japanese (`JLPT N5–N1`) | `macOS · Web` |
+| **PlayPath** | 288 `A1–C2` topics · 1,728 nodes · 3-step `SubLessonTier` · `BossQuest` · Jump Tests · Live Leagues | `macOS` |
+| **PracticeLounge** | 4 cozy mini-games · `CozyPace` · `StealthWeakWord` · Playable Words Bank · `DailyStampConstellation` | `macOS` |
+| **News, Resources & Progress** | Graded News & Stories · Resources `PDFKit` & MasterClass Studio · 3-tab Progress & Learning Hours · Memory Palace | `macOS` |
+| **StudioVoicePack & ShadowCompare** | Offline `$0` neural MP3 packs (`AudioPlaybackChain`) · Native → You recording & word-match diff | `macOS` |
+| **Intensive Courses & Exam Arena** | 24 courses · 144 units · 24 timed 4-skill exams + AI generator · 48 pre-tests · 52 Field Manual blueprints | `macOS · Web` |
+| **Automated Tests** | 271 passing (`178` Swift XCTest across 20 files + `93` Web Vitest across 10 files) | `CI` |
 
 ---
 
-## Workspace
+## Native macOS App
 
 ### PlayPath
 
-Navigate an orbital `A1–C2` progression across English, German, French, and Japanese. Each node follows a 3-step `SubLessonTier` (`Learn → Practice → Master`) backed by the offline 0ms `PlayVariationBank` (`play-variations.json`). Live AI `BossQuest` roleplays, Daily Quests, collector avatars, and Live Leagues keep sessions structured without noise.
+- **Orbital `A1–C2` map:** 288 topics and 1,728 nodes across English, German, French, and Japanese (12 topics × 6 nodes per CEFR level).
+- **6 interactive node types:** Audio Cloze, Sentence Builder, Story Episode, Milestone Chest, 60s Vocabulary Blitz, and live multi-turn AI `BossQuest` roleplays.
+- **3-step `SubLessonTier` mastery:** Progress through `Learn → Practice → Master` powered by the offline 0ms `PlayVariationBank` (`play-variations.json`).
+- **Guidebooks, Jump Tests & AI Mix:** Per-topic grammar guidebooks, CEFR Level Jump-Ahead Tests, and adaptive AI Mix Workouts.
+- **Collector progression & Live Leagues:** 14 3D collector avatars, 4 prestige frames, Daily Quests, Streak Shields, and Bronze-to-Diamond Live Leagues.
 
 ### PracticeLounge
 
-Four low-friction mini-games — **Mini Crossword**, **Audio Bingo**, **Word Connections**, and **Story Lounge & Mad Libs** — reinforce listening, spelling, and recall. Sessions default to `CozyPace` (untimed, zero heart penalties) with an optional Arcade Rush timer. Unresolved mistakes return quietly as `StealthWeakWord` prompts, tracked by the 4-dot `DailyStampConstellation`.
+- **4 cozy mini-games:** Mini Crossword, Audio Bingo, Word Connections, and Story Lounge (graded funny readings with tap-to-gloss words + Mad Libs).
+- **`CozyPace` & `StealthWeakWord`:** Untimed, zero-heart-penalty default with optional Arcade Rush timer; missed words weave back in quietly.
+- **Words Bank & `DailyStampConstellation`:** Tap any vocabulary tile to hear native audio, launch custom games from your bank, and track daily play via 4 quiet stamps.
 
-### Intensive Courses & Exam Arena
+### Immersion, Resources & Analytics
 
-- **24 intensive `A1–C2` courses (144 units):** Five-step lesson player covering concept, audio flashcards, knowledge checks, 4-skill drills, and checkpoints.
-- **48-item Placement Pre-Test:** Pinpoints your CEFR tier across Reading, Listening, Writing, and Speaking and builds a study bundle.
-- **24 timed mock exams + AI generator:** Mirrors `Goethe`/`telc`/`TestDaF`, `Cambridge`/`IELTS`/`TOEFL`, `DELF`/`DALF`, and `JLPT` formats with strict replay caps and locked transcripts.
-- **Readiness Advisor & certificates:** Reviews attempt history into a readiness verdict and exports archival diplomas as `PNG`, `SVG`, or `PDF`.
+- **News & Stories:** Graded `A1–C2` rapid-immersion articles and cultural stories with tap-to-gloss definitions, live audio read-along, and offline caching.
+- **Learning Resources & MasterClass Studio:** Curated German `A1–C2` library, YouTube MasterClass Episode Studio, native `PDFKit` reader, and local-first study notes.
+- **3-Tab Progress, Learning Hours & Memory Palace:** Dual-ring `Next Milestone` hero, deep-linked study actions, hourly analytics, and Memory Palace recall.
+- **macOS `GoldenGate` craft:** Translucent SwiftUI (`macOS 14+`), Menu Bar quick-study popover, `85%–160%` anti-squint typography scaling (`⌘+`/`⌘-`/`⌘0`), automatic local JSON backups, and SHA-256 GitHub Releases auto-updater.
 
-### News, Stories & Resources
+### Intensive Courses, Exam Arena & Private AI
 
-Read graded passages in the **News & Stories** studio and explore MasterClass episodes plus a native `PDFKit` reader in the **Learning Resources** library. Keep grammar models close inside the 52-blueprint **Tactical Field Manual**, 4 interactive visual diagrams, and 10 False Friends references.
-
-### Private AI Coaching
-
-Run coaching 100% on-device via Apple Intelligence (`FoundationModels.framework` on macOS 26+). Connect local servers (`Ollama`, `LM Studio`) or cloud providers (`OpenAI`, `Google Gemini`, `OpenRouter`, and OpenAI-compatible endpoints) with live model discovery. An offline CEFR rubric evaluator handles grading whenever no AI backend is active.
+- **Structured certification track:** 24 `A1–C2` courses (144 five-step units), 48-item Placement Pre-Test, 40 official exam portals, and 52-blueprint Tactical Field Manual with 4 interactive diagrams and 10 False Friends.
+- **High-pressure Exam Arena:** 24 timed 4-skill simulations (`Goethe`/`telc`/`TestDaF`, `Cambridge`/`IELTS`/`TOEFL`, `DELF`/`DALF`, `JLPT`), AI Exam Generator, Readiness Advisor, and `PNG`/`SVG`/`PDF` archival diplomas.
+- **On-device, local & cloud AI:** Apple Intelligence (`FoundationModels.framework` on macOS 26+), `Ollama`, `LM Studio`, `OpenAI`, `Google Gemini`, `OpenRouter`, custom OpenAI-compatible endpoints, and offline CEFR rubric fallback.
 
 ---
 
@@ -142,6 +153,12 @@ bash scripts/studio-audio/start_live_server.sh
 Import generated packs from `dist-audio/` in **Voice & Accent Studio → Offline Studio Voice Packs → Import Local Pack…**. Full setup, mastering specs, and publishing notes live in [`scripts/studio-audio/README.md`](./scripts/studio-audio/README.md).
 
 </details>
+
+---
+
+## Web Studio
+
+The zero-backend React 18 + TypeScript + Tailwind SPA runs live at [kobenguyent.github.io/lingua-verve](https://kobenguyent.github.io/lingua-verve/). It includes Intensive Courses (`A1–C2`), Placement Pre-Test, 4-Skill Exam Arena, AI Coach, Progress Dashboard, Field Manual, and the Multi-Accent Voice Studio.
 
 ---
 
