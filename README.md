@@ -1,28 +1,27 @@
 <div align="center">
 
-<img src="./docs/screenshots/brand-logo.png" alt="LinguaVerve Logo" width="96" />
+<img src="./docs/screenshots/brand-logo.png" alt="LinguaVerve" width="76" />
 
 # LinguaVerve
 
-**The Polyglot's Intensive Academy & Tactical Blueprint**
+**A calm, scholarly CEFR A1–C2 language academy for macOS and Web.**
 
-Zero-to-Hero `A1 → C2` Intensive Courses · 4-Skill Certification Exam Simulators · Real-Exam Readiness Advisor · Human Multi-Speaker Voice Studio · On-Device, Local & Cloud AI Coaching
+English · German · French · Japanese — native SwiftUI on macOS 14+ and zero-backend React on the web.
 
 <p>
-  <a href="./src/test"><img src="https://img.shields.io/badge/Vitest-82%20passed-10B981?style=flat-square" alt="Web Vitest 82 passed" /></a>
-  <a href="./macos/Tests/LinguaVerveTests"><img src="https://img.shields.io/badge/XCTest-46%20passed-F97316?style=flat-square" alt="Swift XCTest 46 passed" /></a>
-  <a href="./macos/Package.swift"><img src="https://img.shields.io/badge/macOS-14%2B%20(Universal)-111827?style=flat-square&logo=apple" alt="Native macOS App" /></a>
-  <a href="./.github/workflows/deploy.yml"><img src="https://img.shields.io/badge/Deploy-GitHub%20Pages-0284C7?style=flat-square" alt="Deploy to GitHub Pages" /></a>
-  <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-macOS%20%26%20Web-6366F1?style=flat-square" alt="CI & Native macOS Builds" /></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square" alt="MIT License" /></a>
+  <a href="https://github.com/kobenguyent/lingua-verve/releases"><img src="https://img.shields.io/github/v/release/kobenguyent/lingua-verve?style=flat-square&color=111827&label=release" alt="Latest release" /></a>
+  <a href="./macos/Package.swift"><img src="https://img.shields.io/badge/macOS-14%2B%20Universal-111827?style=flat-square&logo=apple" alt="macOS 14+ Universal" /></a>
+  <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/Tests-271%20passing-10B981?style=flat-square" alt="271 tests passing" /></a>
+  <a href="https://kobenguyent.github.io/lingua-verve/"><img src="https://img.shields.io/badge/Web-GitHub%20Pages-0284C7?style=flat-square" alt="Web Studio on GitHub Pages" /></a>
 </p>
 
 <p>
-  <a href="#-complete-polyglot-mastery-suite">Features</a> ·
-  <a href="#-human-voice--multi-accent-studio">Voice Studio</a> ·
-  <a href="#-architecture">Architecture</a> ·
-  <a href="#-quick-start">Quick Start</a> ·
-  <a href="#-github-actions-ci-releases--auto-updater">Releases &amp; CI</a>
+  <a href="#overview">Overview</a> ·
+  <a href="#workspace">Workspace</a> ·
+  <a href="#audio--pronunciation">Audio</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#reference">Reference</a>
 </p>
 
 </div>
@@ -32,130 +31,195 @@ Zero-to-Hero `A1 → C2` Intensive Courses · 4-Skill Certification Exam Simulat
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/screenshots/macos-workspace.png" alt="LinguaVerve Native macOS Golden Gate Editorial Workspace" />
+      <img src="./docs/screenshots/macos-workspace.png" alt="LinguaVerve native macOS PlayPath in GoldenGate Editorial UI" />
       <br />
-      <sub><strong>Native macOS App</strong> — Golden Gate Editorial UI on macOS 14+</sub>
+      <sub><strong>Native macOS</strong> — PlayPath &amp; GoldenGate Editorial UI (macOS 14+)</sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/screenshots/web-desktop-hero.png" alt="LinguaVerve Web Studio" />
+      <img src="./docs/screenshots/web-desktop-hero.png" alt="LinguaVerve Web Studio Intensive Courses" />
       <br />
-      <sub><strong>Web SPA Studio</strong> — Zero-backend React + TypeScript + Tailwind</sub>
+      <sub><strong>Web Studio</strong> — Intensive Courses &amp; 4-Skill Exam Prep</sub>
     </td>
   </tr>
 </table>
 
+<details>
+<summary>More screenshots — PracticeLounge, Phonetics &amp; Field Manual</summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/macos-practice-lounge.png" alt="LinguaVerve PracticeLounge with 4 cozy mini-games and StealthWeakWord review" />
+      <br />
+      <sub><strong>PracticeLounge</strong> — 4 cozy mini-games &amp; StealthWeakWord review</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/macos-detail-phonetics.png" alt="LinguaVerve Field Manual interactive articulatory phonetics" />
+      <br />
+      <sub><strong>Field Manual</strong> — Interactive articulatory phonetics</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/web-desktop-cards.png" alt="LinguaVerve Web Studio Field Manual" />
+      <br />
+      <sub><strong>Web Field Manual</strong> — 52 blueprints across CEFR A1–C2</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/web-mobile.png" alt="LinguaVerve Web Studio on mobile" width="240" />
+      <br />
+      <sub><strong>Web Mobile</strong> — Responsive study layout</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
 ---
 
-## At a Glance
+## Overview
 
-| Pillar | Scope in Repo |
+| Pillar | Included |
 | :--- | :--- |
-| **Learning Languages** | **4** active tracks: **English**, **German**, **French (DELF/DALF)** &amp; **Japanese (JLPT N5–N1)** |
-| **Intensive Courses** | **24** full `A1 → C2` courses (6 per language) · **144** guided curriculum units |
-| **4-Skill Mock Exams** | **24** built-in timed certification exams + **unlimited AI-generated** multi-part exams |
-| **Placement Pre-Test** | **48** progressive `A1 → C2` items across Reading, Listening, Writing &amp; Speaking |
-| **Official Exam Portals** | **40** verified links (Goethe, telc, TestDaF, Cambridge, IELTS, TOEFL, DELF/DALF, JLPT, IRODORI, NHK) |
-| **Tactical Field Manual** | **52** polyglot blueprints · **4** interactive visual diagrams · **10** False Friends |
-| **Automated Test Suite** | **128** passing tests (**82** Web Vitest + **46** Native Swift XCTest) |
+| **Languages** | 4 active tracks — English, German, French (`DELF`/`DALF`), Japanese (`JLPT N5–N1`) |
+| **PlayPath** | 288 `A1–C2` topics · 1,728 nodes · 3-step `SubLessonTier` (`Learn → Practice → Master`) |
+| **PracticeLounge** | 4 cozy mini-games · `StealthWeakWord` recycling · `DailyStampConstellation` |
+| **Intensive & Exams** | 24 courses · 144 guided units · 24 timed 4-skill mock exams + AI generator · 48 pre-tests |
+| **Reading & Reference** | Graded News & Stories · Learning Resources (`PDFKit`) · 52 Field Manual blueprints · 40 exam portals |
+| **Automated Tests** | 271 passing (`93` Web Vitest across 10 files + `178` Swift XCTest across 20 files) |
 
 ---
 
-## 🌟 Complete Polyglot Mastery Suite
+## Workspace
 
-### 1. 🎓 Zero-to-Hero Intensive Courses (`A1 → C2`)
-- **144 Guided Units across 24 Courses:** Structured multi-week syllabi for **English (`A1–C2`)**, **German (`A1–C2`)**, **French (`DELF A1–DALF C2`)**, and **Japanese (`JLPT N5–N1+`)**, extensible to Spanish and Mandarin.
-- **5-Step Interactive Unit Lesson Player:** Progress smoothly through **1. Concept & Grammar → 2. Audio Flashcards → 3. Knowledge Check → 4. 4-Skill Drills → 5. Milestone Checkpoint** with persistent per-unit progress and one-click advancement to the next unit or CEFR tier.
-- **40 Official Certification & Mock Test References:** Direct links to **Goethe-Institut**, **telc Deutsch**, **TestDaF**, **ÖSD**, **Deutsche Welle** (*Nicos Weg*, *Top-Thema*), **vhs-Lernportal**, **Cambridge English** (`A2 Key`–`C2 Proficiency`), **IELTS**, **ETS TOEFL iBT**, **BBC Learning English**, **British Council**, **France Éducation international (DELF/DALF)**, **TV5MONDE**, **RFI Savoirs**, **JLPT Official**, **Japan Foundation IRODORI / Marugoto**, **NHK World Easy Japanese**, and **BJT**.
+### PlayPath
 
-### 2. 🎯 Scored 4-Skill Placement Pre-Test & Collective Course Recommender
-- **48 progressive `A1 → C2` diagnostic items** (12 per active language) testing Reading, Listening/Hearing (spoken audio with replay caps), Writing/Grammar, and Speaking Pragmatics.
-- Pinpoints your authentic CEFR tier and skill gaps, then automatically prescribes and enrolls a **Collective Multi-Course Study Bundle** (*Foundation Reinforcement + Core Intensive + Bridge to Next Tier*).
+Navigate an orbital `A1–C2` progression across English, German, French, and Japanese. Each node follows a 3-step `SubLessonTier` (`Learn → Practice → Master`) backed by the offline 0ms `PlayVariationBank` (`play-variations.json`). Live AI `BossQuest` roleplays, Daily Quests, collector avatars, and Live Leagues keep sessions structured without noise.
 
-### 3. ⏱️ High-Pressure 4-Skill Simulated Exam Arena (`24 Built-In` + `AI Exam Generator`)
-- **24 Timed Certification Simulations:** Mirrors real **Goethe-Zertifikat / telc / TestDaF**, **Cambridge / IELTS / TOEFL**, **DELF / DALF**, and **JLPT N5–N1** structures across Reading, Listening, Writing, and Speaking (with Japanese character-unit scoring).
-- **On-Demand AI Exam Generator:** Synthesizes fresh, themed multi-part exams with automatic cloze-gap validation/repair and offline fallbacks.
-- **Strict Exam Pressure Mode vs. Practice Mode:** Live countdown clock with auto-submit, strict audio replay caps (`2x` for A1–B2, `1x` for C1–C2), locked transcripts until submission, live word/character counter, prep & speaking timers, and microphone Speech-to-Text dictation.
-- **AI-Powered 4-Skill Examiner Assessment & Past Attempt Inspector:** Click any past attempt to inspect every question alongside AI examiner rubric scores, inline corrections, upgraded model answers, and targeted study plans.
-- **Official-Style LinguaVerve Proficiency Certificates:** Passing any simulated exam unlocks a personalized archival diploma complete with deterministic Credential ID & verification code, bilingual native headers (EN/DE/FR/JA), Honours standing, official exam-board grade equivalence, full 4-skill modular transcript & CEFR Can-Do descriptor, embossed gold seal, and 1-click **PNG / SVG / PDF** export.
+### PracticeLounge
 
-### 4. 🛡️ Real-Exam Readiness Advisor
-- Synthesizes your simulated exam history across levels and skills (`Reading`, `Listening`, `Writing`, `Speaking`) into a clear **Readiness Verdict** (*Ready for Real Exam*, *Almost Ready · Short Polish*, or *More Practice Needed*).
-- Surfaces skill trends, bottleneck skills, and one-click launches directly into targeted AI Coaching or a fresh re-test.
+Four low-friction mini-games — **Mini Crossword**, **Audio Bingo**, **Word Connections**, and **Story Lounge & Mad Libs** — reinforce listening, spelling, and recall. Sessions default to `CozyPace` (untimed, zero heart penalties) with an optional Arcade Rush timer. Unresolved mistakes return quietly as `StealthWeakWord` prompts, tracked by the 4-dot `DailyStampConstellation`.
 
-### 5. 🤖 On-Device, Local & Cloud AI Coaching
-- **Apple Intelligence On-Device Foundation Model:** Uses `FoundationModels.framework` on macOS 26+ for zero-API-key, 100% private offline coaching and evaluation.
-- **Local & Cloud AI with Live Model Discovery:** Connect **Ollama**, **LM Studio**, **OpenAI**, **Google Gemini**, **OpenRouter**, or any custom OpenAI-compatible endpoint (Groq, Mistral, vLLM, etc.), fetch live model catalogs across providers, get language-aware model recommendations across EN/DE/FR/JA, and fall back gracefully to an offline CEFR rubric evaluator when disconnected.
+### Intensive Courses & Exam Arena
 
-### 6. 📊 Progress Dashboard, Backup & Tactical Field Manual
-- **Persistent Progress & JSON Backup:** Saves completed units, guided lesson steps, Pre-Tests, Simulated Exam scorecards, AI assessments, readiness reports, and daily study streaks with one-click JSON export/import.
-- **Tactical Field Manual:** **52** polyglot cheat-codes (English, German, French, Japanese & Universal), **4** interactive visual models (*Preposition Pyramid*, *German Gender Suffix Matrix*, *Wechselpräpositionen Movement*, *Articulatory Phonetics*), and **10** False Friends cards.
+- **24 intensive `A1–C2` courses (144 units):** Five-step lesson player covering concept, audio flashcards, knowledge checks, 4-skill drills, and checkpoints.
+- **48-item Placement Pre-Test:** Pinpoints your CEFR tier across Reading, Listening, Writing, and Speaking and builds a study bundle.
+- **24 timed mock exams + AI generator:** Mirrors `Goethe`/`telc`/`TestDaF`, `Cambridge`/`IELTS`/`TOEFL`, `DELF`/`DALF`, and `JLPT` formats with strict replay caps and locked transcripts.
+- **Readiness Advisor & certificates:** Reviews attempt history into a readiness verdict and exports archival diplomas as `PNG`, `SVG`, or `PDF`.
+
+### News, Stories & Resources
+
+Read graded passages in the **News & Stories** studio and explore MasterClass episodes plus a native `PDFKit` reader in the **Learning Resources** library. Keep grammar models close inside the 52-blueprint **Tactical Field Manual**, 4 interactive visual diagrams, and 10 False Friends references.
+
+### Private AI Coaching
+
+Run coaching 100% on-device via Apple Intelligence (`FoundationModels.framework` on macOS 26+). Connect local servers (`Ollama`, `LM Studio`) or cloud providers (`OpenAI`, `Google Gemini`, `OpenRouter`, and OpenAI-compatible endpoints) with live model discovery. An offline CEFR rubric evaluator handles grading whenever no AI backend is active.
 
 ---
 
-## 🎙️ Human Voice & Multi-Accent Studio
+## Audio & Pronunciation
 
-Designed to sound genuinely human across **6 English accents** (`en-GB`, `en-US`, `en-AU`, `en-IE`, `en-IN`, `en-ZA`), **3 German DACH accents** (`de-DE`, `de-AT`, `de-CH`), **3 French accents** (`fr-FR`, `fr-CA`, `fr-CH`), and **Japanese** (`ja-JP`, Tokyo standard)—with `0.75x` slow / `1.0x` normal playback, **4 expressive styles** (*Natural Human*, *Language Coach*, *Conversational*, *News Broadcast*), adaptive conversational turn pauses, and **persistent offline audio caching** (`Caches/LinguaVerveAudioCache` on Apple, `CacheStorage` on Web).
+Playback resolves through a 3-layer `AudioPlaybackChain` with persistent disk caching. Pair any listening clip with `ShadowCompare`: hear the native line, record locally in `Caches`, and replay Native → You back-to-back with an on-device word-match breakdown.
 
-| Engine | Mode | Multi-Speaker & Human Prosody Highlights | Key / Setup |
+| Layer | Engine | Mode | Highlights |
 | :--- | :--- | :--- | :--- |
-| **Google Gemini 2.5 TTS**<br/>`gemini-2.5-flash-preview-tts` | Cloud | Renders **2-speaker dialogues in a single API call** (`multiSpeakerVoiceConfig`) with real breaths, reactions & 24kHz PCM→WAV output | Reuses Gemini AI key (`x-goog-api-key`) |
-| **OpenAI Human TTS**<br/>`gpt-4o-mini-tts` | Cloud | Accent-coached voices (`coral`, `sage`, `ash`, etc.) with **previous-speaker turn context** in dialogue prompts | Reuses OpenAI AI key |
-| **ElevenLabs**<br/>`eleven_v3` · `v2` · `Flash v2.5` | Cloud | Expressive style presets, `previous_text` / `next_text` turn continuity, speed control (`v2`/`Flash`), and `language_code` locking | ElevenLabs `xi-api-key` |
-| **Local Apple Silicon TTS**<br/>`mlx-audio` · `Kokoro` · `Piper` | 100% Private Local | 1-click presets for **MLX-Audio** (`localhost:8000` Kokoro-82M & Chatterbox Multilingual), **Kokoro-FastAPI** (`:8880`, EN/FR/JA voices), and **Speaches/Piper** (German `Thorsten`/`Eva`), plus **Test Local Server** health check | Zero API key · Local daemon |
-| **On-Device Neural**<br/>Apple Siri/Premium · Browser | 100% Free Offline | Filters out legacy robotic/Eloquence voices, preserves pure `1.0` pitch on neural voices (no metallic shifting), and includes guided Apple Premium voice setup for English, German, French &amp; Japanese | Built-in · Zero setup |
+| `1 · StudioVoicePack` | `Qwen3-TTS` · `Kokoro` · `Piper` | Offline MP3 (`$0`) | SHA-256-verified per-language archives hosted on GitHub Releases (`studio-audio-v1`), `-16 LUFS` mastered |
+| `2 · Live Neural` | `mlx-audio` · `Kokoro-FastAPI` · `Piper` | Private Local | Apple Silicon local server (`localhost:8000`) with persistent disk cache |
+| `2 · Cloud Neural` | `Gemini 2.5 TTS` · `OpenAI` · `ElevenLabs` | Cloud API | Multi-speaker dialogues, expressive styles, and turn continuity |
+| `3 · System Fallback` | `Apple Siri / Premium` · `Web Speech` | Built-in Offline | Filters legacy robotic voices; pure `1.0` pitch on neural voices |
+
+<details>
+<summary>Generate offline StudioVoicePack audio or run local MLX-Audio</summary>
+
+Verify the corpus, generate a local MP3 pack, or start the live Apple Silicon server:
+
+```bash
+npm run audio:verify
+npm run audio:generate -- --lang german
+bash scripts/studio-audio/start_live_server.sh
+```
+
+Import generated packs from `dist-audio/` in **Voice & Accent Studio → Offline Studio Voice Packs → Import Local Pack…**. Full setup, mastering specs, and publishing notes live in [`scripts/studio-audio/README.md`](./scripts/studio-audio/README.md).
+
+</details>
 
 ---
 
-## 🧩 Architecture
+## Architecture
 
-```text
-src/data/  (Single Source of Truth: 4 active languages, 24 courses, 144 guided units, 24 mock exams, 52 tips, 48 pre-tests)
-   │
-   ├─► Web SPA (React 18 + TypeScript + Vite + Tailwind) ──► ./dist (GitHub Pages)
-   │
-   └─► node scripts/export-curriculum.mjs ──► macos/Sources/LinguaVerveCore/Resources/curriculum.json
-          │
-          ├─► LinguaVerveCore  (Models, Store, AI/TTS Engines, Speech, GitHub Auto-Updater)
-          └─► LinguaVerveUI    (Golden Gate Editorial SwiftUI: macOS 14+)
+One TypeScript dataset powers both clients. Export scripts compile `src/data/` into `curriculum.json` for SwiftPM so content stays synchronized without a mandatory backend.
+
+```mermaid
+flowchart LR
+  Data["src/data/ (Single Source of Truth)"] --> Web["Web SPA (React 18 · Vite · Tailwind)"]
+  Web --> Pages["GitHub Pages (./dist)"]
+  Data --> Sync["export-curriculum.mjs (curriculum.json)"]
+  Sync --> Core["LinguaVerveCore (SwiftPM)"]
+  Core --> UI["LinguaVerveUI (GoldenGate macOS 14+)"]
+  Audio["scripts/studio-audio/ (StudioVoicePack)"] -.-> Core
+  Worker["worker/ (Optional Cloudflare D1 Sync)"] <--> Core
 ```
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
-### 🌐 Web SPA
+### Native macOS App
+
+Requires **macOS 14+**, **Xcode** (auto-selected by [`scripts/select-xcode.sh`](./scripts/select-xcode.sh)), and **Node.js**. Local builds are ad-hoc signed and need no paid Apple Developer account.
+
 ```bash
 npm install
-npm run dev      # Start local Vite dev server
-npm test         # Run Web Vitest suite (82 tests across 8 files)
-npm run build    # Type-check & build static bundle -> ./dist
-npm run preview  # Preview production build locally
+npm run macos:launch:fast   # Build host-arch release & launch dist-macos/LinguaVerve.app
+npm run macos:test          # Sync curriculum.json & run 178 Swift XCTests
 ```
 
-### 🍎 Native macOS App (Apple Silicon & Intel)
-Requires **macOS 14+**, **Xcode** (auto-selected via [`scripts/select-xcode.sh`](./scripts/select-xcode.sh)), and **Node.js**. No paid Apple Developer account is required for local builds (ad-hoc signed).
+### Web Studio
 
 ```bash
-# macOS App (fastest local iteration)
-npm run macos:launch:fast # Host-arch release rebuild + clean launch of dist-macos/LinguaVerve.app
-npm run macos:open        # Launch already-built dist-macos/LinguaVerve.app without rebuilding
-npm run macos:launch      # Full Universal (arm64 + x86_64) .app/.dmg/.zip/SHA256SUMS.txt & launch
-npm run macos:app         # Package Universal macOS release artifacts in dist-macos/
-npm run macos:test        # Sync curriculum.json & run native Swift XCTests
-npm run macos:sync        # Export src/data/ -> curriculum.json
+npm install
+npm run dev                 # Start local Vite dev server
+npm test                    # Run 93 Web Vitest tests
+npm run build               # Type-check & build ./dist
 ```
 
-#### Optional: Local Neural Voices on Apple Silicon (`mlx-audio`)
-```bash
-pip install mlx-audio[tts] && mlx_audio.server --port 8000
-```
-Then open **Voice & Accent Studio → Local Neural TTS → MLX-Audio (Apple Silicon) → Test Local Server**.
+<details>
+<summary>Installing prebuilt macOS releases & Gatekeeper note</summary>
+
+Download the latest Universal (Apple Silicon + Intel) `.dmg` or `.zip` from [GitHub Releases](https://github.com/kobenguyent/lingua-verve/releases).
+
+1. **One-click installer:** Open the `.dmg` and run `Install LinguaVerve (No Apple Dev Account).command`.
+2. **Manual Gatekeeper clear:** Drag `LinguaVerve.app` to `/Applications`, then run `xattr -cr /Applications/LinguaVerve.app`.
+3. **Auto-updater:** Installed copies check GitHub Releases on launch and every 6 hours, verify `SHA256SUMS.txt`, swap atomically with rollback protection, and relaunch.
+
+</details>
 
 ---
 
-## 🚢 GitHub Actions CI, Releases & Auto-Updater
+## Reference
 
-- **Web Deployment ([`deploy.yml`](./.github/workflows/deploy.yml)):** Configured with `base: './'` in [`vite.config.ts`](./vite.config.ts). Pushes to `main` run the `betterleaks` secret scan, `npm run test`, and `npm run build`, then publish `./dist` to GitHub Pages.
-- **CI Native macOS & Web ([`ci.yml`](./.github/workflows/ci.yml)):** Every PR (and any `[skip release]` push) runs on `macos-26` to execute Web Vitest + Swift XCTests, build Universal macOS (`.dmg` + `.zip`) artifacts, verify `FoundationModels.framework` linkage and `SHA256SUMS.txt`, and upload downloadable build artifacts.
-- **Automatic Push-to-Main Releases & In-App Auto-Updater ([`release.yml`](./.github/workflows/release.yml) + [`scripts/next-release-version.mjs`](./scripts/next-release-version.mjs)):** Pushing app changes to `main` automatically computes the next semantic version tag from Conventional Commits (`BREAKING CHANGE` / `!:` → major, `feat:` → minor, `fix:` / other changes → patch), builds & verifies Universal macOS `.dmg`/`.zip` and `SHA256SUMS.txt`, creates the git tag at the tested commit SHA, and publishes the GitHub Release — no manual `git tag` needed. Docs/workflow-only pushes skip automatically (add `[force release]` to override, or `[skip release]` to skip an app commit; preview locally with `npm run release:next`). Existing macOS installs check GitHub Releases automatically on launch (and every 6 hours), verify `SHA256SUMS.txt`, swap `LinguaVerve.app` atomically with rollback protection, and relaunch.
-  - *First-launch Gatekeeper note for downloaded `.dmg`/`.zip` builds (ad-hoc signed):* use the bundled `Install LinguaVerve (No Apple Dev Account).command` inside the `.dmg`, or run `xattr -cr /Applications/LinguaVerve.app`.
+| Command | Purpose |
+| :--- | :--- |
+| `npm run macos:launch:fast` | Rebuild host-arch release app and launch `dist-macos/LinguaVerve.app` |
+| `npm run macos:open` | Launch existing `dist-macos/LinguaVerve.app` without rebuilding |
+| `npm run macos:app` | Package Universal (`arm64` + `x86_64`) `.app`, `.dmg`, `.zip`, and `SHA256SUMS.txt` |
+| `npm run macos:test` | Sync `curriculum.json` and run native Swift XCTests |
+| `npm run macos:sync` | Export `src/data/` to `macos/Sources/LinguaVerveCore/Resources/curriculum.json` |
+| `npm run audio:verify` | Dry-run corpus check across all supported `StudioVoicePack` languages |
+| `npm run audio:generate` | Generate local offline neural MP3 packs in `dist-audio/` |
+| `npm run audio:publish` | Publish packs and index JSON to GitHub Releases (`studio-audio-v1`) |
+| `npm run release:next` | Preview the next Conventional Commits release tag |
+
+<details>
+<summary>CI, Automated Releases & Optional Cloudflare Sync</summary>
+
+- **Web deployment ([`deploy.yml`](./.github/workflows/deploy.yml)):** Uses `base: './'` from [`vite.config.ts`](./vite.config.ts). Pushes to `main` run `betterleaks`, `npm run test`, and `npm run build`, then publish `./dist` to GitHub Pages.
+- **CI checks ([`ci.yml`](./.github/workflows/ci.yml)):** Pull requests and `[skip release]` pushes run Web Vitest, Swift XCTests, Universal macOS packaging, `FoundationModels.framework` linkage verification, and `SHA256SUMS.txt` checks.
+- **Automated releases ([`release.yml`](./.github/workflows/release.yml) + [`next-release-version.mjs`](./scripts/next-release-version.mjs)):** App commits on `main` compute the next SemVer tag automatically, build Universal artifacts, tag the tested commit, and publish a GitHub Release. Docs-only pushes skip automatically; use `[force release]` or `[skip release]` to override.
+- **Optional sync worker ([`worker/package.json`](./worker/package.json)):** Cloudflare Worker + D1 API for Live League and device-scoped sync using per-device SHA-256 hashed write tokens.
+
+</details>
+
+---
+
+<div align="center"><sub>Built for calm, long-horizon language mastery.</sub></div>
