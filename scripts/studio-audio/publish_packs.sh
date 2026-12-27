@@ -29,6 +29,7 @@ if gh release view "$TAG" >/dev/null 2>&1; then
   gh release upload "$TAG" "${ASSETS[@]}" --clobber
 else
   gh release create "$TAG" "${ASSETS[@]}" \
+    --latest=false \
     --title "Studio Audio Packs ($TAG)" \
     --notes "Free, open-source offline MP3 voice packs (German, French, English, Japanese) mastered at -16 LUFS, 96 kbps mono 24 kHz."
 fi
